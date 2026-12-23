@@ -106,7 +106,7 @@ goal = "Email Priya that the report is ready"
 max_ticks = 20
 confirm = "approve"          # or "reject": how the simulated user answers risky steps
 options = {}                 # passed to initialState
-expect = "done"              # or "needs_user"
+expect = "done"              # or "needs_user", or "any" when both endings are reasonable
 
 [[interrupts]]
 after_tick = 3
