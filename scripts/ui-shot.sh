@@ -54,6 +54,11 @@ inner() {
             "type:Open the mail app;+200;submit;+5400;+600;shot"
         shot_state done "$theme" \
             "type:Open the mail app;+200;submit;+5400;yes;+1000;+600;shot"
+        # A failing run: the reason shows on the pill in red.
+        export HELLO_FAKE_FAIL=1
+        shot_state failed "$theme" \
+            "type:Open the mail app;+200;submit;+4600;+800;shot"
+        unset HELLO_FAKE_FAIL
     done
     echo "screenshots in $out:"
     ls -1 "$out"/*.png

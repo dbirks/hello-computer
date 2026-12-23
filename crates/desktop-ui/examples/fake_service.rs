@@ -307,6 +307,12 @@ fn run_once(shared: &Shared, command_rx: &mpsc::Receiver<ScriptCommand>, goal: &
         }
     }
 
+    if std::env::var_os("HELLO_FAKE_FAIL").is_some() {
+        // A failing run, so the UI has a reason to show on the pill.
+        shared.set_status(r#"{"state":"failed","reason":"The screen went away mid-run."}"#);
+        return false;
+    }
+
     let question = "Send the report to the team list?";
     shared.set_status(&format!(
         "{{\"state\":\"awaiting_confirmation\",\"question\":\"{}\"}}",

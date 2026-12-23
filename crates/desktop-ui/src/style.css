@@ -286,3 +286,17 @@ viewport {
   background: none;
   border: none;
 }
+
+/* A failed run's reason in red while the entry is empty: the placeholder
+   is the only surface the pill has left for it. */
+.pill-entry.result-failed > text > placeholder,
+.pill-entry.result-failed > text,
+.pill-entry.result-failed placeholder {
+  color: #cf222e;
+}
+
+.hc-dark .pill-entry.result-failed > text > placeholder,
+.hc-dark .pill-entry.result-failed > text,
+.hc-dark .pill-entry.result-failed placeholder {
+  color: #f85149;
+}

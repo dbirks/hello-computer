@@ -266,9 +266,12 @@ pub struct ConfirmBar {
     question: gtk::Label,
     pub no: gtk::Button,
     pub yes: gtk::Button,
+    /// The question the bar is showing right now, so a click can be tied
+    /// to it and never approve an older question.
+    shown: Rc<RefCell<Option<String>>>,
 }
 
-pub fn build_confirm(on_no: impl Fn() + 'static, on_yes: impl Fn() + 'static) -> ConfirmBar {
+pub fn build_confirm() -> ConfirmBar {
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     root.add_css_class("confirm");
     root.set_size_request(560, 52);
@@ -281,12 +284,10 @@ pub fn build_confirm(on_no: impl Fn() + 'static, on_yes: impl Fn() + 'static) ->
 
     let no = gtk::Button::with_label("Don't do it");
     no.set_valign(Align::Center);
-    no.connect_clicked(move |_| on_no());
 
     let yes = gtk::Button::with_label("Go ahead");
     yes.add_css_class("confirm-yes");
     yes.set_valign(Align::Center);
-    yes.connect_clicked(move |_| on_yes());
 
     root.append(&question);
     root.append(&no);
@@ -296,6 +297,7 @@ pub fn build_confirm(on_no: impl Fn() + 'static, on_yes: impl Fn() + 'static) ->
         question,
         no,
         yes,
+        shown: Rc::new(RefCell::new(None)),
     }
 }
 
@@ -308,6 +310,7 @@ impl ConfirmBar {
     /// caller can move focus to "Don't do it".
     pub fn show(&self, question: &str) -> bool {
         let appeared = !self.root.is_visible();
+        *self.shown.borrow_mut() = Some(question.to_string());
         self.question.set_label(question);
         self.question.set_tooltip_text(Some(question));
         self.root.set_visible(true);
@@ -324,7 +327,13 @@ impl ConfirmBar {
     }
 
     pub fn hide(&self) {
+        *self.shown.borrow_mut() = None;
         self.root.set_visible(false);
+    }
+
+    /// The question the bar is showing, or `None` while it is hidden.
+    pub fn shown_question(&self) -> Option<String> {
+        self.shown.borrow().clone()
     }
 }
 

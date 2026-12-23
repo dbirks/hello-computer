@@ -152,12 +152,18 @@ impl UiState {
         }
     }
 
+    /// Placeholder text for the entry: it changes with the phase, and a
+    /// finished run keeps its result there until the user types over it.
     #[must_use]
-    pub fn entry_placeholder(&self) -> &'static str {
+    pub fn entry_placeholder(&self) -> String {
         if self.run_active() {
-            "Change what I'm doing..."
-        } else {
-            "What should I do?"
+            return "Change what I'm doing...".to_string();
+        }
+        match &self.status {
+            SessionStatus::Done { message } => format!("Done: {message}"),
+            SessionStatus::Failed { reason } => format!("Failed: {reason}"),
+            SessionStatus::Cancelled => "Cancelled.".to_string(),
+            _ => "What should I do?".to_string(),
         }
     }
 
@@ -372,6 +378,17 @@ mod tests {
         assert_eq!(state.dot_text(), "Running");
         assert!(state.run_active());
         assert_eq!(state.entry_placeholder(), "Change what I'm doing...");
+        state.apply(&status(
+            r#"{"type":"status","status":{"state":"done","message":"The report is on its way."}}"#,
+        ));
+        assert_eq!(state.entry_placeholder(), "Done: The report is on its way.");
+        state.apply(&status(
+            r#"{"type":"status","status":{"state":"failed","reason":"The screen went away mid-run."}}"#,
+        ));
+        assert_eq!(
+            state.entry_placeholder(),
+            "Failed: The screen went away mid-run."
+        );
     }
 
     #[test]

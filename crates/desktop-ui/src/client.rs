@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use agent_types::session::{ClientMessage, ServerMessage};
+use agent_types::session::{ClientMessage, ServerMessage, SessionCommand};
 
 /// What the UI thread gets from the service threads.
 #[derive(Debug)]
@@ -23,12 +23,22 @@ pub enum Inbound {
     Message(ServerMessage),
     Connected,
     Disconnected,
+    /// A command the service will never see: dropped at a disconnect, so
+    /// the pill can say it was not sent instead of letting it replay.
+    Unsent,
 }
 
+/// Queue, waker and closed flag behind one mutex: checking the queue and
+/// storing the waker under two locks would lose a message pushed in
+/// between, since nobody would wake the receiver again.
 struct Channel {
-    queue: Mutex<VecDeque<Inbound>>,
-    waker: Mutex<Option<Waker>>,
-    closed: Mutex<bool>,
+    inner: Mutex<Inner>,
+}
+
+struct Inner {
+    queue: VecDeque<Inbound>,
+    waker: Option<Waker>,
+    closed: bool,
 }
 
 /// The sending half of the async channel. `Send`, so the socket threads can
@@ -46,36 +56,25 @@ pub struct AsyncReceiver {
 
 impl AsyncSender {
     pub fn send(&self, message: Inbound) {
-        {
+        let waker = {
             // Recover from a poisoned lock instead of panicking: a panic in
             // one worker must not silence the UI.
-            let mut queue = self.channel.queue.lock().unwrap_or_else(|p| p.into_inner());
-            queue.push_back(message);
-        }
-        if let Some(waker) = self
-            .channel
-            .waker
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-        {
+            let mut inner = self.channel.inner.lock().unwrap_or_else(|p| p.into_inner());
+            inner.queue.push_back(message);
+            inner.waker.take()
+        };
+        if let Some(waker) = waker {
             waker.wake();
         }
     }
 
     fn close(&self) {
-        *self
-            .channel
-            .closed
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()) = true;
-        if let Some(waker) = self
-            .channel
-            .waker
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-        {
+        let waker = {
+            let mut inner = self.channel.inner.lock().unwrap_or_else(|p| p.into_inner());
+            inner.closed = true;
+            inner.waker.take()
+        };
+        if let Some(waker) = waker {
             waker.wake();
         }
     }
@@ -85,21 +84,17 @@ impl Future for AsyncReceiver {
     type Output = Option<Inbound>;
 
     fn poll(self: std::pin::Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut queue = self.channel.queue.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(message) = queue.pop_front() {
+        // Queue, waker and closed flag share one lock, so a push that lands
+        // while polling either happens before the waker is stored or wakes
+        // it: no wake-up can be lost between the two steps.
+        let mut inner = self.channel.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(message) = inner.queue.pop_front() {
             return Poll::Ready(Some(message));
         }
-        drop(queue);
-        if *self
-            .channel
-            .closed
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-        {
+        if inner.closed {
             return Poll::Ready(None);
         }
-        *self.channel.waker.lock().unwrap_or_else(|p| p.into_inner()) =
-            Some(context.waker().clone());
+        inner.waker = Some(context.waker().clone());
         Poll::Pending
     }
 }
@@ -164,9 +159,11 @@ impl Client {
     #[must_use]
     pub fn connect(path: PathBuf) -> Client {
         let channel = Arc::new(Channel {
-            queue: Mutex::new(VecDeque::new()),
-            waker: Mutex::new(None),
-            closed: Mutex::new(false),
+            inner: Mutex::new(Inner {
+                queue: VecDeque::new(),
+                waker: None,
+                closed: false,
+            }),
         });
         let shared = Arc::new(Shared {
             link: Mutex::new(Link {
@@ -251,18 +248,47 @@ fn reader(path: PathBuf, shared: Arc<Shared>, sender: AsyncSender) {
     }
 }
 
-/// Writes queued commands on a clone of the live socket. A write that fails
-/// puts the command back at the head of the queue and waits for the reader
-/// to reconnect, so the user's Cancel is never silently dropped.
-fn writer(shared: Arc<Shared>, _sender: AsyncSender) {
+/// Whether a command may survive a disconnect: only Cancel, because it
+/// stops the run instead of starting or answering one.
+fn is_cancel(message: &ClientMessage) -> bool {
+    matches!(message, ClientMessage::Command(SessionCommand::Cancel))
+}
+
+/// Drops every queued command except Cancel at a disconnect and tells the
+/// UI about each drop, so an old goal or an old confirmation can never be
+/// replayed against the next run.
+fn purge(link: &mut Link, sender: &AsyncSender) {
+    let mut kept = VecDeque::new();
+    while let Some(message) = link.queue.pop_front() {
+        if is_cancel(&message) {
+            kept.push_back(message);
+        } else {
+            sender.send(Inbound::Unsent);
+        }
+    }
+    link.queue = kept;
+}
+
+/// Writes queued commands on a clone of the live socket. A Cancel that
+/// fails to write goes back to the head of the queue for the reconnect;
+/// anything else is reported to the UI instead of surviving the break.
+fn writer(shared: Arc<Shared>, sender: AsyncSender) {
     loop {
         let message = {
             let mut link = lock(&shared.link);
             loop {
-                if link.queue.is_empty() || link.stream.is_none() {
-                    // Nothing to write, or the socket is down: wait for the
-                    // reader to reconnect. The command stays queued, so it
-                    // survives the reconnect instead of being dropped.
+                if link.stream.is_none() {
+                    // The socket is down: keep only Cancel queued and tell
+                    // the UI about the rest, then wait for the reconnect.
+                    purge(&mut link, &sender);
+                    link = shared
+                        .changed
+                        .wait(link)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    continue;
+                }
+                if link.queue.is_empty() {
+                    // Nothing to write: wait for a command or a change.
                     link = shared
                         .changed
                         .wait(link)
@@ -291,18 +317,23 @@ fn writer(shared: Arc<Shared>, _sender: AsyncSender) {
             .and_then(|()| writable.write_all(b"\n"))
             .and_then(|()| writable.flush());
         if result.is_err() {
-            // Retry the same command after the reader reconnects, and stop
-            // spinning on the broken socket by clearing it here too.
-            let mut link = lock(&shared.link);
-            link.queue.push_front(message);
-            link.stream = None;
+            if is_cancel(&message) {
+                // Retry the Cancel after the reader reconnects, and stop
+                // spinning on the broken socket by clearing it here too.
+                let mut link = lock(&shared.link);
+                link.queue.push_front(message);
+                link.stream = None;
+            } else {
+                // Never replay a command across the break; let the UI say
+                // it was not sent.
+                sender.send(Inbound::Unsent);
+            }
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_types::session::SessionCommand;
     use std::{
         os::unix::net::UnixListener,
         path::Path,
@@ -467,6 +498,70 @@ mod tests {
         });
         assert!(reconnected, "the restarted server's status never arrived");
         let _ = second;
+    }
+
+    #[test]
+    fn a_disconnect_keeps_only_cancel_queued() {
+        let channel = Arc::new(Channel {
+            inner: Mutex::new(Inner {
+                queue: VecDeque::new(),
+                waker: None,
+                closed: false,
+            }),
+        });
+        let sender = AsyncSender {
+            channel: Arc::clone(&channel),
+        };
+        let mut link = Link {
+            stream: None,
+            queue: VecDeque::from([
+                start("old goal"),
+                cancel(),
+                ClientMessage::Command(SessionCommand::Confirm { approved: true }),
+            ]),
+        };
+        purge(&mut link, &sender);
+        assert_eq!(link.queue.len(), 1, "only Cancel may survive the break");
+        assert!(matches!(
+            link.queue[0],
+            ClientMessage::Command(SessionCommand::Cancel)
+        ));
+        let mut receiver = AsyncReceiver { channel };
+        let mut unsent = 0;
+        while let Some(inbound) = pump(&mut receiver) {
+            unsent += usize::from(matches!(inbound, Inbound::Unsent));
+        }
+        assert_eq!(unsent, 2, "both dropped commands must be reported");
+    }
+
+    #[test]
+    fn the_async_channel_never_loses_a_message() {
+        let channel = Arc::new(Channel {
+            inner: Mutex::new(Inner {
+                queue: VecDeque::new(),
+                waker: None,
+                closed: false,
+            }),
+        });
+        let hammer = AsyncSender {
+            channel: Arc::clone(&channel),
+        };
+        thread::spawn(move || {
+            for _ in 0..500 {
+                hammer.send(Inbound::Message(
+                    serde_json::from_str(RUNNING).expect("valid status line"),
+                ));
+            }
+        });
+        let mut receiver = AsyncReceiver { channel };
+        let mut received = 0;
+        let done = wait_for(Duration::from_secs(10), || {
+            while let Some(inbound) = pump(&mut receiver) {
+                received += usize::from(matches!(inbound, Inbound::Message(_)));
+            }
+            received >= 500
+        });
+        assert!(done && received == 500, "lost {received} of 500 messages");
     }
 
     #[test]

@@ -86,15 +86,28 @@ fn gnome_setting(schema_id: &str) -> Option<gio::Settings> {
     ))
 }
 
-fn socket_path() -> PathBuf {
-    if let Ok(path) = std::env::var("HELLO_COMPUTER_SOCKET") {
-        return PathBuf::from(path);
+/// The socket rule, same as the service's: a private runtime directory or
+/// an explicit path, never a world-readable /tmp fallback.
+fn resolve_socket(get: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, String> {
+    if let Some(path) = get("HELLO_COMPUTER_SOCKET") {
+        if path.as_os_str().is_empty() {
+            return Err(
+                "HELLO_COMPUTER_SOCKET is set but empty; unset it or give it a path.".to_string(),
+            );
+        }
+        return Ok(path);
     }
-    let dir = match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => std::env::temp_dir(),
-    };
-    dir.join("hello-computer.sock")
+    match get("XDG_RUNTIME_DIR") {
+        Some(dir) if !dir.as_os_str().is_empty() => Ok(dir.join("hello-computer.sock")),
+        _ => Err(
+            "XDG_RUNTIME_DIR is not set, so there is no private place for the socket.              This program never falls back to /tmp. Log in to a desktop session, or              set XDG_RUNTIME_DIR (or HELLO_COMPUTER_SOCKET), then try again."
+                .to_string(),
+        ),
+    }
+}
+
+fn socket_path() -> Result<PathBuf, String> {
+    resolve_socket(|name| std::env::var_os(name).map(PathBuf::from))
 }
 
 fn socket_alive(path: &Path) -> bool {
@@ -155,37 +168,42 @@ fn ensure_service(path: &Path) -> (Option<Child>, Option<String>) {
 /// Sends commands for the widget callbacks and reports the ones the socket
 /// could not take, so a lost Cancel or confirmation never passes silently.
 #[derive(Clone)]
-struct Send(client::CmdOut, Rc<RefCell<Option<Ui>>>);
+struct Send(Option<client::CmdOut>, Rc<RefCell<Option<Ui>>>);
 
 impl Send {
     /// Sends one command. Returns whether the service took it; a command
     /// the socket could not take is reported on the pill while it is fresh.
     fn send(&self, message: ClientMessage) -> bool {
-        if self.0.send(message).is_ok() {
+        if self.0.as_ref().is_some_and(|out| out.send(message).is_ok()) {
             return true;
         }
-        let mut guard = self.1.borrow_mut();
-        let Some(ui) = guard.as_mut() else {
-            return false;
-        };
-        ui.failure = Some("Not connected, that wasn't sent".to_string());
-        if let Some(timer) = ui.failure_timer.take() {
-            timer.remove();
-        }
-        let cell = Rc::clone(&self.1);
-        ui.failure_timer = Some(glib::timeout_add_local(Duration::from_secs(4), move || {
-            let mut guard = cell.borrow_mut();
-            let Some(ui) = guard.as_mut() else {
-                return glib::ControlFlow::Break;
-            };
-            ui.failure = None;
-            ui.failure_timer = None;
-            ui.render();
-            glib::ControlFlow::Break
-        }));
-        ui.render();
+        note_unsent(&self.1);
         false
     }
+}
+
+/// Says on the pill that a command never left the window, for four seconds.
+fn note_unsent(cell: &Rc<RefCell<Option<Ui>>>) {
+    let mut guard = cell.borrow_mut();
+    let Some(ui) = guard.as_mut() else {
+        return;
+    };
+    ui.failure = Some("Not connected, that wasn't sent".to_string());
+    if let Some(timer) = ui.failure_timer.take() {
+        timer.remove();
+    }
+    let cell = Rc::clone(cell);
+    ui.failure_timer = Some(glib::timeout_add_local(Duration::from_secs(4), move || {
+        let mut guard = cell.borrow_mut();
+        let Some(ui) = guard.as_mut() else {
+            return glib::ControlFlow::Break;
+        };
+        ui.failure = None;
+        ui.failure_timer = None;
+        ui.render();
+        glib::ControlFlow::Break
+    }));
+    ui.render();
 }
 
 /// Everything the window shows, plus the pieces of state the window keeps
@@ -270,6 +288,12 @@ impl Ui {
         self.pill
             .mic
             .update_property(&[gtk::accessible::Property::Label("Microphone")]);
+
+        let mut classes = vec!["pill-entry"];
+        if state.dot() == model::Dot::Failed {
+            classes.push("result-failed");
+        }
+        self.pill.entry.set_css_classes(&classes);
 
         // A command the socket could not take outranks every other notice:
         // the user needs to know it never left the window.
@@ -357,8 +381,12 @@ fn run(app: &gtk::Application) {
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
 
-    let (service, notice) = ensure_service(&socket_path());
-    let client = client::Client::connect(socket_path());
+    let socket = socket_path();
+    let (service, notice) = match &socket {
+        Ok(path) => ensure_service(path),
+        Err(message) => (None, Some(message.clone())),
+    };
+    let client = socket.ok().map(client::Client::connect);
 
     let window = gtk::ApplicationWindow::new(app);
     window.set_title(Some("hello-computer"));
@@ -375,28 +403,14 @@ fn run(app: &gtk::Application) {
 
     // The UI lives behind a RefCell so widget callbacks can reach it.
     let ui_cell: Rc<RefCell<Option<Ui>>> = Rc::new(RefCell::new(None));
-    let sender = Send(client.out.clone(), Rc::clone(&ui_cell));
+    let sender = Send(
+        client.as_ref().map(|client| client.out.clone()),
+        Rc::clone(&ui_cell),
+    );
 
     let question = drawer::build_question();
     let pill = pill::build(&window);
-    let confirm = drawer::build_confirm(
-        {
-            let sender = sender.clone();
-            move || {
-                sender.send(ClientMessage::Command(SessionCommand::Confirm {
-                    approved: false,
-                }));
-            }
-        },
-        {
-            let sender = sender.clone();
-            move || {
-                sender.send(ClientMessage::Command(SessionCommand::Confirm {
-                    approved: true,
-                }));
-            }
-        },
-    );
+    let confirm = drawer::build_confirm();
     let drawer = drawer::build();
 
     drawer.set_on_select({
@@ -408,6 +422,8 @@ fn run(app: &gtk::Application) {
             }
         }
     });
+
+    wire_confirm(&confirm, &ui_cell, &sender);
 
     let ui = Ui::new(
         root.clone(),
@@ -433,32 +449,57 @@ fn run(app: &gtk::Application) {
     run_script(&ui_cell);
 
     // Messages from the socket threads arrive through the async channel.
-    let mut receiver = client.receiver;
     let future_cell = Rc::clone(&ui_cell);
-    glib::spawn_future_local(async move {
-        while let Some(inbound) = (&mut receiver).await {
-            if let Some(ui) = future_cell.borrow_mut().as_mut() {
-                match inbound {
-                    client::Inbound::Message(message) => {
-                        ui.state.apply(&message);
-                        ui.render();
-                    }
-                    client::Inbound::Connected => {
-                        ui.state.notice = None;
-                        ui.render();
-                    }
-                    client::Inbound::Disconnected => {
-                        if ui.state.notice.is_none() {
-                            ui.state.notice = Some("Connecting to the agent service...".into());
+    if let Some(client) = client {
+        let mut receiver = client.receiver;
+        glib::spawn_future_local(async move {
+            while let Some(inbound) = (&mut receiver).await {
+                if let Some(ui) = future_cell.borrow_mut().as_mut() {
+                    match inbound {
+                        client::Inbound::Message(message) => {
+                            ui.state.apply(&message);
+                            ui.render();
                         }
-                        ui.render();
+                        client::Inbound::Connected => {
+                            ui.state.notice = None;
+                            ui.render();
+                        }
+                        client::Inbound::Disconnected => {
+                            if ui.state.notice.is_none() {
+                                ui.state.notice = Some("Connecting to the agent service...".into());
+                            }
+                            ui.render();
+                        }
+                        client::Inbound::Unsent => note_unsent(&future_cell),
                     }
                 }
             }
-        }
-    });
+        });
+    }
 
     window.present();
+}
+
+/// Wires the confirm buttons. A click only answers while the question the
+/// bar shows is still the question the service is asking, so a click can
+/// never approve an older question from an older run.
+fn wire_confirm(confirm: &drawer::ConfirmBar, cell: &Rc<RefCell<Option<Ui>>>, sender: &Send) {
+    for (button, approved) in [(confirm.no.clone(), false), (confirm.yes.clone(), true)] {
+        let (cell, sender) = (Rc::clone(cell), sender.clone());
+        button.connect_clicked(move |_| {
+            let tied = cell.borrow().as_ref().is_some_and(|ui| {
+                let (Some(shown), Some(current)) =
+                    (ui.confirm.shown_question(), ui.state.confirm_question())
+                else {
+                    return false;
+                };
+                shown == current
+            });
+            if tied {
+                sender.send(ClientMessage::Command(SessionCommand::Confirm { approved }));
+            }
+        });
+    }
 }
 
 fn wire_signals(window: &gtk::ApplicationWindow, ui_cell: &Rc<RefCell<Option<Ui>>>, sender: &Send) {
@@ -531,9 +572,19 @@ fn wire_signals(window: &gtk::ApplicationWindow, ui_cell: &Rc<RefCell<Option<Ui>
                 .map(|ui| (ui.confirm.is_visible(), ui.drawer.is_open()))
                 .unwrap_or((false, false));
             if confirm_visible {
-                sender.send(ClientMessage::Command(SessionCommand::Confirm {
-                    approved: false,
-                }));
+                let tied = cell.borrow().as_ref().is_some_and(|ui| {
+                    let (Some(shown), Some(current)) =
+                        (ui.confirm.shown_question(), ui.state.confirm_question())
+                    else {
+                        return false;
+                    };
+                    shown == current
+                });
+                if tied {
+                    sender.send(ClientMessage::Command(SessionCommand::Confirm {
+                        approved: false,
+                    }));
+                }
                 return glib::Propagation::Stop;
             }
             if drawer_open {
@@ -694,5 +745,53 @@ fn run_script(cell: &Rc<RefCell<Option<Ui>>>) {
                 _ => {}
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_socket;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_socket_path_prefers_the_explicit_variable_over_the_runtime_dir() {
+        let env = |name: &str| match name {
+            "HELLO_COMPUTER_SOCKET" => Some(PathBuf::from("/run/user/1/hello.sock")),
+            "XDG_RUNTIME_DIR" => Some(PathBuf::from("/run/user/1")),
+            _ => None,
+        };
+        assert_eq!(
+            resolve_socket(env).expect("explicit path"),
+            PathBuf::from("/run/user/1/hello.sock")
+        );
+    }
+
+    #[test]
+    fn the_socket_path_uses_the_runtime_dir_when_nothing_else_is_set() {
+        let env = |name: &str| match name {
+            "XDG_RUNTIME_DIR" => Some(PathBuf::from("/run/user/1")),
+            _ => None,
+        };
+        assert_eq!(
+            resolve_socket(env).expect("runtime dir"),
+            PathBuf::from("/run/user/1/hello-computer.sock")
+        );
+    }
+
+    #[test]
+    fn without_either_variable_there_is_no_socket_and_no_tmp_fallback() {
+        let env = |_name: &str| None;
+        let error = resolve_socket(env).expect_err("no private place");
+        assert!(error.contains("XDG_RUNTIME_DIR"), "plain sentence: {error}");
+        assert!(!error.contains("/tmp/"), "no /tmp fallback: {error}");
+    }
+
+    #[test]
+    fn an_empty_explicit_path_is_an_error_too() {
+        let env = |name: &str| match name {
+            "HELLO_COMPUTER_SOCKET" => Some(PathBuf::from("")),
+            _ => None,
+        };
+        assert!(resolve_socket(env).is_err(), "empty path must not pass");
     }
 }
