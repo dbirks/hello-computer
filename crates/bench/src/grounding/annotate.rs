@@ -28,6 +28,16 @@ pub fn draw_worst_misses(
     let directory = data_root.join("misses").join(safe_name(model, "model"));
     std::fs::create_dir_all(&directory)
         .with_context(|| format!("could not create {}", directory.display()))?;
+    // Remove annotations from earlier runs so the directory only ever holds
+    // the worst misses of this run.
+    let previous = std::fs::read_dir(&directory)
+        .with_context(|| format!("could not read {}", directory.display()))?;
+    for entry in previous.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) == Some("png") {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
     for (rank, record) in worst.iter().take(20).enumerate() {
         let target = dataset
             .targets

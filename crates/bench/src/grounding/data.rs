@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -16,7 +16,13 @@ pub(crate) struct Target {
 #[derive(Debug)]
 pub(crate) struct Dataset {
     pub targets: Vec<Target>,
-    images: BTreeMap<String, Vec<usize>>,
+    /// One representative index per (image, label) pair, in file order.
+    ///
+    /// A label can appear in several boxes of one image (a sidebar entry and a
+    /// large tile share a name). Sampling treats the pair as a single unit and
+    /// scoring counts a point as a hit when it lands in any of the pair's boxes,
+    /// so the representative only identifies the pair in records and annotations.
+    units: BTreeMap<String, Vec<usize>>,
 }
 
 impl Dataset {
@@ -25,7 +31,8 @@ impl Dataset {
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("could not read {}", path.display()))?;
         let mut targets = Vec::new();
-        let mut images: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut units: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
         for (line_number, line) in text.lines().enumerate() {
             if line.trim().is_empty() {
                 continue;
@@ -35,23 +42,27 @@ impl Dataset {
             validate(&target)
                 .with_context(|| format!("invalid target on line {}", line_number + 1))?;
             let index = targets.len();
-            images.entry(target.image.clone()).or_default().push(index);
+            if seen.insert((target.image.clone(), target.label.clone())) {
+                units.entry(target.image.clone()).or_default().push(index);
+            }
             targets.push(target);
         }
         if targets.is_empty() {
             bail!("{} contains no targets", path.display());
         }
-        Ok(Self { targets, images })
+        Ok(Self { targets, units })
     }
 
-    /// Selects targets in seeded round-robin order across images.
+    /// Selects one target per (image, label) pair, in seeded round-robin
+    /// order across images.
     pub fn sample(&self, count: usize, seed: u64) -> Vec<usize> {
-        let count = count.min(self.targets.len());
+        let unit_count = self.units.values().map(Vec::len).sum();
+        let count = count.min(unit_count);
         let mut random = SplitMix64::new(seed);
-        let mut names: Vec<String> = self.images.keys().cloned().collect();
+        let mut names: Vec<String> = self.units.keys().cloned().collect();
         shuffle(&mut names, &mut random);
         let mut queues: BTreeMap<String, Vec<usize>> = self
-            .images
+            .units
             .iter()
             .map(|(name, indices)| (name.clone(), indices.clone()))
             .collect();
@@ -77,6 +88,15 @@ impl Dataset {
         }
         selected.sort_unstable();
         selected
+    }
+
+    /// Every box in `image` that carries `label`, in file order.
+    pub fn boxes_for(&self, image: &str, label: &str) -> Vec<[f64; 4]> {
+        self.targets
+            .iter()
+            .filter(|target| target.image == image && target.label == label)
+            .map(|target| target.bbox)
+            .collect()
     }
 }
 
@@ -135,25 +155,25 @@ mod tests {
 
     #[test]
     fn sampling_is_seeded_and_covers_images() {
-        let mut targets = Vec::new();
+        let mut lines = Vec::new();
+        let mut expected_units: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut index = 0;
         for image in ["a.png", "b.png", "c.png"] {
-            for _ in 0..3 {
-                targets.push(Target {
-                    image: image.into(),
-                    app: "mail".into(),
-                    label: "label".into(),
-                    bbox: [0.1, 0.1, 0.2, 0.2],
-                });
+            for suffix in 0..3 {
+                lines.push(format!(
+                    "{{\"image\":\"{image}\",\"app\":\"mail\",\"label\":\"label {suffix}\",\"box\":[0.1,0.1,0.2,0.2]}}"
+                ));
+                expected_units
+                    .entry(image.to_owned())
+                    .or_default()
+                    .push(index);
+                index += 1;
             }
         }
-        let dataset = Dataset {
-            images: BTreeMap::from([
-                ("a.png".into(), vec![0, 1, 2]),
-                ("b.png".into(), vec![3, 4, 5]),
-                ("c.png".into(), vec![6, 7, 8]),
-            ]),
-            targets,
-        };
+        let directory = tempfile::tempdir().expect("temp directory");
+        std::fs::write(directory.path().join("targets.jsonl"), lines.join("\n"))
+            .expect("write targets");
+        let dataset = Dataset::load(directory.path()).expect("load dataset");
         let first = dataset.sample(6, 42);
         assert_eq!(first, dataset.sample(6, 42));
         for image in ["a.png", "b.png", "c.png"] {
@@ -165,5 +185,29 @@ mod tests {
                 2
             );
         }
+        assert_eq!(dataset.units, expected_units);
+    }
+
+    #[test]
+    fn duplicate_labels_are_one_sampling_unit_and_keep_all_boxes() {
+        let directory = tempfile::tempdir().expect("temp directory");
+        std::fs::write(
+            directory.path().join("targets.jsonl"),
+            concat!(
+                "{\"image\":\"m.png\",\"app\":\"music\",\"label\":\"Open playlist X\",\"box\":[0.0,0.0,0.1,0.1]}\n",
+                "{\"image\":\"m.png\",\"app\":\"music\",\"label\":\"Open playlist X\",\"box\":[0.5,0.5,0.6,0.6]}\n",
+                "{\"image\":\"m.png\",\"app\":\"music\",\"label\":\"Other\",\"box\":[0.2,0.2,0.3,0.3]}\n"
+            ),
+        )
+        .expect("write targets");
+        let dataset = Dataset::load(directory.path()).expect("load dataset");
+        // Asking for more than exists still returns each (image, label) pair once.
+        let selected = dataset.sample(1000, 7);
+        assert_eq!(selected, vec![0, 2]);
+        assert_eq!(
+            dataset.boxes_for("m.png", "Open playlist X"),
+            vec![[0.0, 0.0, 0.1, 0.1], [0.5, 0.5, 0.6, 0.6]]
+        );
+        assert!(dataset.boxes_for("m.png", "Missing").is_empty());
     }
 }
