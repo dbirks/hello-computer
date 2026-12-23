@@ -198,3 +198,5 @@ On the two tasks with a correction, 12 repeats each, side by side:
 Nearly all of the gain is on one task (11 against 5 of 24), and the second set was much closer than the first. Two tasks are too few to generalise from, so six new correction tasks on all four sites were written by a worker who did not work on this change. They run now, 4 repeats each.
 
 **Rule, set before the results:** keep it if it is not behind on the six new tasks. Runs without a correction send exactly the same prompt as before (pinned by a test), so other tasks cannot get worse.
+
+**Result (16:40):** 16 of 24 against 15 on the six new tasks. Kept by the rule above. Over all correction runs: 50 of 72 against 42. The step costs about 1 s, only after a correction.
