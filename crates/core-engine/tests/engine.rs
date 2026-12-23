@@ -1,0 +1,368 @@
+// Test assertions intentionally unwrap fake channels and join handles.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use agent_types::{Effort, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent, TraceEvent};
+use common::*;
+use core_engine::{DirectPolicy, Engine, EngineConfig};
+use serde_json::json;
+use tokio::{
+    sync::{broadcast, mpsc},
+    task::JoinHandle,
+};
+
+fn config() -> EngineConfig {
+    EngineConfig {
+        max_ticks: 10,
+        max_run_secs: 30,
+        ledger_compact_threshold: 1500,
+        no_progress_limit: 2,
+        settle_ms: 0,
+    }
+}
+
+fn spawn_run(
+    backend: Arc<FakeBackend>,
+    policy: ScriptedPolicy,
+    recorder: Arc<FakeRecorder>,
+    config: EngineConfig,
+) -> (
+    JoinHandle<SessionStatus>,
+    mpsc::Sender<SessionCommand>,
+    broadcast::Receiver<SessionEvent>,
+    ScriptedPolicy,
+) {
+    let policy_handle = policy.clone();
+    let (command_tx, mut command_rx) = mpsc::channel(16);
+    let (event_tx, event_rx) = broadcast::channel(128);
+    let handle = tokio::spawn(async move {
+        let mut engine = Engine::new(backend, Box::new(policy), recorder, config);
+        engine.run("test goal", &mut command_rx, &event_tx).await
+    });
+    (handle, command_tx, event_rx, policy_handle)
+}
+
+async fn finish(handle: JoinHandle<SessionStatus>) -> SessionStatus {
+    tokio::time::timeout(Duration::from_secs(2), handle)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn wait_for_status(
+    events: &mut broadcast::Receiver<SessionEvent>,
+    wanted: fn(&SessionStatus) -> bool,
+) -> SessionStatus {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match events.recv().await.unwrap() {
+                SessionEvent::Status { status } if wanted(&status) => return status,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+async fn wait_for_policy_call(policy: &ScriptedPolicy) {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while policy.calls().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+async fn wait_for_trace(
+    events: &mut broadcast::Receiver<SessionEvent>,
+    wanted: fn(&TraceEvent) -> bool,
+) {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match events.recv().await.unwrap() {
+                SessionEvent::Trace { event } if wanted(&event) => return,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn happy_path_runs_action_and_finishes() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(click("Compose button")), Ok(done())]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let (handle, _commands, _events, _) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    assert_eq!(
+        finish(handle).await,
+        SessionStatus::Done {
+            message: "finished".into()
+        }
+    );
+    assert_eq!(backend.actions().len(), 1);
+    let frames = recorder.frames();
+    assert_eq!(frames.len(), 1);
+    let banner = frames[0].1.as_ref().unwrap().banner.clone();
+    assert!(banner.contains("click"));
+    assert!(banner.contains("Compose button"));
+}
+
+#[tokio::test]
+async fn cancel_during_slow_model_is_prompt() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(click("slow")), Ok(done())])
+        .with_delay(Duration::from_secs(60));
+    let (handle, commands, _events, _) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), config());
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let started = Instant::now();
+    commands.send(SessionCommand::Cancel).await.unwrap();
+    let status = tokio::time::timeout(Duration::from_millis(200), handle)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_millis(200));
+    assert_eq!(status, SessionStatus::Cancelled);
+}
+
+#[tokio::test]
+async fn correction_during_model_discards_answer() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(click("old answer")), Ok(done())])
+        .with_delay(Duration::from_secs(60));
+    let (handle, commands, _events, policy_handle) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), config());
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    commands
+        .send(SessionCommand::Correct {
+            text: "use the other button".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        finish(handle).await,
+        SessionStatus::Done {
+            message: "finished".into()
+        }
+    );
+    let calls = policy_handle.calls();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1].ledger.contains("UserUpdate: use the other button"));
+}
+
+#[tokio::test]
+async fn risky_step_can_be_approved() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(click("Send button")), Ok(done())]);
+    let (handle, commands, mut events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    wait_for_status(&mut events, |status| {
+        matches!(status, SessionStatus::AwaitingConfirmation { .. })
+    })
+    .await;
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(backend.actions().len(), 1);
+}
+
+#[tokio::test]
+async fn risky_step_can_be_rejected() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("Send button")), Ok(done())]);
+    let (handle, commands, mut events, _) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    wait_for_status(&mut events, |status| {
+        matches!(status, SessionStatus::AwaitingConfirmation { .. })
+    })
+    .await;
+    commands
+        .send(SessionCommand::Confirm { approved: false })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert!(backend.actions().is_empty());
+    assert!(recorder.events().iter().any(|event| matches!(
+        event,
+        TraceEvent::Ledger { line, .. } if line.starts_with("Rejected:")
+    )));
+}
+
+#[tokio::test]
+async fn no_progress_escalates_and_uses_high_effort_once() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("first")), Ok(click("second")), Ok(done())]);
+    let (handle, _commands, _events, policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    let escalations = recorder
+        .events()
+        .into_iter()
+        .filter(|event| matches!(event, TraceEvent::Escalation { reason, .. } if reason == "no_visual_change"))
+        .count();
+    assert_eq!(escalations, 1);
+    let calls = policy_handle.calls();
+    assert_eq!(calls[0].effort, Effort::Low);
+    assert_eq!(calls[1].effort, Effort::Low);
+    assert_eq!(calls[2].effort, Effort::High);
+}
+
+#[tokio::test]
+async fn pointer_takeover_pauses_until_resume() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(click("slow")), Ok(done())])
+        .with_delay(Duration::from_secs(60));
+    let (handle, commands, mut events, policy_handle) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    wait_for_policy_call(&policy_handle).await;
+    backend.send_takeover(TakeoverEvent::PointerMoved);
+    wait_for_status(&mut events, |status| *status == SessionStatus::Paused).await;
+    commands.send(SessionCommand::Resume).await.unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+}
+
+#[tokio::test]
+async fn max_ticks_fails_the_run() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    let policy = ScriptedPolicy::new(vec![Ok(click("again"))]);
+    let mut limits = config();
+    limits.max_ticks = 1;
+    let (handle, _commands, _events, _) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), limits);
+    assert!(matches!(finish(handle).await, SessionStatus::Failed { .. }));
+}
+
+#[tokio::test]
+async fn compaction_preserves_user_updates() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("first")), Ok(done())]);
+    let mut limits = config();
+    limits.ledger_compact_threshold = 1;
+    let (handle, commands, mut events, policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), limits);
+    wait_for_trace(&mut events, |event| {
+        matches!(event, TraceEvent::ActionExec { .. })
+    })
+    .await;
+    commands
+        .send(SessionCommand::Correct {
+            text: "keep this correction".into(),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert!(
+        recorder
+            .events()
+            .iter()
+            .any(|event| matches!(event, TraceEvent::Compaction { .. }))
+    );
+    let calls = policy_handle.calls();
+    assert!(
+        calls
+            .last()
+            .unwrap()
+            .ledger
+            .contains("UserUpdate: keep this correction")
+    );
+}
+
+#[tokio::test]
+async fn planner_trace_events_are_broadcast() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let model = Arc::new(FakeChatModel::from_json(vec![json!({
+        "seen": "done", "progress": "", "action": "done", "target": "",
+        "x": 0, "y": 0, "text": "finished", "risky": false
+    })]));
+    let recorder = Arc::new(FakeRecorder::default());
+    let (command_tx, mut command_rx) = mpsc::channel(4);
+    let (event_tx, mut event_rx) = broadcast::channel(32);
+    let mut engine = Engine::new(
+        backend,
+        Box::new(DirectPolicy::new(model)),
+        recorder,
+        config(),
+    );
+    let status = engine.run("test goal", &mut command_rx, &event_tx).await;
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    drop(command_tx);
+    let mut planner_events = 0;
+    while let Ok(event) = event_rx.try_recv() {
+        if let SessionEvent::Trace { event } = event {
+            planner_events += usize::from(matches!(
+                event,
+                TraceEvent::PlannerRequest { .. } | TraceEvent::PlannerResponse { .. }
+            ));
+        }
+    }
+    assert_eq!(planner_events, 2);
+}
+
+#[tokio::test]
+async fn model_error_is_retried_once() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Err("bad response".into()), Ok(done())]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let (handle, _commands, _events, policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(policy_handle.calls().len(), 2);
+    assert!(recorder.events().iter().any(|event| matches!(
+        event,
+        TraceEvent::Ledger { line, .. } if line.contains("Retrying once")
+    )));
+}
+
+#[tokio::test]
+async fn repeated_mistake_adds_ledger_and_high_effort() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("same")), Ok(click("same")), Ok(done())]);
+    let (handle, _commands, _events, policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert!(recorder.events().iter().any(|event| matches!(
+        event,
+        TraceEvent::Ledger { line, .. } if line.contains("repeated click")
+    )));
+    assert_eq!(policy_handle.calls()[2].effort, Effort::High);
+}
+
+#[tokio::test]
+async fn three_no_progress_escalations_fail() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    let policy = ScriptedPolicy::new(vec![Ok(click("one")), Ok(click("two")), Ok(click("three"))]);
+    let mut limits = config();
+    limits.no_progress_limit = 1;
+    let (handle, _commands, _events, _) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), limits);
+    assert!(matches!(finish(handle).await, SessionStatus::Failed { .. }));
+}
