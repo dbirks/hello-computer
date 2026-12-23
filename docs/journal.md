@@ -58,3 +58,16 @@ Commits name the model that wrote the code in `Co-Authored-By`. Three early comm
 - **Fake tools hide real bugs.** The cluster scripts passed every test against a stand-in `kubectl`. Review still found wrong pod names, a wait that would hang on failure, a wrong user ID, and logs cut to 10 lines. The scripts have not run on the real cluster yet.
 - **A bug from the brief.** The GNOME overlay was told to stay up for 900 ms, but the agent takes its next screenshot after about 350 ms, so the ring would have been in the picture. The orchestrator's brief was wrong, not the worker.
 - The benchmark worker lost 8 minutes to a dropped connection on Qwen4 and had to be restarted.
+
+### 2026-12-23, first real runs (03:21)
+- The agent finished one task on each of the four mock sites at the first attempt, inside the sandbox, with Mistral 5 Nano making every decision. Checked against each site's own records or the final screenshot. Runs took about 15 to 20 seconds, with 1.5 to 2 seconds per model call.
+- On the music site a double-click did nothing. The agent saw that and used the play button instead.
+- To fix: the closing message is blank, and no prompt tokens are reused between steps.
+- **Review finds what tests don't.** Every worker's tests passed, but reading the code as a user turned up real problems:
+  - Engine (Mistral): an old "Send" could still go through after the user changed their mind, moving the mouse to approve paused the run, and ticking a checkbox counted as "nothing changed".
+  - Voice (Mistral): "No, stop!" was ignored, because any "no" counted as "don't stop".
+  - Benchmark (Qwen4): it printed holdout results by name, and ignored the setting that splits work across the cluster.
+  - Window (Qwen4): a Cancel could be lost, and an old goal could start after a reconnect.
+- One worker ran the window on a private virtual display on this machine instead of in a container. Nothing reached the real desktop. It now has to use the container.
+- Free disk fell to 3.7 GB because of build output and two GNOME images. Incremental builds are off, and our own leftovers are deleted.
+- Long tasks are slow to finish: the grounding, window and GNOME container tasks each passed an hour. Shorter briefs would probably have been quicker.
