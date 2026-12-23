@@ -192,6 +192,73 @@ async fn receipts(server: &FakeVoiceServer, count: usize) -> Vec<Value> {
     .unwrap()
 }
 
+/// The delivered call the service reads: the intent together with the call
+/// id `report_task_end` needs.
+#[tokio::test]
+async fn next_delivered_call_pairs_the_intent_with_its_call_id() {
+    let server = fake(json!([
+        {"after_ms": 0, "tool": tool("delegate", "open the editor", "task")},
+        {"after_ms": 20, "tool": tool("delegate", "stop now", "cancel")}
+    ]))
+    .await;
+    let mut client = connected(&server).await;
+    client.send_audio(&[0; 960]).await.unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(2), client.next_delivered_call())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        first.intent,
+        VoiceIntent::Delegate {
+            instruction: "open the editor".into()
+        }
+    );
+    let second = tokio::time::timeout(Duration::from_secs(2), client.next_delivered_call())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.intent, VoiceIntent::Cancel);
+    assert_ne!(first.call_id, second.call_id);
+
+    // The id is the one the receipt goes out for.
+    client
+        .report_task_end(&first.call_id, TaskEnd::Done, "finished")
+        .await
+        .unwrap();
+    let found = receipts(&server, 1).await;
+    assert_eq!(found[0]["call_id"], first.call_id);
+    drop(client);
+}
+
+/// A call the safety rules dropped never reaches `next_delivered_call`: it
+/// was receipted at once and carries no task.
+#[tokio::test]
+async fn next_delivered_call_never_returns_a_dropped_call() {
+    let server = fake(json!([
+        {"after_ms": 0, "tool": tool("delegate", "never mind the lights, keep going", "cancel")},
+        {"after_ms": 20, "tool": tool("delegate", "open the editor", "task")}
+    ]))
+    .await;
+    let mut client = connected(&server).await;
+    client.send_audio(&[0; 960]).await.unwrap();
+    let call = tokio::time::timeout(Duration::from_secs(2), client.next_delivered_call())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    // The negated cancel was dropped; the first delivered call is the task
+    // that follows it.
+    assert_eq!(
+        call.intent,
+        VoiceIntent::Delegate {
+            instruction: "open the editor".into()
+        }
+    );
+    drop(client);
+}
+
 /// The safety net at the client boundary: a plain stop command the model
 /// mislabels as a task is delivered as Cancel; a stop command with anything
 /// else in it stays a task delegate.

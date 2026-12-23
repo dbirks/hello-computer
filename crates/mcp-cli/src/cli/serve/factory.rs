@@ -8,18 +8,19 @@ use std::{
 };
 
 use agent_types::{
-    Annotation, Config, DesktopBackend, Frame, Recorder, TraceEvent, config::VoiceConfig,
+    Annotation, Config, DesktopBackend, Frame, ModelError, Recorder, TraceEvent,
+    config::VoiceConfig,
 };
 use anyhow::{Result, anyhow};
 use core_engine::Policy;
 use flight_recorder::FileRecorder;
-use model_clients::voice::VoiceClient;
+use model_clients::voice::{TaskEnd, VoiceCall, VoiceClient};
 use tokio::sync::watch;
 
 // The backend choice is shared with the rest of the CLI; from here that is
 // two levels up, in both the binary and the test target.
 use super::super::connect_backend;
-use super::{BoxFuture, ServiceFactory, VoiceParts, voice::PwRecordMic};
+use super::{BoxFuture, ServiceFactory, VoiceParts, VoiceTaskSession, voice::PwRecordMic};
 
 /// Builds the real pieces. Every method turns a problem into a sentence with
 /// a next step, the way the rest of the CLI does.
@@ -234,6 +235,29 @@ impl ServiceFactory for RealFactory {
                 mic: Box::new(mic),
             })
         })
+    }
+}
+
+/// The native client already carries the receipts: `report_task_end`
+/// reports how a delivered task ended and `next_delivered_call` pairs an
+/// intent with the call id the server waits a receipt for. The service
+/// trait names them in its own terms.
+impl VoiceTaskSession for VoiceClient {
+    fn next_call(&mut self) -> BoxFuture<'_, Result<Option<VoiceCall>, ModelError>> {
+        Box::pin(self.next_delivered_call())
+    }
+
+    fn report_task_end(
+        &mut self,
+        call_id: &str,
+        end: TaskEnd,
+        detail: &str,
+    ) -> BoxFuture<'_, Result<(), ModelError>> {
+        // The strings are owned, so the boxed future only borrows the
+        // session and lives as long as the trait demands.
+        let call_id = call_id.to_owned();
+        let detail = detail.to_owned();
+        Box::pin(async move { VoiceClient::report_task_end(self, &call_id, end, &detail).await })
     }
 }
 

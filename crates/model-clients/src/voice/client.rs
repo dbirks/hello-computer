@@ -29,7 +29,7 @@ use super::{
     dedup::IntentDedup,
     handshake::{connect_error, wait_ready},
     protocol::{decide_tool_call, session_start, tool_result},
-    record::{ToolCallRecord, tool_call_record},
+    record::{ToolCallOutcome, ToolCallRecord, tool_call_record},
 };
 
 const PACKET_BYTES: usize = 640;
@@ -62,6 +62,16 @@ impl TaskEnd {
             TaskEnd::Stopped => "stopped",
         }
     }
+}
+
+/// One delivered voice call: the intent for the engine and the call id the
+/// server waits a receipt for.
+#[derive(Debug, Clone)]
+pub struct VoiceCall {
+    /// The server's call id; the id [`VoiceClient::report_task_end`] needs.
+    pub call_id: String,
+    /// The delivered intent.
+    pub intent: VoiceIntent,
 }
 
 #[derive(Debug)]
@@ -238,6 +248,46 @@ impl VoiceClient {
                 Some(Incoming::Intent(intent)) => return Ok(Some(intent)),
                 // Tool call records ride the same channel; skip them here.
                 Some(Incoming::ToolCall(_)) => continue,
+                Some(Incoming::Error(message)) => {
+                    self.closed = true;
+                    return Err(ModelError::Transport(message));
+                }
+                None => {
+                    self.closed = true;
+                    return Ok(None);
+                }
+            }
+        }
+    }
+
+    /// Waits for the next delivered intent together with the call id that
+    /// carried it, the id [`VoiceClient::report_task_end`] needs. Calls the
+    /// safety rules dropped never appear here: the client receipts them at
+    /// once and they never enter `open_call_ids`.
+    ///
+    /// This and [`VoiceClient::next_intent`] read the same queue, so use
+    /// one or the other for a session: whichever reads first takes the
+    /// events.
+    pub async fn next_delivered_call(&mut self) -> Result<Option<VoiceCall>, ModelError> {
+        loop {
+            if self.closed {
+                return Ok(None);
+            }
+            match self.incoming.recv().await {
+                Some(Incoming::ToolCall(record)) => {
+                    // Only a delivered call carries a task to report; a
+                    // dropped one was receipted by the client already.
+                    if let ToolCallOutcome::Delivered(intent) = record.outcome {
+                        return Ok(Some(VoiceCall {
+                            call_id: record.call_id,
+                            intent,
+                        }));
+                    }
+                }
+                // Skipped, not returned: this method is meant to be the
+                // session's only reader, and leaving intents in the queue
+                // would one day fill it and stall the socket task.
+                Some(Incoming::Intent(_)) => continue,
                 Some(Incoming::Error(message)) => {
                     self.closed = true;
                     return Err(ModelError::Transport(message));

@@ -15,6 +15,8 @@
 pub(crate) mod factory;
 #[path = "serve/hub.rs"]
 pub mod hub;
+#[path = "serve/reconnect.rs"]
+pub mod reconnect;
 #[path = "serve/supervisor.rs"]
 pub mod supervisor;
 #[path = "serve/voice.rs"]
@@ -30,16 +32,18 @@ use std::{
 };
 
 use agent_types::{
-    ClientMessage, Config, DesktopBackend, Recorder, ServerMessage, ServiceState,
+    ClientMessage, Config, DesktopBackend, ModelError, Recorder, ServerMessage, ServiceState,
     config::VoiceConfig,
 };
 use anyhow::{Context, Result, anyhow};
 use core_engine::Policy;
+use model_clients::voice::{TaskEnd, VoiceCall};
 use tokio::{
     net::UnixListener,
     sync::{broadcast, mpsc},
 };
 
+use reconnect::VoiceRetry;
 use voice::MicCommand;
 
 /// A future the service can hold behind a trait object.
@@ -87,11 +91,41 @@ pub trait ServiceFactory: Send + Sync + 'static {
     /// Open a voice session and start microphone capture. Only called when
     /// voice is enabled in the config.
     fn voice<'a>(&'a self, config: &'a VoiceConfig) -> BoxFuture<'a, Result<VoiceParts>>;
+
+    /// How long one microphone-on attempt keeps reconnecting when the
+    /// voice server refuses it. The live server closes a session started
+    /// too soon after the last one ended, so a failed connect is not the
+    /// end of the attempt. The default suits the live server; tests
+    /// inject shorter times.
+    fn voice_retry(&self) -> VoiceRetry {
+        VoiceRetry::default()
+    }
+}
+
+/// A voice session whose delivered calls the service must receipt.
+///
+/// The native voice server keeps every delivered call pending until the
+/// caller reports the end of its task, and `agent_types::VoiceSession`
+/// has no such method, so the service extends the session with one here.
+pub trait VoiceTaskSession: agent_types::VoiceSession {
+    /// The next delivered intent with the call id that carried it. `None`
+    /// means the session ended. Calls the safety rules dropped never
+    /// arrive: the client receipts them at once.
+    fn next_call(&mut self) -> BoxFuture<'_, Result<Option<VoiceCall>, ModelError>>;
+
+    /// Reports how the task behind `call_id` ended: `done`, `failed` or
+    /// `stopped`, with one short factual sentence as `detail`.
+    fn report_task_end(
+        &mut self,
+        call_id: &str,
+        end: TaskEnd,
+        detail: &str,
+    ) -> BoxFuture<'_, Result<(), ModelError>>;
 }
 
 /// An open voice session plus the microphone that feeds it.
 pub struct VoiceParts {
-    pub session: Box<dyn agent_types::VoiceSession>,
+    pub session: Box<dyn VoiceTaskSession>,
     pub mic: Box<dyn voice::MicSource>,
 }
 

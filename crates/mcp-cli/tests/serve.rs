@@ -35,6 +35,7 @@ use cli::serve::{
     voice::{MicSource, map_intent},
 };
 use core_engine::{Policy, Step, StepContext};
+use model_clients::voice::{TaskEnd, VoiceCall};
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -307,13 +308,20 @@ impl Recorder for FakeRecorder {
     fn frame(&self, _tick: u32, _frame: &Frame, _note: Option<&Annotation>) {}
 }
 
-/// The fake voice server state: a script of intents, the audio it received
-/// and the microphone it was given.
+/// The fake voice server state: a script of delivered calls, the receipts
+/// the service reported, the audio it received and the microphone it was
+/// given.
 #[derive(Debug)]
 struct FakeVoice {
-    /// `None` once the test has "dropped" the voice server.
-    intents: Mutex<Option<broadcast::Sender<VoiceIntent>>>,
+    /// `None` once the test has "dropped" the voice server. Every entry is
+    /// a call id with the intent it carries.
+    intents: Mutex<Option<broadcast::Sender<(String, VoiceIntent)>>>,
     sent: Arc<Mutex<Vec<usize>>>,
+    /// The receipts the service reported, as (call id, end, detail), in
+    /// the order they arrived.
+    reports: Arc<Mutex<Vec<(String, TaskEnd, String)>>>,
+    /// Hands out the call ids of the pushed intents.
+    call_counter: Arc<AtomicUsize>,
     /// The audio feed of the most recent microphone.
     mic_sender: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
     stopped: Arc<AtomicBool>,
@@ -322,6 +330,11 @@ struct FakeVoice {
     hold_connect: Arc<AtomicBool>,
     connect_gate: Arc<Notify>,
     connect_fails: Arc<AtomicBool>,
+    /// How often the service asked for a voice session, and how many of
+    /// the first connects fail before one answers: the live server closes
+    /// a session started too soon after the last one ended.
+    connect_attempts: Arc<AtomicUsize>,
+    fail_first_connects: Arc<AtomicUsize>,
     hold_audio: Arc<AtomicBool>,
     audio_gate: Arc<Notify>,
     /// Set once a send has begun, held or not.
@@ -333,11 +346,15 @@ impl FakeVoice {
         Self {
             intents: Mutex::new(Some(broadcast::channel(8).0)),
             sent: Arc::new(Mutex::new(Vec::new())),
+            reports: Arc::new(Mutex::new(Vec::new())),
+            call_counter: Arc::new(AtomicUsize::new(0)),
             mic_sender: Mutex::new(None),
             stopped: Arc::new(AtomicBool::new(false)),
             hold_connect: Arc::new(AtomicBool::new(false)),
             connect_gate: Arc::new(Notify::new()),
             connect_fails: Arc::new(AtomicBool::new(false)),
+            connect_attempts: Arc::new(AtomicUsize::new(0)),
+            fail_first_connects: Arc::new(AtomicUsize::new(0)),
             hold_audio: Arc::new(AtomicBool::new(false)),
             audio_gate: Arc::new(Notify::new()),
             audio_started: Arc::new(AtomicBool::new(false)),
@@ -358,6 +375,7 @@ impl FakeVoice {
             session: Box::new(FakeVoiceSession {
                 intents,
                 sent: Arc::clone(&self.sent),
+                reports: Arc::clone(&self.reports),
                 hold_audio: Arc::clone(&self.hold_audio),
                 audio_gate: Arc::clone(&self.audio_gate),
                 audio_started: Arc::clone(&self.audio_started),
@@ -369,14 +387,26 @@ impl FakeVoice {
         }
     }
 
+    /// Delivers one call; the service sees it with a fresh call id.
     fn push_intent(&self, intent: VoiceIntent) {
+        let call_id = format!("call-{}", self.call_counter.fetch_add(1, Ordering::Relaxed));
         self.intents
             .lock()
             .unwrap()
             .as_ref()
             .expect("the voice server is open")
-            .send(intent)
+            .send((call_id, intent))
             .unwrap();
+    }
+
+    /// The receipts reported so far, in order.
+    fn reports(&self) -> Vec<(String, TaskEnd, String)> {
+        self.reports.lock().unwrap().clone()
+    }
+
+    /// How many times the service asked for a voice session.
+    fn connect_attempts(&self) -> usize {
+        self.connect_attempts.load(Ordering::Relaxed)
     }
 
     /// Drops the voice server: every open session sees the connection end.
@@ -397,8 +427,9 @@ impl FakeVoice {
 
 #[derive(Debug)]
 struct FakeVoiceSession {
-    intents: broadcast::Receiver<VoiceIntent>,
+    intents: broadcast::Receiver<(String, VoiceIntent)>,
     sent: Arc<Mutex<Vec<usize>>>,
+    reports: Arc<Mutex<Vec<(String, TaskEnd, String)>>>,
     hold_audio: Arc<AtomicBool>,
     audio_gate: Arc<Notify>,
     audio_started: Arc<AtomicBool>,
@@ -441,11 +472,42 @@ impl agent_types::VoiceSession for FakeVoiceSession {
         Box::pin(async move {
             loop {
                 match self.intents.recv().await {
-                    Ok(intent) => return Ok(Some(intent)),
+                    Ok((_call_id, intent)) => return Ok(Some(intent)),
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => return Ok(None),
                 }
             }
+        })
+    }
+}
+
+impl cli::serve::VoiceTaskSession for FakeVoiceSession {
+    fn next_call(&mut self) -> BoxFuture<'_, Result<Option<VoiceCall>, ModelError>> {
+        Box::pin(async move {
+            loop {
+                match self.intents.recv().await {
+                    Ok((call_id, intent)) => return Ok(Some(VoiceCall { call_id, intent })),
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => return Ok(None),
+                }
+            }
+        })
+    }
+
+    fn report_task_end(
+        &mut self,
+        call_id: &str,
+        end: TaskEnd,
+        detail: &str,
+    ) -> BoxFuture<'_, Result<(), ModelError>> {
+        // The strings are owned, so the boxed future only borrows nothing
+        // of the session and outlives this call.
+        let reports = Arc::clone(&self.reports);
+        let call_id = call_id.to_owned();
+        let detail = detail.to_owned();
+        Box::pin(async move {
+            reports.lock().unwrap().push((call_id, end, detail));
+            Ok(())
         })
     }
 }
@@ -506,6 +568,9 @@ struct FakeFactory {
     /// run told the factory to forget it.
     backend_calls: Arc<AtomicUsize>,
     forget_calls: Arc<AtomicUsize>,
+    /// How long one microphone-on attempt reconnects: small, so the tests
+    /// stay fast.
+    retry: cli::serve::reconnect::VoiceRetry,
 }
 
 impl std::fmt::Debug for FakeFactory {
@@ -548,6 +613,10 @@ impl FakeFactory {
             backend_release: Arc::new(Mutex::new(None)),
             backend_calls: Arc::new(AtomicUsize::new(0)),
             forget_calls: Arc::new(AtomicUsize::new(0)),
+            retry: cli::serve::reconnect::VoiceRetry {
+                budget: Duration::from_millis(300),
+                backoff: Duration::from_millis(30),
+            },
         }
     }
 
@@ -631,6 +700,13 @@ impl ServiceFactory for FakeFactory {
             if voice.connect_fails.load(Ordering::Relaxed) {
                 return Err(anyhow!("the fake voice server refused the connection"));
             }
+            let attempt = voice.connect_attempts.fetch_add(1, Ordering::Relaxed);
+            if attempt < voice.fail_first_connects.load(Ordering::Relaxed) {
+                // The server closes a session started too soon after the
+                // last one ended: the connect fails and the service tries
+                // again.
+                return Err(anyhow!("the fake voice server closed the connection early"));
+            }
             if voice.hold_connect.load(Ordering::Relaxed) {
                 // The connect hangs until the gate opens, which this test
                 // never does.
@@ -638,6 +714,10 @@ impl ServiceFactory for FakeFactory {
             }
             Ok(voice.open())
         })
+    }
+
+    fn voice_retry(&self) -> cli::serve::reconnect::VoiceRetry {
+        self.retry
     }
 }
 
@@ -1342,6 +1422,15 @@ async fn the_microphone_starts_off_and_only_a_client_turns_it_on() {
     assert_microphone_state(&client.messages()[2], true, true);
     assert!(!factory.voice.stopped.load(Ordering::Relaxed));
 
+    // The state goes to on while the session opens; wait for the session
+    // before feeding it audio.
+    for _ in 0..200 {
+        if factory.voice.mic_sender.lock().unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
     // Captured audio streams through to the session as PCM16 samples.
     factory.voice.push_audio(vec![1, 0, 2, 0, 3, 0]).await;
     for _ in 0..200 {
@@ -1427,6 +1516,509 @@ async fn a_dropped_voice_server_turns_the_microphone_off() {
     client.wait_for(4).await;
     assert_microphone_state(&client.messages()[3], false, true);
     assert!(factory.voice.stopped.load(Ordering::Relaxed));
+    service.stop().await;
+}
+
+// ------------------------------------------------- voice task receipts
+
+/// Turns the microphone on and waits until the session is really open.
+async fn mic_on(client: &mut TestClient, factory: &FakeFactory) {
+    client
+        .send(&ClientMessage::Control(ControlMessage::Microphone {
+            on: true,
+        }))
+        .await;
+    client.wait_for_states(2).await;
+    for _ in 0..200 {
+        if factory.voice.mic_sender.lock().unwrap().is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the voice session never opened");
+}
+
+/// Waits until `count` receipts were reported, then returns all of them.
+async fn wait_for_reports(factory: &FakeFactory, count: usize) -> Vec<(String, TaskEnd, String)> {
+    for _ in 0..500 {
+        let reports = factory.voice.reports();
+        if reports.len() >= count {
+            return reports;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let reports = factory.voice.reports();
+    panic!(
+        "only {} of {count} receipts were reported: {reports:?}",
+        reports.len()
+    );
+}
+
+/// A spoken task keeps its call id; the run ending reports it.
+#[tokio::test]
+async fn a_spoken_task_reports_done_when_the_run_finishes() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports,
+        vec![(
+            "call-0".to_string(),
+            TaskEnd::Done,
+            "the task finished".to_string()
+        )]
+    );
+    service.stop().await;
+}
+
+/// A run that could not start reports the spoken task as failed.
+#[tokio::test]
+async fn a_spoken_task_whose_run_fails_reports_failed() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.fail_backend.store(true, Ordering::Relaxed);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::Failed { .. }))
+        .await;
+
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports,
+        vec![(
+            "call-0".to_string(),
+            TaskEnd::Failed,
+            "the task failed".to_string()
+        )]
+    );
+    service.stop().await;
+}
+
+/// A spoken stop is finished at once; the stopped task reports stopped
+/// when the run ends.
+#[tokio::test]
+async fn a_spoken_stop_reports_done_then_the_run_reports_stopped() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunStarted { goal, .. } if goal == "open the mail"),
+        )
+        .await;
+
+    factory.voice.push_intent(VoiceIntent::Cancel);
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports,
+        vec![(
+            "call-1".to_string(),
+            TaskEnd::Done,
+            "the stop reached the running task".to_string()
+        )]
+    );
+
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "cancelled")
+        })
+        .await;
+    let reports = wait_for_reports(&factory, 2).await;
+    assert_eq!(
+        reports[1],
+        (
+            "call-0".to_string(),
+            TaskEnd::Stopped,
+            "the task was stopped".to_string()
+        )
+    );
+    service.stop().await;
+}
+
+/// A run waiting for a confirmation is still running: no receipt goes out
+/// until it ends.
+#[tokio::test]
+async fn a_run_waiting_for_confirmation_is_still_running() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![risky_click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "delete the draft".into(),
+    });
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::AwaitingConfirmation { .. }))
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        factory.voice.reports().is_empty(),
+        "a run waiting for a confirmation is still running"
+    );
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Confirm {
+            approved: true,
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(reports[0].1, TaskEnd::Done);
+    service.stop().await;
+}
+
+/// A correction while the run is live is finished at once and never
+/// reported twice; with no task running, a cancel has nothing to stop.
+#[tokio::test]
+async fn a_correction_is_receipted_and_an_idle_cancel_reports_no_task_running() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+
+    // A correction while the run is live is finished at once.
+    factory.voice.push_intent(VoiceIntent::Interrupt {
+        correction: "louder".into(),
+    });
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports[0],
+        (
+            "call-1".to_string(),
+            TaskEnd::Done,
+            "the correction reached the running task".to_string()
+        )
+    );
+
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    // The task call ends with the run; the correction is not reported twice.
+    let reports = wait_for_reports(&factory, 2).await;
+    assert_eq!(
+        reports[1],
+        (
+            "call-0".to_string(),
+            TaskEnd::Done,
+            "the task finished".to_string()
+        )
+    );
+
+    // Now idle: a cancel has nothing to stop.
+    factory.voice.push_intent(VoiceIntent::Cancel);
+    let reports = wait_for_reports(&factory, 3).await;
+    assert_eq!(
+        reports[2],
+        (
+            "call-2".to_string(),
+            TaskEnd::Failed,
+            "no task is running".to_string()
+        )
+    );
+    service.stop().await;
+}
+
+/// An interrupt with no task running reports no task is running; the run
+/// it starts anyway has no call, so its ending reports nothing.
+#[tokio::test]
+async fn an_interrupt_with_no_task_running_reports_no_task_running() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Interrupt {
+        correction: "louder".into(),
+    });
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports[0],
+        (
+            "call-0".to_string(),
+            TaskEnd::Failed,
+            "no task is running".to_string()
+        )
+    );
+
+    // The correction started a run anyway; that run has no call to report.
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(factory.voice.reports().len(), 1);
+    service.stop().await;
+}
+
+/// A run started by a client has no call to report; a spoken correction
+/// or stop for it still works.
+#[tokio::test]
+async fn a_spoken_stop_and_correction_work_on_a_client_run() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    // The run starts from the client, not from voice.
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "ui task".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunStarted { goal, .. } if goal == "ui task"),
+        )
+        .await;
+
+    factory.voice.push_intent(VoiceIntent::Interrupt {
+        correction: "louder".into(),
+    });
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports[0],
+        (
+            "call-0".to_string(),
+            TaskEnd::Done,
+            "the correction reached the running task".to_string()
+        )
+    );
+
+    factory.voice.push_intent(VoiceIntent::Cancel);
+    let reports = wait_for_reports(&factory, 2).await;
+    assert_eq!(
+        reports[1],
+        (
+            "call-1".to_string(),
+            TaskEnd::Done,
+            "the stop reached the running task".to_string()
+        )
+    );
+
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "cancelled")
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        factory.voice.reports().len(),
+        2,
+        "the client run itself has no call to report"
+    );
+    service.stop().await;
+}
+
+/// A second spoken task while one runs corrects it; both calls get
+/// exactly one report.
+#[tokio::test]
+async fn two_spoken_tasks_get_exactly_one_report_each() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "first".into(),
+    });
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunStarted { goal, .. } if goal == "first"),
+        )
+        .await;
+
+    // A second spoken task while the first runs corrects it.
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "second".into(),
+    });
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports[0],
+        (
+            "call-1".to_string(),
+            TaskEnd::Done,
+            "the correction reached the running task".to_string()
+        )
+    );
+
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let reports = wait_for_reports(&factory, 2).await;
+    assert_eq!(
+        reports[1],
+        (
+            "call-0".to_string(),
+            TaskEnd::Done,
+            "the task finished".to_string()
+        )
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        factory.voice.reports().len(),
+        2,
+        "exactly one report per call"
+    );
+    service.stop().await;
+}
+
+/// The microphone off while a run goes on: the run continues, the open
+/// calls are closed by the client, and nothing panics when the run ends
+/// later.
+#[tokio::test]
+async fn the_run_goes_on_when_the_microphone_turns_off() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+
+    client
+        .send(&ClientMessage::Control(ControlMessage::Microphone {
+            on: false,
+        }))
+        .await;
+    client.wait_for_states(3).await;
+    assert!(factory.voice.stopped.load(Ordering::Relaxed));
+
+    // The run finishes later; the session is gone, so nothing is reported
+    // and nothing panics.
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(factory.voice.reports().is_empty());
+    service.stop().await;
+}
+
+/// The voice server drops while a run goes on: the run continues and
+/// nothing panics when it ends later.
+#[tokio::test]
+async fn the_run_goes_on_when_the_voice_server_drops() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+
+    factory.voice.close_server();
+    client.wait_for_states(3).await;
+
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(factory.voice.reports().is_empty());
+    service.stop().await;
+}
+
+/// The server closes a session started too soon after the last one ended;
+/// the attempt keeps trying until one answers.
+#[tokio::test]
+async fn the_microphone_keeps_reconnecting_until_the_server_answers() {
+    let factory = Arc::new(FakeFactory::new());
+    factory
+        .voice
+        .fail_first_connects
+        .store(2, Ordering::Relaxed);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client
+        .send(&ClientMessage::Control(ControlMessage::Microphone {
+            on: true,
+        }))
+        .await;
+    client.wait_for_states(2).await;
+    for _ in 0..500 {
+        if factory.voice.connect_attempts() >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        factory.voice.connect_attempts() >= 3,
+        "the attempt must keep reconnecting after a refused connect"
+    );
+    assert_eq!(
+        client.microphone_states(),
+        vec![false, true],
+        "the state must stay on while the attempt reconnects"
+    );
     service.stop().await;
 }
 
@@ -1860,7 +2452,7 @@ async fn off_wins_over_a_slow_connect() {
     client.wait_for_states(2).await;
     assert_eq!(
         client.microphone_states(),
-        vec![false, false],
+        vec![false, true, false],
         "an Off during the connect must be seen at once"
     );
     service.stop().await;
@@ -1915,13 +2507,14 @@ async fn a_failed_microphone_start_is_announced() {
             on: true,
         }))
         .await;
-    // The failed start is announced, so a toggle goes back instead of
-    // sticking.
-    client.wait_for_states(2).await;
+    // The failed start is announced after the attempt's budget ran out, so
+    // a toggle goes back instead of sticking: the state went to on while
+    // the reconnects ran, then back to off.
+    client.wait_for_states(3).await;
     assert_eq!(
         client.microphone_states(),
-        vec![false, false],
-        "a failed microphone start must be announced"
+        vec![false, true, false],
+        "a failed microphone start must be announced after the retries"
     );
     // And the microphone can still be asked again.
     factory.voice.connect_fails.store(false, Ordering::Relaxed);
@@ -1930,10 +2523,10 @@ async fn a_failed_microphone_start_is_announced() {
             on: true,
         }))
         .await;
-    client.wait_for_states(3).await;
+    client.wait_for_states(4).await;
     assert_eq!(
         client.microphone_states(),
-        vec![false, false, true],
+        vec![false, true, false, true],
         "the microphone must come back up after a failed start"
     );
     service.stop().await;

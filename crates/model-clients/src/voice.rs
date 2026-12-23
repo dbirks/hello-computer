@@ -12,7 +12,7 @@ mod replay_report;
 mod stop_command;
 pub mod wav;
 
-pub use client::{TaskEnd, VoiceClient};
+pub use client::{TaskEnd, VoiceCall, VoiceClient};
 pub use dedup::IntentDedup;
 pub use negation::is_negated_cancel;
 pub use record::{ToolCallOutcome, ToolCallRecord};

@@ -3,15 +3,16 @@
 //! The microphone starts off and only turns on because a client asked. While
 //! on, captured audio streams to the voice session and every intent becomes
 //! a command. When the voice server drops, the microphone turns off and
-//! clients are told.
+//! clients are told; a run in progress goes on.
 
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use agent_types::{
-    ClientMessage, Recorder, ServerMessage, ServiceState, SessionCommand, SessionEvent, TraceEvent,
-    VoiceIntent, config::VoiceConfig,
+    ClientMessage, Recorder, ServerMessage, ServiceState, SessionCommand, SessionEvent,
+    SessionStatus, TraceEvent, VoiceIntent, config::VoiceConfig,
 };
 use anyhow::{Context, Result};
+use model_clients::voice::TaskEnd;
 use std::process::Stdio;
 use tokio::{
     io::AsyncReadExt,
@@ -19,7 +20,7 @@ use tokio::{
     sync::{broadcast, mpsc},
 };
 
-use super::{BoxFuture, ServiceFactory, VoiceParts};
+use super::{BoxFuture, ServiceFactory, VoiceParts, VoiceTaskSession, reconnect};
 
 /// What the supervisor asks the microphone to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,33 +154,17 @@ pub async fn run<F: ServiceFactory>(
         // The microphone is off: wait for a client to turn it on.
         match commands.recv().await {
             Some(MicCommand::On) => {
-                // Connecting to the voice server can take a moment. An Off
-                // that arrives while it runs must win, so the command channel
-                // stays in view for the whole connect.
-                let connecting = factory.voice(&config);
-                tokio::pin!(connecting);
-                let started = loop {
-                    // Biased: a connect that is already done wins, so quick
-                    // toggles still announce every state. A connect that is
-                    // still working falls through to the command channel, so
-                    // an Off beats it at once.
-                    tokio::select! {
-                        biased;
-                        result = &mut connecting => break Some(result),
-                        command = commands.recv() => match command {
-                            Some(MicCommand::Off) | None => break None,
-                            // Already connecting; keep going.
-                            Some(MicCommand::On) => {}
-                        },
-                    }
-                };
-                match started {
-                    Some(Ok(parts)) => {
-                        open = Some(parts);
-                        announce(&states, true).await;
-                    }
-                    // The microphone failed to start: tell the clients so a
-                    // toggle goes back instead of sticking.
+                // The state goes to on while the session opens, so a click
+                // during a slow or retried connect turns the microphone off
+                // instead of sticking. The live server closes a session
+                // started too soon after the last one ended, so a failed
+                // connect is retried inside the budget.
+                announce(&states, true).await;
+                let timing = factory.voice_retry();
+                match reconnect::connect(&config, &factory, &mut commands, timing).await {
+                    Some(Ok(parts)) => open = Some(parts),
+                    // The budget ran out: tell the clients so a toggle
+                    // goes back instead of sticking.
                     Some(Err(error)) => {
                         tracing::warn!("the microphone did not start: {error}");
                         announce(&states, false).await;
@@ -206,6 +191,11 @@ async fn session(
     running: &AtomicBool,
     recorders: &Arc<Mutex<Option<Arc<dyn Recorder>>>>,
 ) -> Option<VoiceParts> {
+    // The call of the task this session started: the voice server keeps it
+    // pending until the run ends. Client-started runs have no call.
+    let mut task_call: Option<String> = None;
+    // Run statuses arrive on the event feed; a terminal one ends the task.
+    let mut statuses = events.subscribe();
     loop {
         tokio::select! {
             command = commands.recv() => {
@@ -254,22 +244,60 @@ async fn session(
                     }
                 }
             }
-            intent = open.session.next_intent() => {
-                match intent {
-                    Ok(Some(intent)) => {
-                        record_intent(recorders, &intent);
+            call = open.session.next_call() => {
+                match call {
+                    Ok(Some(call)) => {
+                        record_intent(recorders, &call.intent);
                         // Clients see the intent in the trace, live and for
                         // late joiners.
                         let _ = events.send(SessionEvent::Trace {
                             event: TraceEvent::VoiceEvent {
-                                intent: intent.clone(),
+                                intent: call.intent.clone(),
                             },
                         });
-                        let command =
-                            map_intent(&intent, running.load(std::sync::atomic::Ordering::Relaxed));
+                        let running_now = running.load(std::sync::atomic::Ordering::Relaxed);
+                        let command = map_intent(&call.intent, running_now);
                         if out.send(ClientMessage::Command(command)).await.is_err() {
                             open.mic.stop();
                             return None;
+                        }
+                        // A task call stays open until the run it started
+                        // ends; a correction or stop is finished once the
+                        // engine took it; idle, there is nothing to act on.
+                        match (&call.intent, running_now) {
+                            (VoiceIntent::Delegate { .. }, false) => {
+                                task_call = Some(call.call_id);
+                            }
+                            (
+                                VoiceIntent::Delegate { .. } | VoiceIntent::Interrupt { .. },
+                                true,
+                            ) => {
+                                report_end(
+                                    open.session.as_mut(),
+                                    &call.call_id,
+                                    TaskEnd::Done,
+                                    "the correction reached the running task",
+                                )
+                                .await;
+                            }
+                            (VoiceIntent::Cancel, true) => {
+                                report_end(
+                                    open.session.as_mut(),
+                                    &call.call_id,
+                                    TaskEnd::Done,
+                                    "the stop reached the running task",
+                                )
+                                .await;
+                            }
+                            (VoiceIntent::Interrupt { .. } | VoiceIntent::Cancel, false) => {
+                                report_end(
+                                    open.session.as_mut(),
+                                    &call.call_id,
+                                    TaskEnd::Failed,
+                                    "no task is running",
+                                )
+                                .await;
+                            }
                         }
                     }
                     // The voice server dropped the session.
@@ -285,7 +313,56 @@ async fn session(
                     }
                 }
             }
+            status = statuses.recv() => {
+                match status {
+                    Ok(SessionEvent::Status { status }) => {
+                        // A run waiting for a confirmation or an answer is
+                        // still running; only a terminal status ends it.
+                        if let Some((end, detail)) = task_end_for(&status)
+                            && let Some(call_id) = task_call.take()
+                        {
+                            report_end(open.session.as_mut(), &call_id, end, detail).await;
+                        }
+                    }
+                    Ok(SessionEvent::Trace { .. }) => {}
+                    Err(broadcast::error::RecvError::Lagged(missed)) => {
+                        tracing::warn!("the voice task fell {missed} behind the run events");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => {
+                        // The service is gone; the session ends with it.
+                        open.mic.stop();
+                        return None;
+                    }
+                }
+            }
         }
+    }
+}
+
+/// Sends one receipt; a failure is logged, the run goes on either way.
+async fn report_end(session: &mut dyn VoiceTaskSession, call_id: &str, end: TaskEnd, detail: &str) {
+    if let Err(error) = session.report_task_end(call_id, end, detail).await {
+        tracing::warn!("could not report the end of a voice task: {error}");
+    }
+}
+
+/// Maps a finished run onto the receipt: the task end and one short
+/// factual sentence, fixed per outcome so it never leaks paths or private
+/// text.
+fn task_end_for(status: &SessionStatus) -> Option<(TaskEnd, &'static str)> {
+    match status {
+        SessionStatus::Done { .. } => Some((TaskEnd::Done, "the task finished")),
+        SessionStatus::NeedsUser { .. } => {
+            Some((TaskEnd::Done, "the task ended and needs the user"))
+        }
+        SessionStatus::Failed { .. } => Some((TaskEnd::Failed, "the task failed")),
+        SessionStatus::Cancelled => Some((TaskEnd::Stopped, "the task was stopped")),
+        // Not terminal: the run is still going, including while it waits
+        // for a confirmation or an answer.
+        SessionStatus::Idle
+        | SessionStatus::Running
+        | SessionStatus::Paused
+        | SessionStatus::AwaitingConfirmation { .. } => None,
     }
 }
 
