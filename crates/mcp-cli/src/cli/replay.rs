@@ -74,6 +74,7 @@ fn describe(event: &TraceEvent) -> String {
         }
         TraceEvent::VoiceEvent { intent } => format!("voice: {}", describe_intent(intent)),
         TraceEvent::UserUpdate { text } => format!("user: {text}"),
+        TraceEvent::Notice { text } => format!("notice: {text}"),
         TraceEvent::GoalRestated {
             tick,
             goal,

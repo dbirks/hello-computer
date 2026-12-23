@@ -28,6 +28,7 @@ fn describe(event: &TraceEvent) -> String {
         }
         TraceEvent::VoiceEvent { intent } => format!("voice: {}", describe_intent(intent)),
         TraceEvent::UserUpdate { text } => format!("user: {}", one_line(text, 120)),
+        TraceEvent::Notice { text } => format!("notice: {}", one_line(text, 120)),
         TraceEvent::GoalRestated {
             tick,
             goal,

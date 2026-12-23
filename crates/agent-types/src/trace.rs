@@ -61,7 +61,14 @@ pub enum TraceEvent {
     VoiceEvent {
         intent: VoiceIntent,
     },
+    /// Words the user said, e.g. a mid-run correction.
     UserUpdate {
+        text: String,
+    },
+    /// Words the service or engine says about the run itself, e.g. that it
+    /// is waiting for the desktop. Kept apart from [`TraceEvent::UserUpdate`]
+    /// so a client never shows it as the user's own words.
+    Notice {
         text: String,
     },
     /// The planner's restatement of the goal after a user correction: the
@@ -177,6 +184,22 @@ pub trait Recorder: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notice_round_trips_through_json() {
+        let event = TraceEvent::Notice {
+            text: "connecting to the desktop".into(),
+        };
+        let line = serde_json::to_string(&event).unwrap();
+        assert!(line.contains("\"event\":\"notice\""), "{line}");
+        let back: TraceEvent = serde_json::from_str(&line).unwrap();
+        match back {
+            TraceEvent::Notice { text } => {
+                assert_eq!(text, "connecting to the desktop");
+            }
+            other => panic!("wrong event came back: {other:?}"),
+        }
+    }
 
     #[test]
     fn goal_restated_round_trips_through_json() {

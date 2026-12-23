@@ -1100,7 +1100,8 @@ async fn a_late_joiner_sees_the_runs_trace_once_and_in_order() {
     assert_eq!(encode(&early_trace[start..]), encode(&late_trace));
     assert!(matches!(
         early_trace.first(),
-        Some(TraceEvent::UserUpdate { .. })
+        Some(TraceEvent::Notice { text })
+            if text == "connecting to the desktop; if the portal opens a permission dialog, approve it and the run continues"
     ));
     assert!(matches!(
         early_trace.get(1),
@@ -1146,6 +1147,46 @@ async fn start_correct_and_cancel_drive_one_run() {
         .wait_for_event(|event| {
             matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "cancelled")
         })
+        .await;
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn the_connecting_message_is_a_notice_and_a_correction_is_a_user_update() {
+    let service = Service::start(&test_config(false), Arc::new(FakeFactory::new()));
+    let mut client = TestClient::connect(&service.path).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    // The service's own words while it waits for the desktop must not look
+    // like something the user said.
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::Notice { text }
+                    if text == "connecting to the desktop; if the portal opens a permission dialog, approve it and the run continues"
+            )
+        })
+        .await;
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+    // A real correction still arrives as a user update.
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "actually the calendar".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::UserUpdate { text } if text == "actually the calendar")
+        })
+        .await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Cancel))
         .await;
     service.stop().await;
 }
@@ -2937,7 +2978,9 @@ async fn cancel_during_connect_reports_cancelled_within_a_second() {
         "the run never asked for the backend"
     );
     client
-        .wait_for_event(|event| matches!(event, TraceEvent::UserUpdate { .. }))
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::Notice { text } if text.starts_with("connecting to the desktop"))
+        })
         .await;
     client
         .send(&ClientMessage::Command(SessionCommand::Cancel))

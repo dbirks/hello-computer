@@ -196,7 +196,7 @@ fn report_status(status: &SessionStatus) {
     }
 }
 
-/// Keeps the live feed small: actions, escalations and user updates.
+/// Keeps the live feed small: actions, escalations, user updates and notices.
 fn report_trace(event: &TraceEvent) {
     match event {
         TraceEvent::ActionExec {
@@ -212,6 +212,7 @@ fn report_trace(event: &TraceEvent) {
             eprintln!("tick {tick}: escalated: {reason}");
         }
         TraceEvent::UserUpdate { text } => eprintln!("user: {text}"),
+        TraceEvent::Notice { text } => eprintln!("notice: {text}"),
         TraceEvent::Error { message } => eprintln!("error: {message}"),
         _ => tracing::debug!(event = ?event, "run event"),
     }

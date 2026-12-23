@@ -308,9 +308,10 @@ impl<F: ServiceFactory> Supervisor<F> {
         let task_goal = goal.clone();
         tokio::spawn(async move {
             // The clients see that the service is waiting for the desktop;
-            // the portal consent dialog is the permission it waits on.
+            // the portal consent dialog is the permission it waits on. It
+            // is a notice, not a user update: these are the service's words.
             let _ = events.send(SessionEvent::Trace {
-                event: TraceEvent::UserUpdate {
+                event: TraceEvent::Notice {
                     text: "connecting to the desktop; if the portal opens a \
                            permission dialog, approve it and the run continues"
                         .to_owned(),

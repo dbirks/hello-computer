@@ -94,6 +94,7 @@ impl SummaryState {
             TraceEvent::RunStarted { .. }
             | TraceEvent::VoiceEvent { .. }
             | TraceEvent::UserUpdate { .. }
+            | TraceEvent::Notice { .. }
             | TraceEvent::Takeover { .. }
             | TraceEvent::Error { .. } => {}
         }

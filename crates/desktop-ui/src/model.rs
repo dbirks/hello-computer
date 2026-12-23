@@ -228,6 +228,15 @@ impl UiState {
                 self.steps.clear();
                 self.selected = None;
                 self.seen_pending = None;
+                // A pre-run service notice (waiting for the desktop, say)
+                // is stale once the run has started.
+                self.notice = None;
+            }
+            TraceEvent::Notice { text } => {
+                // The service's own words about the run. They go to the
+                // neutral notice slot in the entry, never to the step list
+                // as if the user had said them.
+                self.notice = Some(text.clone());
             }
             TraceEvent::ActionExec {
                 tick,
@@ -547,6 +556,31 @@ mod tests {
         state.apply(&trace(
             r#"{"type":"trace","event":{"event":"run_started","goal":"new","policy":"p"}}"#,
         ));
+        assert!(state.steps.is_empty());
+    }
+
+    #[test]
+    fn a_service_notice_is_shown_neutrally_and_a_correction_is_not() {
+        let mut state = UiState::new();
+        // The service's connecting message arrives as a notice: it goes to
+        // the neutral notice slot, never into the steps as if the user said
+        // it.
+        state.apply(&trace(
+            r#"{"type":"trace","event":{"event":"notice","text":"connecting to the desktop"}}"#,
+        ));
+        assert_eq!(state.notice.as_deref(), Some("connecting to the desktop"));
+        assert!(state.steps.is_empty());
+        // The run starting makes the pre-run notice stale.
+        state.apply(&trace(
+            r#"{"type":"trace","event":{"event":"run_started","goal":"open the mail","policy":"split"}}"#,
+        ));
+        assert_eq!(state.notice, None);
+        // A real correction arrives as a user update, not a notice: the
+        // notice slot stays empty.
+        state.apply(&trace(
+            r#"{"type":"trace","event":{"event":"user_update","text":"actually the calendar"}}"#,
+        ));
+        assert_eq!(state.notice, None);
         assert!(state.steps.is_empty());
     }
 
