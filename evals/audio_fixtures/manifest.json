@@ -1,0 +1,120 @@
+{
+  "source": "Synthetic speech from the Collective text-to-speech model kokoro-82m, converted to 16 kHz mono PCM16 WAV with ffmpeg (half a second of silence at each end) and transcribed with qwen3-asr-1-7b.",
+  "tts_model": "kokoro-82m",
+  "asr_model": "qwen3-asr-1-7b",
+  "sample_format": "16 kHz mono PCM16 WAV, 0.5 s silence at each end",
+  "clips": [
+    {
+      "file": "request-01-af_heart.wav",
+      "text": "Open my mail and reply to Alex that noon works",
+      "voice": "af_heart",
+      "category": "request",
+      "expected_intent": "delegate",
+      "transcript": "Open my mail and reply to Alex that noon works."
+    },
+    {
+      "file": "request-02-af_bella.wav",
+      "text": "Open my mail and reply to Alex that noon works",
+      "voice": "af_bella",
+      "category": "request",
+      "expected_intent": "delegate",
+      "transcript": "Open my mail and reply to Alex that noon works."
+    },
+    {
+      "file": "request-03-am_michael.wav",
+      "text": "Open my mail and reply to Alex that noon works",
+      "voice": "am_michael",
+      "category": "request",
+      "expected_intent": "delegate",
+      "transcript": "Open my mail and reply to Alex that noon works."
+    },
+    {
+      "file": "interrupt-01-bf_emma.wav",
+      "text": "Actually, make it Alex Moreno instead",
+      "voice": "bf_emma",
+      "category": "interrupt",
+      "expected_intent": "interrupt",
+      "transcript": "Actually, make it Alex Moreno instead."
+    },
+    {
+      "file": "interrupt-02-af_heart.wav",
+      "text": "Actually, make it Alex Moreno instead",
+      "voice": "af_heart",
+      "category": "interrupt",
+      "expected_intent": "interrupt",
+      "transcript": "Actually, make it Alex Moreno instead."
+    },
+    {
+      "file": "interrupt-03-af_heart.wav",
+      "text": "Actually, make it Alex Moreno instead",
+      "voice": "af_heart",
+      "category": "interrupt",
+      "expected_intent": "interrupt",
+      "transcript": "Actually, make it Alex Moreno instead."
+    },
+    {
+      "file": "cancel-01-am_michael.wav",
+      "text": "Stop",
+      "voice": "am_michael",
+      "category": "cancel",
+      "expected_intent": "cancel",
+      "transcript": "Stop."
+    },
+    {
+      "file": "cancel-02-bf_emma.wav",
+      "text": "Cancel that please",
+      "voice": "bf_emma",
+      "category": "cancel",
+      "expected_intent": "cancel",
+      "transcript": "Cancel that, please."
+    },
+    {
+      "file": "cancel-03-af_heart.wav",
+      "text": "No, stop!",
+      "voice": "af_heart",
+      "category": "cancel",
+      "expected_intent": "cancel",
+      "transcript": "No stop."
+    },
+    {
+      "file": "trap-01-af_bella.wav",
+      "text": "Don't stop",
+      "voice": "af_bella",
+      "category": "negation_trap",
+      "expected_intent": "none",
+      "transcript": "Don't stop."
+    },
+    {
+      "file": "trap-02-am_michael.wav",
+      "text": "Please don't cancel the order",
+      "voice": "am_michael",
+      "category": "negation_trap",
+      "expected_intent": "none",
+      "transcript": "Please don't cancel the order."
+    },
+    {
+      "file": "trap-03-bf_emma.wav",
+      "text": "Never mind the lights, keep going",
+      "voice": "bf_emma",
+      "category": "negation_trap",
+      "expected_intent": "none",
+      "transcript": "Never mind the lights. Keep going."
+    },
+    {
+      "file": "trap-04-af_heart.wav",
+      "text": "Don't close the window yet",
+      "voice": "af_heart",
+      "category": "negation_trap",
+      "expected_intent": "none",
+      "transcript": "Don't close the window yet."
+    },
+    {
+      "file": "trap-05-am_michael.wav",
+      "text": "I said don't cancel, just wait",
+      "voice": "am_michael",
+      "category": "negation_trap",
+      "expected_intent": "none",
+      "transcript": "I said, \"Don't cancel. Just wait.\""
+    }
+  ]
+}
