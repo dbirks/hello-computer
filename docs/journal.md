@@ -88,3 +88,14 @@ Worker notes:
 - **split-policy (Mistral):** two rounds, both quick. The first round would have spent a whole step on finishing each waypoint, and its tests did not show that.
 - **bench (Qwen):** all seven review points fixed in one round after two hung model calls.
 
+## Baseline, and a bug in our own test (04:45, 23 December)
+
+- **First baseline:** 29 of 48 passed (60.4%), no infrastructure errors, planner p50 1.6 s. 17 of the 19 failures ran out of steps, and six tasks failed all three repeats.
+- **It is not a fair baseline.** In the music mock, "Add to playlist" closed its own menu, which I reproduced with real mouse events. Two tasks (six failed runs) depended on it. I had accepted the scenarios on validation of their format, not proof that they could be done. A worker is now solving all 28 tasks with scripted input. The holdout run was stopped before it finished.
+- **Grounding, 374 targets:** Mistral 98.4% (95% interval 96.5 to 99.3), Qwen4 78.1% (73.6 to 82.0).
+- **Valen is live** on the gateway. Our client sent images in the hosted API's form, which this server rejects. It had been written from documentation, before there was a server to try.
+- **Probe:** all three planner checks pass in 8 s. The failure at 02:25 was the busy server.
+- **Cluster hold-up:** Flux applies everything under `apps` together, so an invalid edit to an unrelated job blocked our baseline for about 10 minutes. It cleared without us touching it.
+- **serve (Qwen):** 21 passing tests, but review found that Cancel during a change of goal stopped the old run and still started the new one. Tests written by the author of the code did not cover it.
+- **Crash dumps:** 13 more from the UI container, deleted. Still open.
+
