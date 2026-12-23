@@ -180,10 +180,12 @@ pub(crate) fn duration_millis(duration: std::time::Duration) -> u64 {
 //
 // The key order is behaviour, not style: serde_json keeps object keys in
 // the order they are written (preserve_order) and the server makes the
-// model fill the answer's fields in that order. The observation fields
-// (seen, progress) lead so the model describes the screen before it
-// chooses, and why_risky precedes risky so the sentence explaining a
-// risky action is written before the mark itself.
+// model fill the answer's fields in that order. `seen` leads so the
+// model looks before it chooses; why_risky precedes risky so the
+// sentence comes before the mark; `progress` comes last because it is
+// the note for the next turn, true once this action is done — written
+// early it described the state before the action and went stale on the
+// next turn.
 pub(crate) fn next_action_schema() -> Value {
     json!({
         "type": "object",
@@ -191,10 +193,6 @@ pub(crate) fn next_action_schema() -> Value {
             "seen": {
                 "type": "string",
                 "description": "One sentence on what the screen shows and whether the last action worked."
-            },
-            "progress": {
-                "type": "string",
-                "description": "A new fact worth remembering, or empty."
             },
             "action": {
                 "type": "string",
@@ -223,9 +221,13 @@ pub(crate) fn next_action_schema() -> Value {
                 "type": "string",
                 "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
             },
-            "risky": { "type": "boolean" }
+            "risky": { "type": "boolean" },
+            "progress": {
+                "type": "string",
+                "description": "A new fact worth remembering after this action, or empty."
+            }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky"],
+        "required": ["seen", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
         "additionalProperties": false
     })
 }

@@ -1123,10 +1123,6 @@ fn direct_schema() -> Value {
                 "type": "string",
                 "description": "One sentence on what the screen shows and whether the last action worked."
             },
-            "progress": {
-                "type": "string",
-                "description": "A new fact worth remembering, or empty."
-            },
             "action": {
                 "type": "string",
                 "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up", "wait", "done", "ask_user"]
@@ -1154,17 +1150,22 @@ fn direct_schema() -> Value {
                 "type": "string",
                 "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
             },
-            "risky": { "type": "boolean" }
+            "risky": { "type": "boolean" },
+            "progress": {
+                "type": "string",
+                "description": "A new fact worth remembering after this action, or empty."
+            }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky"],
+        "required": ["seen", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
         "additionalProperties": false
     })
 }
 
-/// The exact split schema: the pinned direct schema plus `then`. The
-/// follow-up items carry the direct answer's action fields, minus the
-/// planner's own coordinates, progress note and risk sentence, plus
-/// `expect`, which leads the item before the action it gates.
+/// The exact split schema: the pinned direct schema plus `then`, which is
+/// pushed after `progress`. The follow-up items carry the direct answer's
+/// action fields, minus the planner's own coordinates, progress note and
+/// risk sentence, plus `expect`, which leads the item before the action
+/// it gates.
 fn split_schema_expected() -> Value {
     let mut schema = direct_schema();
     schema["properties"]["then"] = json!({
@@ -1398,11 +1399,11 @@ fn trace_prompt(recorder: &FakeRecorder) -> String {
         .unwrap()
 }
 
-/// The order the split request body writes its top-level fields: the
-/// observation fields first, then the action fields, `then` last.
+/// The order the split request body writes its top-level fields: `seen`
+/// first, then the action fields, then `progress` — the note for the next
+/// turn, true once the action is done — and `then` last.
 const TOP_LEVEL_ORDER: [&str; 13] = [
     "seen",
-    "progress",
     "action",
     "target",
     "x",
@@ -1413,6 +1414,7 @@ const TOP_LEVEL_ORDER: [&str; 13] = [
     "amount",
     "why_risky",
     "risky",
+    "progress",
     "then",
 ];
 
@@ -1423,10 +1425,10 @@ const FOLLOW_UP_ORDER: [&str; 8] = [
 ];
 
 /// The split request body's order, checked in the serialised text rather
-/// than the `Value`: observation before action, `then` last, and inside
-/// each follow-up item `expect` before the action it gates.
+/// than the `Value`: `seen` first, `progress` last before `then`, and
+/// inside each follow-up item `expect` before the action it gates.
 #[tokio::test]
-async fn the_split_request_body_writes_observation_before_action() {
+async fn the_split_request_body_writes_seen_first_and_progress_last() {
     let planner = Arc::new(FakeChatModel::from_json(vec![click_answer(json!([]))]));
     let mut policy = SplitPolicy::new(
         planner.clone(),
