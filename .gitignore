@@ -7,3 +7,6 @@ __pycache__/
 *.log
 /sandbox/bin/*
 !/sandbox/bin/.gitkeep
+
+# Crash dumps from container runs
+/core.[0-9]*

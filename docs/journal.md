@@ -71,3 +71,20 @@ Commits name the model that wrote the code in `Co-Authored-By`. Three early comm
 - One worker ran the window on a private virtual display on this machine instead of in a container. Nothing reached the real desktop. It now has to use the container.
 - Free disk fell to 3.7 GB because of build output and two GNOME images. Incremental builds are off, and our own leftovers are deleted.
 - Long tasks are slow to finish: the grounding, window and GNOME container tasks each passed an hour. Shorter briefs would probably have been quicker.
+
+## First benchmark run on the cluster (03:50, 23 December)
+
+A shakedown, not the baseline: 16 regression tasks, one repeat, one shard, planner `mistral-5-nano-95b-a7b`, image `sha-aa923e7`.
+
+- **Result:** 8 of 16 passed, no infrastructure errors, planner p50 1.3 s and p95 2.3 s, about 6.5 minutes of running.
+- **Placement bug, mine to catch in review:** the job template refused every node with an NVIDIA card. Both untainted nodes have one, so the first job never started. It passed review because the scripts had only been tested against a fake `kubectl`. The rule now avoids the node running the planner's pod.
+- **What the failures have in common:** I read four of the eight traces. The agent's memory does not say what it typed or which key it pressed (`Did: key "search input". Screen unchanged.`). It pressed ctrl+a repeatedly, clicked a search icon instead of pressing Enter, and sent a second email because it misremembered the first. This is the first hill-climbing idea; nothing is tuned before the baseline.
+- **Prompt cache:** 1.7% of prompt tokens were reported as cached, although the probe shows the server can cache a prefix. Not explained yet.
+- **UI crash:** a container run of the GTK UI aborted on a Rust panic. The dump contains "RefCell already mutably borrowed", which is the likely cause but not proven. Sent to the UI worker.
+
+Worker notes:
+
+- **grounding (Mistral):** good first delivery, but the scoring was unfair. Five playlists have two correct places to click on two screens, and only one counted.
+- **split-policy (Mistral):** two rounds, both quick. The first round would have spent a whole step on finishing each waypoint, and its tests did not show that.
+- **bench (Qwen):** all seven review points fixed in one round after two hung model calls.
+
