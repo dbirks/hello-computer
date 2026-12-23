@@ -9,11 +9,22 @@ use super::{
     CommandEffect, RunIo, RunState,
     control::{apply_command, apply_takeover, wait_for_duration},
     failed,
+    fill::perform_fill,
 };
 
 pub(crate) enum ActionOutcome {
     Completed,
-    Interrupted { typed: usize, total: usize },
+    Interrupted {
+        typed: usize,
+        total: usize,
+    },
+    /// A fill stopped part way. `replaced` says whether ctrl+a already ran,
+    /// so the ledger line can describe the partial run exactly.
+    FillInterrupted {
+        replaced: bool,
+        typed: usize,
+        total: usize,
+    },
 }
 
 pub(crate) async fn perform_action(
@@ -27,6 +38,17 @@ pub(crate) async fn perform_action(
     let result = match action {
         Action::Type { text } => {
             return perform_typing(backend, text, commands, io, takeover, state).await;
+        }
+        Action::Fill {
+            at,
+            text,
+            replace,
+            submit,
+        } => {
+            return perform_fill(
+                backend, *at, text, *replace, *submit, commands, io, takeover, state,
+            )
+            .await;
         }
         Action::Wait { ms } => {
             return wait_for_duration(Duration::from_millis(*ms), commands, io, takeover, state)
@@ -43,7 +65,10 @@ pub(crate) async fn perform_action(
         .map_err(|error| failed(io, format!("desktop action failed: {error}")))
 }
 
-async fn perform_typing(
+/// Cuts text into chunks and types them, checking cancel, corrections,
+/// takeover and the deadline between chunks. Shared with `fill`, whose
+/// typing part must keep every guarantee plain typing has.
+pub(super) async fn perform_typing(
     backend: &Arc<dyn DesktopBackend>,
     text: &str,
     commands: &mut mpsc::Receiver<SessionCommand>,
@@ -78,7 +103,9 @@ async fn perform_typing(
     Ok(ActionOutcome::Completed)
 }
 
-fn typing_control(
+/// Checks for commands and takeover events between fill steps. Returns
+/// `Some` when the fill must stop part way, with what was done so far.
+pub(super) fn typing_control(
     commands: &mut mpsc::Receiver<SessionCommand>,
     takeover: &mut broadcast::Receiver<TakeoverEvent>,
     io: &mut RunIo<'_>,
@@ -243,6 +270,25 @@ pub(crate) fn same_action(previous: &Action, current: &Action) -> bool {
                 && points_close(*previous_at, *current_at)
         }
         (Action::Type { text: previous }, Action::Type { text: current }) => previous == current,
+        (
+            Action::Fill {
+                at: previous_at,
+                text: previous_text,
+                replace: previous_replace,
+                submit: previous_submit,
+            },
+            Action::Fill {
+                at: current_at,
+                text: current_text,
+                replace: current_replace,
+                submit: current_submit,
+            },
+        ) => {
+            previous_text == current_text
+                && previous_replace == current_replace
+                && previous_submit == current_submit
+                && points_close(*previous_at, *current_at)
+        }
         (Action::Press { combo: previous }, Action::Press { combo: current }) => {
             previous == current
         }

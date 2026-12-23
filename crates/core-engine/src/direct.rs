@@ -24,7 +24,7 @@ macro_rules! planner_instructions {
 
 - Judge from the screenshot, not from what you expected to happen.
 - If something covers what you need, such as a cookie banner or popup, deal with it first.
-- Click a text field before typing in it. Typing goes to whatever has focus.
+- "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
 - Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide.
@@ -200,13 +200,21 @@ pub(crate) fn next_action_schema() -> Value {
                 "type": "string",
                 "description": "Text to type, a key combination, a final message, or a question."
             },
+            "replace": {
+                "type": "boolean",
+                "description": "For type only: select and clear the field's old text before typing. False for every other action."
+            },
+            "submit": {
+                "type": "boolean",
+                "description": "For type only: press Enter after the text is typed. False for every other action."
+            },
             "amount": {
                 "type": "integer",
                 "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
             },
             "risky": { "type": "boolean" }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky"],
         "additionalProperties": false
     })
 }
@@ -225,6 +233,12 @@ struct NextAction {
     // parse: it falls back to SCROLL_DEFAULT.
     #[serde(default)]
     amount: Option<i64>,
+    // Same rule for the two fill flags: an answer without them still parses,
+    // and false is the old behaviour for every action.
+    #[serde(default)]
+    replace: bool,
+    #[serde(default)]
+    submit: bool,
     risky: bool,
 }
 
@@ -292,13 +306,20 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         )),
         ActionKind::Hover => Ok(act(Action::Hover { at }, parsed.target, note, parsed.risky)),
         ActionKind::Type => {
-            if parsed.text.trim().is_empty() {
+            // Empty text is only meaningful with replace: it clears the field.
+            // Without replace there is nothing to type, as before.
+            if parsed.text.trim().is_empty() && !parsed.replace {
                 return Err(ModelError::BadResponse(
                     "type action requires non-empty text".into(),
                 ));
             }
             Ok(act(
-                Action::Type { text: parsed.text },
+                Action::Fill {
+                    at,
+                    text: parsed.text,
+                    replace: parsed.replace,
+                    submit: parsed.submit,
+                },
                 parsed.target,
                 note,
                 parsed.risky,

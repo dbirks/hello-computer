@@ -110,8 +110,11 @@ async fn maps_every_action_and_builds_strict_request() {
             risk: false,
         },
         Step::Act {
-            action: Action::Type {
+            action: Action::Fill {
+                at,
                 text: "hello".into(),
+                replace: false,
+                submit: false,
             },
             target: "target".into(),
             note: Some("new fact".into()),
@@ -168,8 +171,10 @@ async fn maps_every_action_and_builds_strict_request() {
     let (name, schema) = request.schema.as_ref().unwrap();
     assert_eq!(name, "next_action");
     assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(schema["required"].as_array().unwrap().len(), 9);
+    assert_eq!(schema["required"].as_array().unwrap().len(), 11);
     assert_eq!(schema["properties"]["amount"]["type"], "integer");
+    assert_eq!(schema["properties"]["replace"]["type"], "boolean");
+    assert_eq!(schema["properties"]["submit"]["type"], "boolean");
 }
 
 #[tokio::test]
@@ -358,4 +363,157 @@ async fn summarize_is_plain_low_effort_and_limited() {
         ChatPart::Image(_) => panic!("summary system turn was an image"),
     };
     assert!(prompt.contains("80 words"));
+}
+
+fn fill_answer(text: &str, replace: Value, submit: Value) -> Value {
+    json!({
+        "seen": "The screen is unchanged.",
+        "progress": "",
+        "action": "type",
+        "target": "Search field",
+        "x": 250,
+        "y": 750,
+        "text": text,
+        "replace": replace,
+        "submit": submit,
+        "risky": false
+    })
+}
+
+#[tokio::test]
+async fn type_answers_become_fills_with_the_flags_from_the_answer() {
+    let at = NormPoint::from_thousandths(250.0, 750.0);
+    let cases: Vec<(Value, Action)> = vec![
+        (
+            fill_answer("hello", json!(false), json!(false)),
+            Action::Fill {
+                at,
+                text: "hello".into(),
+                replace: false,
+                submit: false,
+            },
+        ),
+        (
+            fill_answer("hello", json!(true), json!(false)),
+            Action::Fill {
+                at,
+                text: "hello".into(),
+                replace: true,
+                submit: false,
+            },
+        ),
+        (
+            fill_answer("hello", json!(false), json!(true)),
+            Action::Fill {
+                at,
+                text: "hello".into(),
+                replace: false,
+                submit: true,
+            },
+        ),
+        (
+            fill_answer("hello", json!(true), json!(true)),
+            Action::Fill {
+                at,
+                text: "hello".into(),
+                replace: true,
+                submit: true,
+            },
+        ),
+        // An empty text with replace clears the field.
+        (
+            fill_answer("", json!(true), json!(false)),
+            Action::Fill {
+                at,
+                text: String::new(),
+                replace: true,
+                submit: false,
+            },
+        ),
+    ];
+    for (answer, expected) in cases {
+        let model = Arc::new(FakeChatModel::from_json(vec![answer]));
+        let mut policy = DirectPolicy::new(model);
+        let recorder = FakeRecorder::default();
+        let ledger = Ledger::new();
+        let frame = frame(0);
+        let window = WindowInfo {
+            title: "Window".into(),
+            class: "test".into(),
+        };
+        let step = policy
+            .next_step(context(&ledger, &frame, &window), &recorder)
+            .await
+            .unwrap();
+        assert_eq!(
+            step,
+            Step::Act {
+                action: expected,
+                target: "Search field".into(),
+                note: None,
+                risk: false,
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_parser_accepts_answers_that_lack_the_fill_flags() {
+    // Older answers have no replace or submit: both mean false, the old
+    // behaviour, and the answer still parses.
+    let at = NormPoint::from_thousandths(250.0, 750.0);
+    let mut value = fill_answer("hello", json!(false), json!(false));
+    value.as_object_mut().unwrap().remove("replace");
+    value.as_object_mut().unwrap().remove("submit");
+    let model = Arc::new(FakeChatModel::from_json(vec![value]));
+    let mut policy = DirectPolicy::new(model);
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let step = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        step,
+        Step::Act {
+            action: Action::Fill {
+                at,
+                text: "hello".into(),
+                replace: false,
+                submit: false,
+            },
+            target: "Search field".into(),
+            note: None,
+            risk: false,
+        }
+    );
+}
+
+#[tokio::test]
+async fn empty_text_without_replace_is_still_a_bad_response() {
+    let model = Arc::new(FakeChatModel::from_json(vec![fill_answer(
+        "",
+        json!(false),
+        json!(false),
+    )]));
+    let mut policy = DirectPolicy::new(model);
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let result = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await;
+    assert!(matches!(
+        result,
+        Err(agent_types::ModelError::BadResponse(_))
+    ));
 }

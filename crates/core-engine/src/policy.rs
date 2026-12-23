@@ -79,6 +79,7 @@ pub fn action_label(action: &Action) -> String {
         },
         Action::Hover { .. } => "hover".into(),
         Action::Type { .. } => "type".into(),
+        Action::Fill { .. } => "fill".into(),
         Action::Press { .. } => "key".into(),
         Action::Scroll { dy, .. } => {
             if *dy < 0 {
@@ -96,7 +97,41 @@ pub fn action_label(action: &Action) -> String {
 pub fn action_point(action: &Action) -> Option<NormPoint> {
     match action {
         Action::Click { at, .. } | Action::Hover { at } | Action::Scroll { at, .. } => Some(*at),
+        Action::Fill { at, .. } => Some(*at),
         Action::Type { .. } | Action::Press { .. } | Action::Wait { .. } => None,
+    }
+}
+
+/// The question asked before a risky action runs. A risky fill shows the
+/// text it would type: the user confirms the whole action, click and all,
+/// before anything happens.
+#[must_use]
+pub fn confirm_question(action: &Action, target: &str) -> String {
+    match action {
+        Action::Fill {
+            text,
+            replace,
+            submit,
+            ..
+        } => {
+            let mut question = format!(
+                "Confirm filling \"{target}\" with \"{}\"",
+                clip_typed_text(text)
+            );
+            if *replace {
+                question.push_str(", replacing the old text");
+            }
+            if *submit {
+                if *replace {
+                    question.push_str(", and pressing Enter");
+                } else {
+                    question.push_str(" and pressing Enter");
+                }
+            }
+            question.push('?');
+            question
+        }
+        _ => format!("Confirm {} \"{}\"?", action_label(action), target),
     }
 }
 
@@ -114,6 +149,25 @@ pub fn action_phrase(action: &Action, target: &str) -> String {
     match action {
         Action::Type { text } => {
             format!("typed \"{}\" in \"{target}\"", clip_typed_text(text))
+        }
+        Action::Fill {
+            text,
+            replace,
+            submit,
+            ..
+        } => {
+            let mut phrase = format!("filled \"{target}\" with \"{}\"", clip_typed_text(text));
+            if *replace {
+                phrase.push_str(", replacing the old text");
+            }
+            if *submit {
+                if *replace {
+                    phrase.push_str(", and pressed Enter");
+                } else {
+                    phrase.push_str(" and pressed Enter");
+                }
+            }
+            phrase
         }
         Action::Press { combo } => format!("pressed {combo} in \"{target}\""),
         Action::Scroll { dx, dy, .. } => {
@@ -262,6 +316,73 @@ mod tests {
         assert_eq!(
             action_phrase(&action, "field"),
             "typed \"line one\\nline two\" in \"field\""
+        );
+    }
+
+    #[test]
+    fn fills_name_the_target_the_text_and_the_flags() {
+        let full = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: "Copper Hymn".into(),
+            replace: true,
+            submit: true,
+        };
+        assert_eq!(
+            action_phrase(&full, "Search field"),
+            "filled \"Search field\" with \"Copper Hymn\", replacing the old text, and pressed Enter"
+        );
+        let replace_only = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: "hello".into(),
+            replace: true,
+            submit: false,
+        };
+        assert_eq!(
+            action_phrase(&replace_only, "field"),
+            "filled \"field\" with \"hello\", replacing the old text"
+        );
+        let submit_only = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: "hello".into(),
+            replace: false,
+            submit: true,
+        };
+        assert_eq!(
+            action_phrase(&submit_only, "field"),
+            "filled \"field\" with \"hello\" and pressed Enter"
+        );
+        let plain = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: "hello".into(),
+            replace: false,
+            submit: false,
+        };
+        assert_eq!(
+            action_phrase(&plain, "field"),
+            "filled \"field\" with \"hello\""
+        );
+    }
+
+    #[test]
+    fn a_risky_fill_question_shows_the_text_before_the_click() {
+        let fill = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: "Copper Hymn".into(),
+            replace: true,
+            submit: true,
+        };
+        assert_eq!(
+            confirm_question(&fill, "Search field"),
+            "Confirm filling \"Search field\" with \"Copper Hymn\", replacing the old text, and pressing Enter?"
+        );
+        let click = Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: agent_types::MouseButton::Left,
+            count: 1,
+        };
+        assert_eq!(
+            confirm_question(&click, "Send button"),
+            "Confirm click \"Send button\"?"
         );
     }
 

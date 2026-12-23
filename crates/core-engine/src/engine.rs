@@ -2,6 +2,7 @@
 
 mod action;
 mod control;
+mod fill;
 
 use std::{
     fmt,
@@ -18,7 +19,10 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::{
     ledger::Ledger,
-    policy::{LastAction, Policy, Step, StepContext, action_label, action_phrase, action_point},
+    policy::{
+        LastAction, Policy, Step, StepContext, action_label, action_phrase, action_point,
+        confirm_question,
+    },
     safety::is_risky,
     screen_diff::{changed_fraction, changed_near, near_block_count},
 };
@@ -304,6 +308,30 @@ impl Engine {
             });
             if let ActionOutcome::Interrupted { typed, total } = outcome {
                 let line = format!("Typing interrupted after {typed} of {total} characters.");
+                push_ledger(&mut state, line, io);
+                state.tick = state.tick.saturating_add(1);
+                continue;
+            }
+            if let ActionOutcome::FillInterrupted {
+                replaced,
+                typed,
+                total,
+            } = outcome
+            {
+                // Say exactly what ran before the stop: the click, whether the
+                // old text was selected, and how much of the text was typed.
+                let selected = if replaced {
+                    " and selected the old text"
+                } else {
+                    ""
+                };
+                let line = if typed == 0 {
+                    format!("Fill interrupted: clicked the field{selected}; nothing was typed.")
+                } else {
+                    format!(
+                        "Fill interrupted: clicked the field{selected}; typed {typed} of {total} characters."
+                    )
+                };
                 push_ledger(&mut state, line, io);
                 state.tick = state.tick.saturating_add(1);
                 continue;
@@ -676,7 +704,7 @@ fn action_progress(
                 visually_changed: near > 0.0 || global_changed >= 0.001,
             }
         }
-        Action::Type { .. } | Action::Press { .. } => {
+        Action::Type { .. } | Action::Press { .. } | Action::Fill { .. } => {
             let threshold = text_change_threshold(before.image.width(), before.image.height());
             ActionProgress {
                 changed: global_changed,
