@@ -7,10 +7,12 @@ use std::sync::Arc;
 
 use agent_types::{Action, ChatPart, Effort, KeyCombo, MouseButton, NormPoint, WindowInfo};
 use common::*;
+use core_engine::policy::{LastAction, action_phrase, last_action_line};
 use core_engine::{DirectPolicy, Ledger, Policy, Step, StepContext};
 use serde_json::{Value, json};
 
 fn answer(action: &str, text: &str) -> Value {
+    // No amount field on purpose: answers without one must fall back to five.
     json!({
         "seen": "The screen is unchanged.",
         "progress": "new fact",
@@ -21,6 +23,12 @@ fn answer(action: &str, text: &str) -> Value {
         "text": text,
         "risky": false
     })
+}
+
+fn answer_with_amount(action: &str, text: &str, amount: Value) -> Value {
+    let mut value = answer(action, text);
+    value["amount"] = amount;
+    value
 }
 
 fn context<'a>(
@@ -160,7 +168,121 @@ async fn maps_every_action_and_builds_strict_request() {
     let (name, schema) = request.schema.as_ref().unwrap();
     assert_eq!(name, "next_action");
     assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(schema["required"].as_array().unwrap().len(), 8);
+    assert_eq!(schema["required"].as_array().unwrap().len(), 9);
+    assert_eq!(schema["properties"]["amount"]["type"], "integer");
+}
+
+#[tokio::test]
+async fn scroll_amount_is_chosen_by_the_model_and_defaults_to_five() {
+    let at = NormPoint::from_thousandths(250.0, 750.0);
+    let cases: Vec<(Value, i32)> = vec![
+        (json!(1), 1),
+        (json!(2), 2),
+        (json!(15), 15),
+        // Out of range and missing both mean the old fixed five.
+        (json!(0), 5),
+        (json!(16), 5),
+        (json!(-1), 5),
+        (Value::Null, 5),
+    ];
+    for (amount, expected) in cases {
+        let mut values = vec![
+            answer_with_amount("scroll_down", "", amount.clone()),
+            answer_with_amount("scroll_up", "", amount),
+        ];
+        // A missing amount must parse as well: drop the field entirely.
+        let mut missing = answer_with_amount("scroll_down", "", Value::Null);
+        missing.as_object_mut().unwrap().remove("amount");
+        values.push(missing);
+        let model = Arc::new(FakeChatModel::from_json(values));
+        let mut policy = DirectPolicy::new(model);
+        let recorder = FakeRecorder::default();
+        let ledger = Ledger::new();
+        let frame = frame(0);
+        let window = WindowInfo {
+            title: "Window".into(),
+            class: "test".into(),
+        };
+        let down = policy
+            .next_step(context(&ledger, &frame, &window), &recorder)
+            .await
+            .unwrap();
+        let up = policy
+            .next_step(context(&ledger, &frame, &window), &recorder)
+            .await
+            .unwrap();
+        let absent = policy
+            .next_step(context(&ledger, &frame, &window), &recorder)
+            .await
+            .unwrap();
+        for (step, direction) in [(down, expected), (up, -expected), (absent, 5)] {
+            assert_eq!(
+                step,
+                Step::Act {
+                    action: Action::Scroll {
+                        at,
+                        dx: 0,
+                        dy: direction
+                    },
+                    target: "target".into(),
+                    note: Some("new fact".into()),
+                    risk: false,
+                }
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn amount_is_ignored_for_other_actions() {
+    let model = Arc::new(FakeChatModel::from_json(vec![answer_with_amount(
+        "click",
+        "",
+        json!(3),
+    )]));
+    let mut policy = DirectPolicy::new(model);
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let step = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        step,
+        Step::Act {
+            action: Action::Click {
+                at: NormPoint::from_thousandths(250.0, 750.0),
+                button: MouseButton::Left,
+                count: 1,
+            },
+            target: "target".into(),
+            note: Some("new fact".into()),
+            risk: false,
+        }
+    );
+}
+
+#[test]
+fn the_ledger_line_names_the_real_amount() {
+    // The engine writes "Did: {action_phrase}" and both policies show the
+    // same phrase as the "Last action" line, so a chosen amount must appear
+    // there verbatim, not as the old fixed five.
+    let at = NormPoint::new(0.5, 0.5);
+    let down = Action::Scroll { at, dx: 0, dy: 2 };
+    assert_eq!(
+        action_phrase(&down, "State dropdown list"),
+        "scrolled down 2 in \"State dropdown list\""
+    );
+    let up = Action::Scroll { at, dx: 0, dy: -12 };
+    assert_eq!(
+        last_action_line(Some(&LastAction::new(up, "State dropdown list", 0.4))),
+        "Last action: scrolled up 12 in \"State dropdown list\". Screen changed: yes (0.400)."
+    );
 }
 
 #[tokio::test]

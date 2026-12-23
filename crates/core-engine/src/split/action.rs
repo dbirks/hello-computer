@@ -16,9 +16,17 @@ pub(crate) enum ActionChoice {
     Key,
     ScrollDown,
     ScrollUp,
+    ScrollDownLittle,
+    ScrollUpLittle,
     Wait,
     Escalate,
 }
+
+/// Notch counts for the decider's fixed scroll choices. Measured in the
+/// sandbox: one notch moves about 120 pixels, so the little variants suit a
+/// short list where five notches skip past the rows still being read.
+const SCROLL_NOTCHES: i32 = 5;
+const SCROLL_LITTLE_NOTCHES: i32 = 2;
 
 impl ActionChoice {
     pub(crate) fn choices(waypoint: &Waypoint) -> Vec<Self> {
@@ -29,6 +37,8 @@ impl ActionChoice {
             Self::Hover,
             Self::ScrollDown,
             Self::ScrollUp,
+            Self::ScrollDownLittle,
+            Self::ScrollUpLittle,
             Self::Wait,
         ];
         if waypoint.text.is_some() {
@@ -51,6 +61,8 @@ impl ActionChoice {
             "key" | "key_combo" => Some(Self::Key),
             "scroll_down" => Some(Self::ScrollDown),
             "scroll_up" => Some(Self::ScrollUp),
+            "scroll_down_little" => Some(Self::ScrollDownLittle),
+            "scroll_up_little" => Some(Self::ScrollUpLittle),
             "wait" => Some(Self::Wait),
             "escalate" => Some(Self::Escalate),
             _ => None,
@@ -66,6 +78,8 @@ impl ActionChoice {
                 | Self::Hover
                 | Self::ScrollDown
                 | Self::ScrollUp
+                | Self::ScrollDownLittle
+                | Self::ScrollUpLittle
         )
     }
 
@@ -79,6 +93,8 @@ impl ActionChoice {
             Self::Key => "key",
             Self::ScrollDown => "scroll_down",
             Self::ScrollUp => "scroll_up",
+            Self::ScrollDownLittle => "scroll_down_little",
+            Self::ScrollUpLittle => "scroll_up_little",
             Self::Wait => "wait",
             Self::Escalate => "escalate",
         }
@@ -94,6 +110,8 @@ impl ActionChoice {
             Self::Key => "press the planner-provided key combination",
             Self::ScrollDown => "scroll down at the located point",
             Self::ScrollUp => "scroll up at the located point",
+            Self::ScrollDownLittle => "scroll down a little at the located point, two notches",
+            Self::ScrollUpLittle => "scroll up a little at the located point, two notches",
             Self::Wait => "wait briefly for the screen to settle",
             Self::Escalate => "ask the planner for help",
         }
@@ -149,12 +167,22 @@ pub(crate) fn make_step(
         ActionChoice::ScrollDown => Action::Scroll {
             at: point,
             dx: 0,
-            dy: 5,
+            dy: SCROLL_NOTCHES,
         },
         ActionChoice::ScrollUp => Action::Scroll {
             at: point,
             dx: 0,
-            dy: -5,
+            dy: -SCROLL_NOTCHES,
+        },
+        ActionChoice::ScrollDownLittle => Action::Scroll {
+            at: point,
+            dx: 0,
+            dy: SCROLL_LITTLE_NOTCHES,
+        },
+        ActionChoice::ScrollUpLittle => Action::Scroll {
+            at: point,
+            dx: 0,
+            dy: -SCROLL_LITTLE_NOTCHES,
         },
         ActionChoice::Wait => Action::Wait { ms: 1000 },
         ActionChoice::Escalate => {

@@ -271,6 +271,65 @@ async fn happy_path_uses_one_plan_and_a_final_planner_check() {
     );
 }
 
+#[tokio::test]
+async fn little_scroll_choices_move_two_notches() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        plan(vec![waypoint("scroll")]),
+        done("all done"),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![
+        decision(0.0, 0.0, 0.0, "scroll_down_little", 0.9, 0.9),
+        done_decision(),
+    ]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+
+    let steps = collect(&mut policy, &ledger, &frame, &window, &recorder, 10).await;
+
+    assert_eq!(steps.len(), 2);
+    assert_eq!(
+        steps[0],
+        Step::Act {
+            action: Action::Scroll {
+                at: NormPoint::new(0.25, 0.75),
+                dx: 0,
+                dy: 2,
+            },
+            target: "scroll target".into(),
+            note: None,
+            risk: false,
+        }
+    );
+    assert!(matches!(steps.last(), Some(Step::Done { .. })));
+
+    // The decider sees both the full and the little scroll choices.
+    let options = decider
+        .requests()
+        .first()
+        .unwrap()
+        .questions
+        .iter()
+        .find_map(|question| match &question.kind {
+            QuestionKind::Choice { options } => Some(options.clone()),
+            _ => None,
+        })
+        .unwrap();
+    for name in [
+        "scroll_down",
+        "scroll_up",
+        "scroll_down_little",
+        "scroll_up_little",
+    ] {
+        assert!(
+            options.iter().any(|(option, _)| option == name),
+            "missing option {name} in {options:?}"
+        );
+    }
+}
+
 async fn escalation_case(
     waypoint: Value,
     first_result: Result<DecisionResponse, ModelError>,
