@@ -127,3 +127,15 @@ Section 5 says Valen had its fair test. That was wrong. The user asked whether w
 
 - **Experiment 12b is kept.** 43 and 42 of 48 against 41 and 40, ahead in both sets as the rule asks. The interval is +4.2 points (-1.0 to +10.4), so the gain may be small.
 - **Experiment 13 was stopped after a two-task trial.** Both tasks passed, but every plan was empty and Valen was never asked. The new text told the planner that an empty list is fine. The wording is now tuned in a quick loop on a few tasks, counting planned and executed steps, before any full run.
+
+## 9. Test plan for the chains (written 23 December 2026, 14:08, before any full run)
+
+**Question.** Is it faster to let Mistral plan several steps and have Valen check each one, or to ask Mistral before every step?
+
+**Tuning so far.** Eight short tries on four tasks, two repeats each. In the last one all 8 runs passed, with 26 follow-ups planned in 37 answers. 12 real follow-ups ran without a Mistral call; 4 more "follow-ups" were only second-look waits. These four tasks were used for tuning, so they are reported separately below.
+
+**Test.** One image (8296ef6), two arms side by side: `--policy direct` and `--policy split`. All 16 regression tasks, 3 repeats, two full sets.
+
+**Measured.** Passes; time per task, on tasks that both arms pass; Mistral calls per run; real follow-ups run, with waits counted apart; why chains stopped; wrong or unwanted actions. Results are also given for the 12 tasks not used in tuning.
+
+**Rule.** Chains become the default only if, in both sets, they are faster on the common tasks and pass no fewer tasks than `direct`, with no new unwanted sends, orders or deletions. If they are faster but pass fewer, they stay an option and the failures decide the next change. Runs where Valen was down do not count.
