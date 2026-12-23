@@ -77,7 +77,7 @@ Passes out of 48, each set run at the same time as its own baseline:
 - **4 is not decided.** It is being joined with change 3 and then tested on the tasks where loops were seen.
 - **From here on:** a change aimed at particular behaviour gets a targeted test with more repeats, and then a full run to check that nothing else got worse. The targeted tasks are named before the run.
 
-## 6. First audit, and the prompt cache (23 December 2026, 10:05)
+## 6. First audit, and the prompt cache (23 December 2026, 10:00)
 
 - **The approach is still right.** Details, the second opinion from Gemini 4 Neon and what was rejected are in `evals/hillclimb/audits/iter_5.md`.
 - **The 70% prompt cache target is dropped.** The planner's server reuses a prompt only when a request continues the whole previous one. Sending just the latest screenshot, which the spec also asks for, rules that out. Keeping all screenshots reaches the target but makes calls slower.

@@ -1,4 +1,4 @@
-# Audit 1, after five experiments (23 December 2026, 10:05)
+# Audit 1, after five experiments (23 December 2026, 10:00)
 
 Covers experiments 1 to 7 except the results still running for 4, 5 and 6. The checklist is from `handoff.md` 7.4.
 
