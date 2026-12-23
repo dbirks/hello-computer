@@ -122,3 +122,8 @@ Section 5 says Valen had its fair test. That was wrong. The user asked whether w
 **Valen's timeline (EST):** answering from 05:05, redeployed at 09:04 and 09:10 to share its card with AmphionLive, errors from 09:05 to 09:26, ready again at 10:50.
 
 **Experiment 12 ends level over both sets: 80 against 81 of 96.** The "stale note" explanation fits the traces of set 1 but the totals do not prove it. Variant 12b, now running, decides whether the order changes.
+
+## 8. Look first, note last: kept. Chains: not yet planned (23 December 2026, 13:22)
+
+- **Experiment 12b is kept.** 43 and 42 of 48 against 41 and 40, ahead in both sets as the rule asks. The interval is +4.2 points (-1.0 to +10.4), so the gain may be small.
+- **Experiment 13 was stopped after a two-task trial.** Both tasks passed, but every plan was empty and Valen was never asked. The new text told the planner that an empty list is fine. The wording is now tuned in a quick loop on a few tasks, counting planned and executed steps, before any full run.
