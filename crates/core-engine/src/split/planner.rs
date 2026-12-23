@@ -6,10 +6,7 @@ use agent_types::{
     ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, Effort, ModelError, Recorder, TraceEvent,
 };
 
-use crate::{
-    direct::screen_changed,
-    policy::{StepContext, action_label},
-};
+use crate::policy::{StepContext, last_action_line};
 
 use super::{
     plan::{PlannerOutcome, SYSTEM_PROMPT, Waypoint, parse_response},
@@ -79,18 +76,7 @@ fn volatile_tail(
         .window
         .map(|window| format!("Window: {}", window.title))
         .unwrap_or_else(|| "Window: unknown".into());
-    let last = ctx
-        .last
-        .map(|last| {
-            let changed = if screen_changed(last) { "yes" } else { "no" };
-            format!(
-                "Last action: {} on \"{}\". Screen changed: {changed} ({:.3}).",
-                action_label(&last.action),
-                last.target,
-                last.changed
-            )
-        })
-        .unwrap_or_else(|| "Last action: none. Screen changed: not applicable.".into());
+    let last = last_action_line(ctx.last);
     let mut tail = format!("{window}\n{last}");
     if final_check {
         tail.push_str("\nConfirm the goal using this fresh screenshot. Return done only if it is visibly met; otherwise return a revised plan or ask_user.");
