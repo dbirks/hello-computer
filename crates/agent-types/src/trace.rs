@@ -64,6 +64,14 @@ pub enum TraceEvent {
     UserUpdate {
         text: String,
     },
+    /// The planner's restatement of the goal after a user correction: the
+    /// full goal as it stands now, kept in the prompt until the next
+    /// correction. One event per successful restatement.
+    GoalRestated {
+        tick: u32,
+        goal: String,
+        latency_ms: u64,
+    },
     PlannerRequest {
         tick: u32,
         effort: String,
@@ -169,4 +177,33 @@ pub trait Recorder: Send + Sync {
     fn record(&self, event: &TraceEvent);
     /// Saves the raw screenshot, plus an annotated copy when `note` is given.
     fn frame(&self, tick: u32, frame: &Frame, note: Option<&Annotation>);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goal_restated_round_trips_through_json() {
+        let event = TraceEvent::GoalRestated {
+            tick: 3,
+            goal: "Finish the task and keep the result.".into(),
+            latency_ms: 42,
+        };
+        let line = serde_json::to_string(&event).unwrap();
+        assert!(line.contains("\"event\":\"goal_restated\""), "{line}");
+        let back: TraceEvent = serde_json::from_str(&line).unwrap();
+        match back {
+            TraceEvent::GoalRestated {
+                tick,
+                goal,
+                latency_ms,
+            } => {
+                assert_eq!(tick, 3);
+                assert_eq!(goal, "Finish the task and keep the result.");
+                assert_eq!(latency_ms, 42);
+            }
+            other => panic!("wrong event came back: {other:?}"),
+        }
+    }
 }

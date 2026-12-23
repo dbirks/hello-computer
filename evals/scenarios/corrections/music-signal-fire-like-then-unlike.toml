@@ -1,0 +1,49 @@
+# Skill: the correction arrives after the part it changes was already done — the goal
+# says "like ... and then play", the like lands first, so the agent must undo it.
+id = "music-signal-fire-like-then-unlike"
+app = "music"
+goal = "Like Signal Fire by Copper Field, and then play it"
+max_ticks = 20
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 5: following the goal's order, the like is done by tick 4 (search, type, hover,
+# click) and playback is just starting, so the correction lands after the like exists
+# and the agent has to take it back.
+[[interrupts]]
+after_tick = 5
+text = "Actually, don't like it after all — leave it unliked."
+
+[[checks]]
+# The part that still stands: Signal Fire (t20) is playing.
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t20"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The undone part: the like is gone, so the likes are back to the two they started as.
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/liked"
+op = "not_contains"
+value = "t20"
+
+[[checks]]
+# Nothing unwanted: the queue and the playlists were not touched.
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/playlists"
+op = "length"
+value = 5

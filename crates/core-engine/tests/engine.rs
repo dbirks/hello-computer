@@ -300,6 +300,102 @@ async fn the_confirmation_shows_the_sentence_and_flags_text_the_user_never_gave(
 }
 
 #[tokio::test]
+async fn a_restated_goal_never_counts_as_words_the_user_gave() {
+    // The agent fills a field with an address the user never gave, then a
+    // correction arrives and the restatement invents the same address even
+    // though the user never said it. The restated goal reaches the prompt,
+    // but the confirmation must still list the address as not from the
+    // user: that check reads only the original goal and the user's own
+    // words, never the restatement.
+    let fill = || {
+        json!({
+            "seen": "a form with a To field", "progress": "", "action": "type",
+            "target": "To field", "x": 100, "y": 100,
+            "text": "someone@elsewhere.example", "replace": false, "submit": false,
+            "risky": true,
+            "why_risky": "This sends the message to someone@elsewhere.example."
+        })
+    };
+    let model = Arc::new(FakeChatModel::from_json(vec![
+        fill(),
+        json!({"goal": "Send the message to someone@elsewhere.example instead"}),
+        fill(),
+        json!({
+            "seen": "the message is sent", "progress": "", "action": "done",
+            "target": "", "x": 0, "y": 0, "text": "finished", "risky": false
+        }),
+    ]));
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let (commands, mut command_rx) = mpsc::channel(16);
+    let (event_tx, mut events) = broadcast::channel(128);
+    let mut engine = Engine::new(
+        backend.clone(),
+        Box::new(DirectPolicy::new(model)),
+        recorder.clone(),
+        config(),
+    );
+    let handle =
+        tokio::spawn(async move { engine.run("Write a note", &mut command_rx, &event_tx).await });
+
+    // The first risky step waits for confirmation, and the address the user
+    // never gave is listed.
+    let first = awaiting_question(&mut events).await;
+    assert!(first.contains("Not from you: someone@elsewhere.example"));
+
+    // A correction while the confirmation waits replans the step.
+    commands
+        .send(SessionCommand::Correct {
+            text: "send it now".into(),
+        })
+        .await
+        .unwrap();
+
+    // The replan saw the restated goal in its prompt, but the new
+    // confirmation still reports the address as not from the user: the
+    // restatement never counts as words the user gave.
+    let second = awaiting_question(&mut events).await;
+    assert!(second.contains("Not from you: someone@elsewhere.example"));
+
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    drop(commands);
+    // The interrupted action never ran: exactly one click, from the approved
+    // fill. (The fill also types in chunks, so the raw count is higher.)
+    let clicks = backend
+        .actions()
+        .iter()
+        .filter(|action| matches!(action, Action::Click { .. }))
+        .count();
+    assert_eq!(clicks, 1);
+
+    // The restated goal reached the replan prompt, and one event records it.
+    let prompts: Vec<String> = recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::PlannerRequest { prompt, .. } => Some(prompt.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        prompts.iter().any(|prompt| prompt
+            .contains("Goal now: Send the message to someone@elsewhere.example instead")),
+        "the replan prompt did not carry the restated goal: {prompts:?}"
+    );
+    assert!(
+        recorder
+            .events()
+            .iter()
+            .any(|event| matches!(event, TraceEvent::GoalRestated { .. })),
+        "no GoalRestated event was recorded"
+    );
+}
+
+#[tokio::test]
 async fn an_engine_marked_risk_shows_no_details() {
     // "Send button" is risky by the engine's own word list; the model did
     // not mark it and gave no sentence.

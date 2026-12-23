@@ -31,6 +31,7 @@ impl SummaryState {
     pub fn observe(&mut self, event: &TraceEvent) {
         match event {
             TraceEvent::PlannerRequest { tick, .. }
+            | TraceEvent::GoalRestated { tick, .. }
             | TraceEvent::ScreenDiff { tick, .. }
             | TraceEvent::Confirmation { tick, .. } => {
                 self.ticks.insert(*tick);

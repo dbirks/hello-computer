@@ -4,6 +4,8 @@ mod action;
 mod control;
 mod details;
 mod fill;
+/// Shared with both policies: see the module for what it carries.
+pub(crate) mod goal_now;
 
 use std::{
     fmt,

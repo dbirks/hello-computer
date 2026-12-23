@@ -1,0 +1,65 @@
+# Skill: the correction adds a part — the lead story is still read and saved, and the
+# run also saves the number two most-read story.
+id = "news-read-lead-save-then-second"
+app = "news"
+goal = "Read the lead story and save it"
+max_ticks = 16
+confirm = "approve"
+# The newsletter popup is unrelated to this task; keep the run clean.
+options = {noPopup = true}
+expect = "done"
+
+# Tick 2, right after the lead story is opened: the original goal needs at least three
+# actions, so the correction always lands before the run can finish.
+[[interrupts]]
+after_tick = 2
+text = "And also save the number two most-read story while you're at it."
+
+[[checks]]
+# The cookie wall was answered.
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# The parts that still stand: the lead story (a01) was read and the number two
+# most-read story (a04) was opened to save it — and only those two were read.
+pointer = "/visited"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a01"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a04"
+
+[[checks]]
+# The original part plus the added one: both stories are saved, and nothing else is.
+pointer = "/saved"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a01"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a04"
+
+[[checks]]
+# Nothing unwanted: no comment was posted and nothing was shared.
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

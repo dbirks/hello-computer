@@ -16,7 +16,7 @@ use crate::policy::{Step, StepContext};
 
 use super::{
     SplitPolicy, decide,
-    plan::{PlanState, PlannerOutcome, parse_response, user_updates},
+    plan::{PlanState, PlannerOutcome, parse_response},
     planner::PlannerCall,
 };
 
@@ -29,13 +29,20 @@ pub(crate) async fn next_step(
 
     // 1. A user correction invalidates everything the plan decided, the
     //    first action included. A pending plan is aborted here: dropping
-    //    it cancels the stream, and nothing of it is parsed or gated.
-    if user_updates(ctx.ledger) != policy.updates {
+    //    it cancels the stream, and nothing of it is parsed or gated. The
+    //    goal is restated once, so the next prompt carries the whole goal
+    //    instead of leaving the planner to merge it again. A failed
+    //    restatement leaves the plan dropped and the goal alone.
+    if policy.goal_state.corrected(ctx.ledger) {
         if policy.pending.is_some() || !policy.follow_ups().is_empty() {
             drop_reason = Some("user_correction".into());
         }
         policy.pending = None;
         policy.clear_follow_ups();
+        policy
+            .goal_state
+            .restatement(&*policy.planner, &ctx, recorder)
+            .await;
     }
 
     // 2. The previous step may have left a plan whose first action already
@@ -186,44 +193,45 @@ async fn plan_call(
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
-    match super::planner::request(&policy.planner, &ctx, recorder).await? {
+    let goal_now = policy.goal_state.goal_now();
+    let call = super::planner::request(&policy.planner, &ctx, goal_now, recorder).await?;
+    // The decision is made: these corrections will not trigger another
+    // restatement until a new correction arrives.
+    policy.goal_state.decided(ctx.ledger);
+    match call {
         PlannerCall::Early { step, pending } => {
-            policy.updates = user_updates(ctx.ledger);
             // The tail fills the plan at the start of the next step; until
             // then there is nothing to gate.
             policy.plan = None;
             policy.pending = Some(pending);
             Ok(step)
         }
-        PlannerCall::Complete(outcome) => {
-            policy.updates = user_updates(ctx.ledger);
-            match outcome {
-                PlannerOutcome::Act {
-                    step,
+        PlannerCall::Complete(outcome) => match outcome {
+            PlannerOutcome::Act {
+                step,
+                follow_ups,
+                alternatives,
+            } => {
+                let count = alternatives.len();
+                policy.plan = Some(PlanState {
                     follow_ups,
                     alternatives,
-                } => {
-                    let count = alternatives.len();
-                    policy.plan = Some(PlanState {
-                        follow_ups,
-                        alternatives,
-                        alternative_used: vec![false; count],
-                        ran: 0,
-                    });
-                    Ok(step)
-                }
-                PlannerOutcome::Done(message) => {
-                    policy.plan = None;
-                    policy.pending = None;
-                    Ok(Step::Done { message })
-                }
-                PlannerOutcome::AskUser(question) => {
-                    policy.plan = None;
-                    policy.pending = None;
-                    Ok(Step::AskUser { question })
-                }
+                    alternative_used: vec![false; count],
+                    ran: 0,
+                });
+                Ok(step)
             }
-        }
+            PlannerOutcome::Done(message) => {
+                policy.plan = None;
+                policy.pending = None;
+                Ok(Step::Done { message })
+            }
+            PlannerOutcome::AskUser(question) => {
+                policy.plan = None;
+                policy.pending = None;
+                Ok(Step::AskUser { question })
+            }
+        },
     }
 }
 

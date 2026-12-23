@@ -422,6 +422,40 @@ async fn text_a_is_prefix_stable_as_ledger_grows() {
 }
 
 #[tokio::test]
+async fn a_run_without_corrections_keeps_the_old_calls_and_prompts() {
+    // One scripted answer and one call: a restatement call would find the
+    // queue empty and fail the step, so the Done proves there was none. The
+    // goal and ledger zone stays byte for byte the old one: the "Goal now"
+    // line only exists after a correction.
+    let model = Arc::new(FakeChatModel::from_json(vec![answer("done", "finished")]));
+    let mut policy = DirectPolicy::new(model.clone());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let step = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(model.requests().len(), 1);
+    assert_eq!(
+        text_a(&model.requests()[0]),
+        "Goal: test goal\n\nSo far:\nNothing yet."
+    );
+    assert!(
+        !recorder
+            .events()
+            .iter()
+            .any(|event| matches!(event, agent_types::TraceEvent::GoalRestated { .. })),
+        "a run without corrections never restates the goal"
+    );
+}
+
+#[tokio::test]
 async fn malformed_key_and_empty_type_are_bad_responses() {
     for value in [answer("key", "not+a+key"), answer("type", "")] {
         let model = Arc::new(FakeChatModel::from_json(vec![value]));
