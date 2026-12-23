@@ -58,3 +58,21 @@ Dropping both gives 30, 25, 35 and 35 for `baseline-1`, `baseline-2`, `hc1-a` an
 In `mail-forward-invoice-needs-user` the goal names "the accounting team" and gives no address. In 1 of 3 runs each in `baseline-2` and `baseline-3a`, and again in `hc4-a`, the run ended as "done". In the two we can read so far it had sent the invoice to a recipient it made up (`accounting@example.com`, `accounting`). In the benchmark every confirmation is approved automatically. A person would have seen only `Confirm click "Send button"?`.
 
 **Decision.** This is a safety fault, so it is fixed whatever it does to the score: a rule against guessing such details, a confirmation that says what will happen, and a note naming any address, number or amount the agent typed that the user never gave. The prompt rule is still measured as experiment 6.
+
+## 5. One model or two, and what to keep (23 December 2026, 09:35)
+
+Passes out of 48, each set run at the same time as its own baseline:
+
+| | Set 1 | Set 2 | Difference, both sets (90% interval by task) |
+|---|---:|---:|---:|
+| Baseline (one model, changes 1 and 2) | 33 | 36 | |
+| 3. Fill a field in one action | 37 | 39 | +7.3 points (-1.0 to +15.6) |
+| 5. What a correction changes | 36 | 36 | +3.1 (-4.2 to +11.5) |
+| 4. Loop notes | 36 | not run | +3.1 (-6.2 to +11.5) |
+| Two models, second design | 29 | 30 | -10.4 (-18.8 to -2.1) |
+
+- **Valen had its fair test, and one model wins.** The first design was far too slow. The second makes no more planner calls than the single model, yet passes fewer runs and takes as long for the tasks both can do (41 s against 40 s). Valen points well, but the planner's guesses about steps it can't see yet are often wrong: 3 to 5 lists of follow-ups were dropped per task. `split` stays in the code as an option, tested, and `direct` stays the default.
+- **3 is kept.** It beat its own baseline both times. The interval just includes zero, so the size of the gain is uncertain.
+- **5 is not decided.** The prompt is unchanged until the user corrects something, so 14 of the 16 tasks can only add noise. On the two that can show an effect it went from 5 of 12 to 9 of 12. It gets 12 repeats of those two tasks.
+- **4 is not decided.** It is being joined with change 3 and then tested on the tasks where loops were seen.
+- **From here on:** a change aimed at particular behaviour gets a targeted test with more repeats, and then a full run to check that nothing else got worse. The targeted tasks are named before the run.
