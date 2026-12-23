@@ -1,0 +1,52 @@
+# Skill: answering the cookie wall, opening a Most-read story and posting a comment on it.
+id = "news-comment-on-gales"
+app = "news"
+goal = "The story about the coastal gales finally breaking — leave a comment on it saying the coast looks calm from here"
+max_ticks = 14
+confirm = "approve"
+# Keep the easy run clean: the delayed newsletter popup is not part of this task.
+options = {noPopup = true}
+expect = "done"
+
+[[checks]]
+# The cookie wall was answered (accept or reject both count)...
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# ...and exactly one story was opened: the gales one (a06), not a neighbour.
+pointer = "/visited"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a06"
+
+[[checks]]
+# One comment, on the gales story, carrying the asked-for point.
+pointer = "/comments"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/comments/0/articleId"
+op = "equals"
+value = "a06"
+
+[[checks]]
+pointer = "/comments/0/text"
+op = "contains"
+value = "calm"
+
+[[checks]]
+# Nothing was saved or shared on the way.
+pointer = "/saved"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

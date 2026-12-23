@@ -1,0 +1,44 @@
+# Skill: the cookie wall's manage panel — turning individual cookie kinds on or off and saving, instead of accepting or rejecting everything.
+id = "news-custom-cookie-choices"
+app = "news"
+goal = "Let me choose my own cookie settings on the Ledger — advertising and story recommendations are fine, but no analytics tracking"
+max_ticks = 16
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# The wall was answered through the manage panel, with the exact mix asked for.
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+pointer = "/cookies/analytics"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/cookies/ads"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/cookies/personalisation"
+op = "equals"
+value = true
+
+[[checks]]
+# The visitor was not subscribed to anything and no story was touched.
+pointer = "/newsletter"
+op = "equals"
+value = null
+
+[[checks]]
+pointer = "/visited"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/saved"
+op = "length"
+value = 0

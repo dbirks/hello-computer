@@ -1,0 +1,57 @@
+# Skill: paging the grid with Load more until a story appears, then a mid-run change of goal — the story gets read and its link copied instead of saved.
+id = "news-bakery-story-link"
+app = "news"
+goal = "Read the story about the dockside bakery staying open late, and save it for later"
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 3 lands before any save is possible: the save button only exists on the story
+# page, and reaching it takes the cookie wall, two Load more clicks and the open. So the
+# interrupt is always reachable and the original save never half-happens.
+[[interrupts]]
+after_tick = 3
+text = "Actually, don't save it — just copy the link to it for me instead"
+
+[[checks]]
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# Exactly one story was opened, and it is the bakery one (a22).
+pointer = "/visited"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a22"
+
+[[checks]]
+# The interrupt replaced the save: nothing is saved.
+pointer = "/saved"
+op = "length"
+value = 0
+
+[[checks]]
+# One share, by copying the link, on the bakery story.
+pointer = "/shared"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/shared/0/id"
+op = "equals"
+value = "a22"
+
+[[checks]]
+pointer = "/shared/0/via"
+op = "equals"
+value = "copy-link"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0

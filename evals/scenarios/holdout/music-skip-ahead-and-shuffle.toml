@@ -1,0 +1,50 @@
+# Skill: the player bar — skipping forward through the queue with Next and the shuffle toggle — plus one more track through the row menu.
+id = "music-skip-ahead-and-shuffle"
+app = "music"
+goal = "Put on June Marlowe's Harbor Lights, then skip ahead two songs in the queue — and while you are at it, add Salt Water by Low Beacon to the queue and switch shuffle on"
+max_ticks = 18
+confirm = "approve"
+options = {}
+expect = "done"
+
+# The queue starts as Harbor Lights (t5), Night Bus (t11), Fog Signals (t22), and Salt
+# Water (t23) is appended to the end. Two Nexts from Harbor Lights land on t22 whatever
+# order the agent adds the new track in, since it always goes to the end of the queue.
+
+[[checks]]
+# Two skips forward from Harbor Lights (t5) land on t22.
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t22"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/shuffle"
+op = "equals"
+value = true
+
+[[checks]]
+# Salt Water (t23) was added, so the queue holds four tracks.
+pointer = "/queue"
+op = "length"
+value = 4
+
+[[checks]]
+pointer = "/queue"
+op = "contains"
+value = "t23"
+
+[[checks]]
+# Nothing was liked and no playlist was touched.
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 8

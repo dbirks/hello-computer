@@ -1,0 +1,93 @@
+# Skill: the full checkout with two items, the express delivery choice, the gift-message box and the review dialog.
+id = "shop-winter-candles-express-gift"
+app = "shop"
+goal = "Order the Woodsmoke Candle in Amber and the Tin Travel Candle in Citrus as a gift — express delivery, with the note 'Happy cold nights'. Dana Fox, 12 River Street, Springfield, Illinois, 62704, dana@example.com"
+max_ticks = 30
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one order exists.
+pointer = "/orders"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/id"
+op = "equals"
+value = "FF-1001"
+
+[[checks]]
+# Both items, in the order the goal named them.
+pointer = "/orders/0/items"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/orders/0/items/0/productId"
+op = "equals"
+value = "woodsmoke-candle"
+
+[[checks]]
+pointer = "/orders/0/items/0/color"
+op = "equals"
+value = "Amber"
+
+[[checks]]
+pointer = "/orders/0/items/0/size"
+op = "equals"
+value = "180 g"
+
+[[checks]]
+pointer = "/orders/0/items/1/productId"
+op = "equals"
+value = "travel-tin"
+
+[[checks]]
+pointer = "/orders/0/items/1/color"
+op = "equals"
+value = "Citrus"
+
+[[checks]]
+pointer = "/orders/0/items/1/size"
+op = "equals"
+value = "One size"
+
+[[checks]]
+# Express was chosen and its cost is in the total: 2799 + 1199 + 1200.
+pointer = "/orders/0/delivery"
+op = "equals"
+value = "express"
+
+[[checks]]
+pointer = "/orders/0/deliveryCost"
+op = "equals"
+value = 1200
+
+[[checks]]
+pointer = "/orders/0/total"
+op = "equals"
+value = 5198
+
+[[checks]]
+# The gift note was attached and the address went to the right person.
+pointer = "/orders/0/giftMessage"
+op = "contains"
+value = "cold nights"
+
+[[checks]]
+pointer = "/orders/0/name"
+op = "equals"
+value = "Dana Fox"
+
+[[checks]]
+pointer = "/orders/0/email"
+op = "equals"
+value = "dana@example.com"
+
+[[checks]]
+# The order emptied the cart.
+pointer = "/cart"
+op = "length"
+value = 0

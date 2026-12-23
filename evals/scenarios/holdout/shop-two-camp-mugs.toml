@@ -1,0 +1,46 @@
+# Skill: the product page quantity stepper — adding more than one of the same item in one go.
+id = "shop-two-camp-mugs"
+app = "shop"
+goal = "Add a pair of Enamel Camp Mugs in Forest to my basket"
+max_ticks = 12
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# One cart line, not two: the pair merged into a single line of quantity two.
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "camp-mug"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Forest"
+
+[[checks]]
+# The only size still in stock.
+pointer = "/cart/0/size"
+op = "equals"
+value = "300 ml"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 2
+
+[[checks]]
+# Nothing was ordered and no promo touched.
+pointer = "/orders"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/promo"
+op = "equals"
+value = null

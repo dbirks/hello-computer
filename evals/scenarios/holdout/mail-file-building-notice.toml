@@ -1,0 +1,41 @@
+# Skill: filing one message away with the archive action, leaving every other message and all read state alone.
+id = "mail-file-building-notice"
+app = "mail"
+goal = "File the building maintenance email away — I've already filled the jug for the water shut-off"
+max_ticks = 10
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# The maintenance notice (m8) is now in Archive...
+pointer = "/messages/7/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+# ...and filing it did not touch its read state.
+pointer = "/messages/7/read"
+op = "equals"
+value = true
+
+[[checks]]
+# Nothing else moved: the unread Q4 report is still unread in the inbox.
+pointer = "/messages/0/folder"
+op = "equals"
+value = "inbox"
+
+[[checks]]
+pointer = "/messages/0/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/sent"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

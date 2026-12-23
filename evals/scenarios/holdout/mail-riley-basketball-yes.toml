@@ -1,0 +1,41 @@
+# Skill: composing a fresh email from scratch — recipient autocomplete, subject and body — not a reply to an existing thread.
+id = "mail-riley-basketball-yes"
+app = "mail"
+goal = "Write to Riley Chen and say yes to next Wednesday's basketball game at the rec center, 7 PM — tell them to count you in"
+max_ticks = 16
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one message goes out.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+# One recipient only, and it is Riley — not another contact from the autocomplete.
+pointer = "/sent/0/to"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "riley@example.com"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "wednesday"
+
+[[checks]]
+# Riley's own invite is still in the inbox, untouched.
+pointer = "/messages/8/folder"
+op = "equals"
+value = "inbox"
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

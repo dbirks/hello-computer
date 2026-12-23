@@ -1,0 +1,41 @@
+# Skill: the track menu's Add to queue, then starting a different track from the library — the queue grows by one and nothing else moves.
+id = "music-queue-paper-boats"
+app = "music"
+goal = "Queue up Mira Vale's Paper Boats and then play her Violet Hour"
+max_ticks = 14
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# The queue grew by exactly one track, and it is Paper Boats (t15).
+pointer = "/queue"
+op = "length"
+value = 4
+
+[[checks]]
+pointer = "/queue"
+op = "contains"
+value = "t15"
+
+[[checks]]
+# Violet Hour (t13) is what is playing, not Paper Boats.
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t13"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# Likes and playlists were left alone.
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 8

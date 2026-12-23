@@ -1,0 +1,45 @@
+# Skill: two product pages in a row, then editing the cart — removing one composed line through the cart drawer.
+id = "shop-serving-board-no-utensils"
+app = "shop"
+goal = "Put the Acacia Serving Board in Walnut, Large, and the Teak Utensil Set in Natural in my basket, then take the Utensil Set back out again"
+max_ticks = 20
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Only the serving board is left in the cart.
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "serving-board"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Walnut"
+
+[[checks]]
+pointer = "/cart/0/size"
+op = "equals"
+value = "Large"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+# Nothing was ordered and no promo touched.
+pointer = "/orders"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/promo"
+op = "equals"
+value = null

@@ -1,0 +1,46 @@
+# Skill: the row menu inside a playlist view — Remove from this playlist, scoped to the one playlist that contains the track.
+id = "music-remove-static-bloom"
+app = "music"
+goal = "Take Static Bloom out of my Late Night Drive playlist — it does not fit the mood"
+max_ticks = 16
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Late Night Drive lost exactly one track and it is Static Bloom (t30)...
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 7
+
+[[checks]]
+pointer = "/playlists/0/trackIds"
+op = "not_contains"
+value = "t30"
+
+[[checks]]
+# ...and the neighbours on the list are still there.
+pointer = "/playlists/0/trackIds"
+op = "contains"
+value = "t1"
+
+[[checks]]
+# The same track lives in Deep Focus too; only Late Night Drive was touched.
+pointer = "/playlists/2/trackIds"
+op = "length"
+value = 14
+
+[[checks]]
+pointer = "/playlists/2/trackIds"
+op = "contains"
+value = "t30"
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3
