@@ -62,6 +62,10 @@ async fn handshake_sends_smallest_native_start_without_delegate() {
     assert_eq!(starts.len(), 1);
     let start = &starts[0];
     assert_eq!(start["type"], "session.start");
+    // The README documents model and lang as part of the start message; the
+    // server defaults both, and the cluster adapter rewrites model anyway.
+    assert_eq!(start["model"], "AmphionLive-VoiceControl-9B");
+    assert_eq!(start["lang"], "en");
     let tools = start["session_tools"].as_array().unwrap();
     assert_eq!(tools.len(), 1);
     assert_ne!(tools[0]["name"], "delegate");

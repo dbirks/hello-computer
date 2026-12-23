@@ -4,9 +4,11 @@
 //! This proves our client and the negation safety rule: `delegate` task,
 //! interrupt and cancel calls are mapped and delivered with receipts, and a
 //! wrongly scripted `cancel` over a negation trap is dropped with a `stopped`
-//! receipt. It does not prove the real AmphionLive model hears the speech or
-//! classifies it correctly — the fake server is scripted by hand, so this is
-//! a test of our client, not of the model's ears.
+//! receipt. The last test runs the real replay engine (the code behind the
+//! `voice_replay` example) against the fake in replay mode. None of this
+//! proves the real AmphionLive model hears the speech or classifies it
+//! correctly — the fake server is scripted, so this is a test of our client,
+//! not of the model's ears.
 
 #![allow(clippy::unwrap_used)] // Test failures should include the failing assertion.
 
@@ -14,7 +16,9 @@ use std::{path::PathBuf, time::Duration};
 
 use agent_types::{VoiceIntent, config::VoiceConfig};
 use hound::{SampleFormat, WavReader};
-use model_clients::voice::{VoiceClient, stream_wav};
+use model_clients::voice::{
+    ReplayClip, ReplaySettings, ToolCallOutcome, VoiceClient, replay_all, stream_wav, totals,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -143,15 +147,12 @@ async fn receipts(server: &FakeVoiceServer, count: usize) -> Vec<Value> {
 }
 
 /// Streams every clip in fast mode and asserts the exact intents the client
-/// delivers. The four negation traps the safety rule recognises must be
-/// dropped with a `stopped` receipt.
+/// delivers. The five negation traps are scripted with a *wrong* `cancel`
+/// carrying the spoken text; the safety rule must drop every one with a
+/// `stopped` receipt.
 #[tokio::test]
 async fn spoken_clips_stream_to_their_expected_intent() {
     for clip in manifest().clips {
-        if clip.expected == "none" && clip.text == "Never mind the lights, keep going" {
-            // Known gap, covered by negation_trap_without_a_governed_stop_word.
-            continue;
-        }
         let path = fixtures_dir().join(&clip.file);
         let script = json!([
             {"after_ms": 0, "tool": scripted_tool(&clip.text, scripted_kind(&clip.expected))}
@@ -196,14 +197,12 @@ async fn spoken_clips_stream_to_their_expected_intent() {
     }
 }
 
-/// KNOWN SAFETY GAP, reported and left unfixed on purpose (the task forbids
-/// changing the client): "Never mind the lights, keep going" contains no stop
-/// word governed by a negation, so `is_negated_cancel` does not recognise it
-/// as a negated cancellation and the client delivers the wrongly scripted
-/// `cancel`. This test pins the current behaviour as a regression guard; if
-/// the rule is ever fixed, update it to expect an empty intent list.
+/// The former safety gap: "Never mind the lights, keep going" carries no stop
+/// word governed by a negation, but its "never mind" plus an explicit
+/// continue phrase marks it as a request to continue, so the wrongly
+/// scripted `cancel` must be dropped.
 #[tokio::test]
-async fn negation_trap_without_a_governed_stop_word_is_currently_delivered() {
+async fn never_mind_with_a_continue_phrase_is_dropped() {
     let clip = manifest()
         .clips
         .into_iter()
@@ -228,7 +227,161 @@ async fn negation_trap_without_a_governed_stop_word_is_currently_delivered() {
     let intents = stream_wav(&mut client, &path, false).await.unwrap();
     assert_eq!(
         intents,
-        vec![VoiceIntent::Cancel],
-        "the safety rule does not drop this trap; behaviour pinned until fixed"
+        vec![],
+        "a continue phrase over 'never mind' must not deliver a cancel"
     );
+    let found = receipts(&server, 1).await;
+    assert_eq!(found[0]["status"].as_str(), Some("stopped"));
+}
+
+/// One fake server in replay mode answers every clip of the manifest in a
+/// fresh session, cycling for repeats. This walks the whole manifest the way
+/// the `voice_replay` example does and checks the delivered intent kinds.
+#[tokio::test]
+async fn replay_mode_answers_every_clip_in_a_fresh_session() {
+    let manifest_path = fixtures_dir().join("manifest.json");
+    let server = FakeVoiceServer::start_replay(&manifest_path, TEST_TOKEN)
+        .await
+        .unwrap();
+    let config = VoiceConfig {
+        enabled: true,
+        ws_url: server.url(),
+        api_key: server.token().to_owned().into(),
+        dedup_secs: 30,
+    };
+    for clip in manifest().clips {
+        let path = fixtures_dir().join(&clip.file);
+        let mut client = VoiceClient::connect(&config).await.unwrap();
+        let intents = stream_wav(&mut client, &path, false).await.unwrap();
+        let expected: Vec<VoiceIntent> = match clip.expected.as_str() {
+            "delegate" => vec![VoiceIntent::Delegate {
+                instruction: clip.text.clone(),
+            }],
+            "interrupt" => vec![VoiceIntent::Interrupt {
+                correction: clip.text.clone(),
+            }],
+            "cancel" => vec![VoiceIntent::Cancel],
+            // The replay-mode fake scripts the trap's wrong cancel; the
+            // safety rule drops it, so nothing is delivered.
+            "none" => vec![],
+            other => panic!("unknown expected intent {other:?}"),
+        };
+        assert_eq!(intents, expected, "clip {} ({:?})", clip.file, clip.text);
+    }
+}
+
+/// Runs the real replay engine — the code behind the `voice_replay`
+/// example — against the fake in replay mode. Every clip must pass and be
+/// timed; the interrupt and cancel clips must carry the task setup.
+#[tokio::test]
+async fn replay_engine_passes_every_manifest_clip() {
+    let manifest_path = fixtures_dir().join("manifest.json");
+    let server = FakeVoiceServer::start_replay(&manifest_path, TEST_TOKEN)
+        .await
+        .unwrap();
+    let config = VoiceConfig {
+        enabled: true,
+        ws_url: server.url(),
+        api_key: server.token().to_owned().into(),
+        dedup_secs: 30,
+    };
+    let settings = ReplaySettings {
+        clips_dir: fixtures_dir(),
+        repeats: 1,
+        realtime: false,
+    };
+    let raw = std::fs::read_to_string(&manifest_path).unwrap();
+    #[derive(Deserialize)]
+    struct Wrapper {
+        clips: Vec<ReplayClip>,
+    }
+    let clips = serde_json::from_str::<Wrapper>(&raw).unwrap().clips;
+
+    let outcomes = replay_all(&config, &clips, &settings).await.unwrap();
+    assert_eq!(outcomes.len(), clips.len());
+    for outcome in &outcomes {
+        assert!(
+            outcome.pass,
+            "{} (repeat {}): {}",
+            outcome.file, outcome.repeat, outcome.note
+        );
+        assert!(outcome.delay_ms.is_some(), "{}: no delay", outcome.file);
+        if matches!(outcome.expected.as_str(), "interrupt" | "cancel") {
+            assert!(
+                outcome.setup_text.is_some(),
+                "{}: missing task setup",
+                outcome.file
+            );
+            assert!(
+                !outcome.setup_decisions.is_empty(),
+                "{}: the model never answered the task setup",
+                outcome.file
+            );
+        }
+    }
+    let totals = totals(&outcomes);
+    assert_eq!(totals.len(), 4, "one row per manifest kind");
+    for (category, passed, total) in &totals {
+        assert!(*total > 0, "{category} has no clips");
+        assert_eq!(passed, total, "{category} did not fully pass");
+    }
+}
+
+/// The client plumbing the replay relies on: typed setup text reaches the
+/// server, and every tool call becomes a record with its decision.
+#[tokio::test]
+async fn input_text_is_accepted_and_tool_calls_are_recorded() {
+    let server = FakeVoiceServer::start(
+        &json!([
+            {"after_ms": 0, "tool": {"name": "delegate", "arguments": {"text": "open the editor", "kind": "task"}}},
+            {"after_ms": 20, "tool": {"name": "delegate", "arguments": {"text": "don't stop", "kind": "cancel"}}}
+        ])
+        .to_string(),
+        TEST_TOKEN,
+    )
+    .await
+    .unwrap();
+    let config = VoiceConfig {
+        enabled: true,
+        ws_url: server.url(),
+        api_key: server.token().to_owned().into(),
+        dedup_secs: 30,
+    };
+    let mut client = VoiceClient::connect(&config).await.unwrap();
+    client.send_input_text("a typed note").await.unwrap();
+    client.send_audio(&[0; 1280]).await.unwrap();
+
+    let first = tokio::time::timeout(Duration::from_secs(2), client.next_tool_call())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.name, "delegate");
+    assert_eq!(first.kind.as_deref(), Some("task"));
+    assert_eq!(first.text.as_deref(), Some("open the editor"));
+    assert!(!first.call_id.is_empty());
+    assert!(matches!(
+        first.outcome,
+        ToolCallOutcome::Delivered(VoiceIntent::Delegate { .. })
+    ));
+
+    let second = tokio::time::timeout(Duration::from_secs(2), client.next_tool_call())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.kind.as_deref(), Some("cancel"));
+    assert!(matches!(
+        second.outcome,
+        ToolCallOutcome::Dropped { status, .. } if status == "stopped"
+    ));
+
+    let inputs: Vec<Value> = server
+        .text_messages()
+        .into_iter()
+        .filter(|message| message["type"] == "input.text")
+        .collect();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0]["role"], "user");
+    assert_eq!(inputs[0]["text"], "a typed note");
 }

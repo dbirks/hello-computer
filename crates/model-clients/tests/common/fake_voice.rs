@@ -2,8 +2,9 @@
 
 use std::{
     net::SocketAddr,
+    path::Path,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -19,31 +20,49 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use hound::WavReader;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::timeout};
+use tokio::{
+    net::TcpListener,
+    sync::oneshot,
+    task::JoinHandle,
+    time::{sleep, timeout},
+};
 
 pub const VOICE_PATH: &str = "/v1/voice-control";
 pub const TEST_TOKEN: &str = "voice-test-token-123456789";
+/// How long the fake "thinks" before answering typed task state.
+const SETUP_THINK: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ScriptEntry {
     pub after_ms: u64,
     pub tool: Value,
+    /// When set, the entry fires only in that session (1-based). Entries
+    /// without it fire in every session. In a replay-mode script the value
+    /// is the 0-based clip index plus one and the fake cycles through the
+    /// clips as sessions arrive.
+    #[serde(default)]
+    pub session: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
 struct PendingEntry {
     entry: ScriptEntry,
-    emitted: bool,
+    /// The session this entry last fired in, so it fires once per session.
+    last_fired: Option<u64>,
 }
 
 struct ServerState {
     token: String,
-    script: Mutex<Vec<PendingEntry>>,
-    packets: Mutex<Vec<Vec<u8>>>,
-    text: Mutex<Vec<Value>>,
+    script: std::sync::Mutex<Vec<PendingEntry>>,
+    packets: std::sync::Mutex<Vec<Vec<u8>>>,
+    text: std::sync::Mutex<Vec<Value>>,
     next_call: AtomicU64,
+    sessions: AtomicU64,
+    /// Set by replay-mode scripts: the number of clips they cycle through.
+    clip_count: Option<usize>,
 }
 
 pub struct FakeVoiceServer {
@@ -75,21 +94,80 @@ impl FakeVoiceServer {
         entries: Vec<ScriptEntry>,
         token: String,
     ) -> Result<Self, String> {
+        Self::start_internal(entries, token, None).await
+    }
+
+    /// Starts a server that answers from an audio fixture manifest: clip `i`
+    /// (0-based, manifest order) gets its expected intent in session `i`, and
+    /// the clips cycle when more sessions arrive, so `--repeats` works. The
+    /// cycle assumes a fresh server per replay run: the session counter's
+    /// phase must line up, and reusing one server across runs with different
+    /// clip counts can shift answers. A negation trap is scripted with a
+    /// *wrong* `cancel` carrying the spoken text, the failure mode the
+    /// client's safety rule exists for.
+    pub async fn start_replay(manifest_path: &Path, token: &str) -> Result<Self, String> {
+        let raw = std::fs::read_to_string(manifest_path).map_err(|error| error.to_string())?;
+        let manifest: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+        let clips = manifest
+            .get("clips")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "manifest has no clips array".to_owned())?;
+        let mut entries = Vec::new();
+        for (index, clip) in clips.iter().enumerate() {
+            let text = clip
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "clip without text".to_owned())?;
+            let kind = match clip
+                .get("expected_intent")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "clip without expected_intent".to_owned())?
+            {
+                "delegate" => "task",
+                "interrupt" => "interrupt",
+                "cancel" => "cancel",
+                // The trap's failure mode: a wrong cancel over the negation.
+                "none" => "cancel",
+                other => return Err(format!("unknown expected_intent {other:?}")),
+            };
+            let after_ms = clip_response_ms(manifest_path.parent(), clip)?;
+            entries.push(ScriptEntry {
+                after_ms,
+                session: Some(index as u32 + 1),
+                tool: json!({
+                    "name": "delegate",
+                    "arguments": {"text": text, "kind": kind}
+                }),
+            });
+        }
+        if entries.is_empty() {
+            return Err("manifest has no clips".to_owned());
+        }
+        Self::start_internal(entries, token.to_owned(), Some(clips.len())).await
+    }
+
+    async fn start_internal(
+        entries: Vec<ScriptEntry>,
+        token: String,
+        clip_count: Option<usize>,
+    ) -> Result<Self, String> {
         validate_token(&token)?;
         let mut pending: Vec<PendingEntry> = entries
             .into_iter()
             .map(|entry| PendingEntry {
                 entry,
-                emitted: false,
+                last_fired: None,
             })
             .collect();
         pending.sort_by_key(|entry| entry.entry.after_ms);
         let state = Arc::new(ServerState {
             token: token.clone(),
-            script: Mutex::new(pending),
-            packets: Mutex::new(Vec::new()),
-            text: Mutex::new(Vec::new()),
+            script: std::sync::Mutex::new(pending),
+            packets: std::sync::Mutex::new(Vec::new()),
+            text: std::sync::Mutex::new(Vec::new()),
             next_call: AtomicU64::new(1),
+            sessions: AtomicU64::new(0),
+            clip_count,
         });
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -220,6 +298,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<ServerState>) {
         return;
     }
     record_text(&state, start.clone());
+    let session = state.sessions.fetch_add(1, Ordering::Relaxed) + 1;
     let tools: Vec<Value> = start
         .get("session_tools")
         .and_then(Value::as_array)
@@ -250,8 +329,17 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<ServerState>) {
                 if let Ok(mut packets) = state.packets.lock() {
                     packets.push(bytes.to_vec());
                 }
+                // In replay mode only voiced packets advance the script
+                // clock, the way the real model's speech detector ignores
+                // silence: keepalive silence during a setup pause must not
+                // trigger an answer. Explicit scripts keep the packet-count
+                // clock they were written against.
+                let voiced = bytes.iter().any(|byte| *byte != 0);
+                if state.clip_count.is_some() && !voiced {
+                    continue;
+                }
                 audio_ms = audio_ms.saturating_add(20);
-                for tool in take_due(&state, audio_ms) {
+                for tool in take_due(&state, session, audio_ms) {
                     if is_close_tool(&tool) {
                         close_socket(&mut socket, "script closed session").await;
                         return;
@@ -278,6 +366,25 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<ServerState>) {
                     close_socket(&mut socket, "invalid client event").await;
                     return;
                 }
+                // In replay mode the model answers typed task state with a
+                // `task` delegate after a brief think, the way the native
+                // server answers `input.text`. Explicit scripts never do, so
+                // their sessions keep their exact behaviour.
+                if state.clip_count.is_some()
+                    && message.get("type").and_then(Value::as_str) == Some("input.text")
+                    && let Some(text) = message.get("text").and_then(Value::as_str)
+                {
+                    sleep(SETUP_THINK).await;
+                    let tool = json!({
+                        "name": "delegate",
+                        "arguments": {"text": text, "kind": "task"}
+                    });
+                    if let Some(event) = make_tool_event(&state, tool, 0)
+                        && socket.send(Message::text(event.to_string())).await.is_err()
+                    {
+                        return;
+                    }
+                }
             }
             Some(Ok(Message::Close(_))) | None => return,
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
@@ -301,18 +408,48 @@ fn record_text(state: &ServerState, message: Value) {
     }
 }
 
-fn take_due(state: &ServerState, audio_ms: u64) -> Vec<Value> {
+fn take_due(state: &Arc<ServerState>, session: u64, audio_ms: u64) -> Vec<Value> {
     let Ok(mut script) = state.script.lock() else {
         return Vec::new();
     };
     let mut due = Vec::new();
     for pending in script.iter_mut() {
-        if !pending.emitted && pending.entry.after_ms <= audio_ms {
-            pending.emitted = true;
+        let fires_here = match (pending.entry.session, state.clip_count) {
+            // Replay mode: the stored session is the clip index; sessions
+            // cycle through the clips.
+            (Some(target), Some(count)) => {
+                (session - 1) % count as u64 == u64::from(target).wrapping_sub(1)
+            }
+            (Some(target), None) => u64::from(target) == session,
+            (None, _) => true,
+        };
+        if fires_here && pending.last_fired != Some(session) && pending.entry.after_ms <= audio_ms {
+            pending.last_fired = Some(session);
             due.push(pending.entry.tool.clone());
         }
     }
     due
+}
+
+/// The moment in the clip, in milliseconds of voiced audio, where the fake
+/// answers: once roughly a sixteenth of the speech is in, so the entry fires
+/// well inside the clip even when pauses between words are digital silence.
+/// The replay-mode clock counts voiced packets only; explicit scripts use
+/// their own packet-count thresholds and do not go through here.
+fn clip_response_ms(dir: Option<&Path>, clip: &Value) -> Result<u64, String> {
+    let file = clip
+        .get("file")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "clip without file".to_owned())?;
+    let path = dir
+        .map(|dir| dir.join(file))
+        .unwrap_or_else(|| Path::new(file).to_path_buf());
+    let reader = WavReader::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let samples = u64::from(reader.len());
+    // 16 kHz mono PCM16: 16 samples per millisecond; the fixtures carry
+    // 8,000 samples (0.5 s) of silence at each end.
+    let speech_samples = samples.saturating_sub(16_000);
+    Ok((speech_samples / 64).max(40))
 }
 
 fn is_close_tool(tool: &Value) -> bool {

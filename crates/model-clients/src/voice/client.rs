@@ -10,12 +10,12 @@ use futures_util::{
     SinkExt, StreamExt,
     stream::{SplitSink, SplitStream},
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::{
     net::TcpStream,
     sync::mpsc,
     task::JoinHandle,
-    time::{MissedTickBehavior, interval, timeout},
+    time::{MissedTickBehavior, interval},
 };
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
@@ -28,26 +28,29 @@ use tokio_tungstenite::{
 
 use super::{
     dedup::IntentDedup,
+    handshake::{connect_error, wait_ready},
     protocol::{decide_tool_call, session_start},
+    record::{ToolCallRecord, tool_call_record},
 };
 
 const PACKET_BYTES: usize = 640;
 const PACKET_DURATION: Duration = Duration::from_millis(20);
 const IDLE_BEFORE_SILENCE: Duration = Duration::from_millis(100);
-const READY_TIMEOUT: Duration = Duration::from_secs(15);
 
 type VoiceSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type VoiceWriter = SplitSink<VoiceSocket, Message>;
-type VoiceReader = SplitStream<VoiceSocket>;
+pub(crate) type VoiceReader = SplitStream<VoiceSocket>;
 
 #[derive(Debug)]
 enum Outbound {
     Audio(Vec<u8>),
+    Text(Value),
 }
 
 #[derive(Debug)]
 enum Incoming {
     Intent(VoiceIntent),
+    ToolCall(ToolCallRecord),
     Error(String),
 }
 
@@ -139,6 +142,20 @@ impl VoiceClient {
         Ok(())
     }
 
+    /// Sends typed text as `input.text` with role `user`. The native server
+    /// treats it like speech: fresh user activity the model may answer.
+    pub async fn send_input_text(&mut self, text: &str) -> Result<(), ModelError> {
+        let message = json!({
+            "type": "input.text",
+            "role": "user",
+            "text": text
+        });
+        self.outgoing
+            .send(Outbound::Text(message))
+            .await
+            .map_err(|_| ModelError::Transport("voice session is closed".into()))
+    }
+
     /// Pads a partial packet and appends the requested amount of silence.
     /// A final partial millisecond is rounded up to a whole packet.
     pub async fn finish_with_silence(&mut self, ms: u64) -> Result<(), ModelError> {
@@ -164,18 +181,45 @@ impl VoiceClient {
 
     /// Waits for the next whitelisted intent. A normal server close is `Ok(None)`.
     pub async fn next_intent(&mut self) -> Result<Option<VoiceIntent>, ModelError> {
-        if self.closed {
-            return Ok(None);
-        }
-        match self.incoming.recv().await {
-            Some(Incoming::Intent(intent)) => Ok(Some(intent)),
-            Some(Incoming::Error(message)) => {
-                self.closed = true;
-                Err(ModelError::Transport(message))
+        loop {
+            if self.closed {
+                return Ok(None);
             }
-            None => {
-                self.closed = true;
-                Ok(None)
+            match self.incoming.recv().await {
+                Some(Incoming::Intent(intent)) => return Ok(Some(intent)),
+                // Tool call records ride the same channel; skip them here.
+                Some(Incoming::ToolCall(_)) => continue,
+                Some(Incoming::Error(message)) => {
+                    self.closed = true;
+                    return Err(ModelError::Transport(message));
+                }
+                None => {
+                    self.closed = true;
+                    return Ok(None);
+                }
+            }
+        }
+    }
+
+    /// Waits for the next tool call record, including calls the safety rules
+    /// dropped. A normal server close is `Ok(None)`.
+    pub async fn next_tool_call(&mut self) -> Result<Option<ToolCallRecord>, ModelError> {
+        loop {
+            if self.closed {
+                return Ok(None);
+            }
+            match self.incoming.recv().await {
+                Some(Incoming::ToolCall(record)) => return Ok(Some(record)),
+                // Delivered intents ride the same channel; skip them here.
+                Some(Incoming::Intent(_)) => continue,
+                Some(Incoming::Error(message)) => {
+                    self.closed = true;
+                    return Err(ModelError::Transport(message));
+                }
+                None => {
+                    self.closed = true;
+                    return Ok(None);
+                }
             }
         }
     }
@@ -223,66 +267,6 @@ impl VoiceSession for VoiceClient {
     }
 }
 
-fn connect_error(error: tungstenite::Error) -> ModelError {
-    match error {
-        tungstenite::Error::Http(response) => ModelError::Status {
-            status: response.status().as_u16(),
-            body: "voice WebSocket handshake rejected".into(),
-        },
-        _ => ModelError::Transport("could not connect voice WebSocket".into()),
-    }
-}
-
-async fn wait_ready(reader: &mut VoiceReader) -> Result<(), ModelError> {
-    let ready = timeout(READY_TIMEOUT, async {
-        loop {
-            match reader.next().await {
-                Some(Ok(Message::Text(text))) => {
-                    let event: Value = serde_json::from_str(text.as_str()).map_err(|_| {
-                        ModelError::BadResponse("invalid session.start reply".into())
-                    })?;
-                    if event.get("type").and_then(Value::as_str) == Some("session.ready") {
-                        return Ok(());
-                    }
-                    return Err(ModelError::BadResponse(
-                        "expected session.ready from voice server".into(),
-                    ));
-                }
-                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
-                Some(Ok(Message::Close(_))) | None => {
-                    return Err(ModelError::Transport(
-                        "voice server closed before session.ready".into(),
-                    ));
-                }
-                Some(Ok(_)) => {
-                    return Err(ModelError::BadResponse(
-                        "unexpected binary voice event before session.ready".into(),
-                    ));
-                }
-                Some(Err(
-                    tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed,
-                )) => {
-                    return Err(ModelError::Transport(
-                        "voice server closed before session.ready".into(),
-                    ));
-                }
-                Some(Err(_)) => {
-                    return Err(ModelError::Transport(
-                        "voice WebSocket failed during session.ready".into(),
-                    ));
-                }
-            }
-        }
-    })
-    .await;
-    match ready {
-        Ok(result) => result,
-        Err(_) => Err(ModelError::Transport(
-            "timed out waiting for voice session.ready".into(),
-        )),
-    }
-}
-
 async fn run_socket(
     mut reader: VoiceReader,
     mut writer: VoiceWriter,
@@ -312,6 +296,7 @@ async fn run_socket(
                         match event.get("type").and_then(Value::as_str) {
                             Some("tool_call") => {
                                 let decision = decide_tool_call(&event, &mut dedup, Instant::now());
+                                let record = tool_call_record(&event, &decision);
                                 if let Some(text) = decision.verbatim {
                                     set_last_instruction(&last_instruction, text);
                                 }
@@ -319,6 +304,9 @@ async fn run_socket(
                                     && writer.send(Message::text(receipt.to_string())).await.is_err()
                                 {
                                     let _ = incoming.send(Incoming::Error("voice WebSocket write failed".into())).await;
+                                    return;
+                                }
+                                if incoming.send(Incoming::ToolCall(record)).await.is_err() {
                                     return;
                                 }
                                 if let Some(intent) = decision.intent
@@ -357,6 +345,12 @@ async fn run_socket(
                             return;
                         }
                         last_audio_sent = Instant::now();
+                    }
+                    Some(Outbound::Text(message)) => {
+                        if writer.send(Message::text(message.to_string())).await.is_err() {
+                            let _ = incoming.send(Incoming::Error("voice WebSocket write failed".into())).await;
+                            return;
+                        }
                     }
                     None => return,
                 }
