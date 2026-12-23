@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use agent_types::BackendError;
+use agent_types::{BackendError, Key, Modifier};
 use futures_util::StreamExt as _;
 use reis::{
     Interface as _, PendingRequestResult, ei,
@@ -16,7 +16,10 @@ use reis::{
 };
 use tokio::time::timeout;
 
-use super::keymap::Keymap;
+use super::{
+    keymap::Keymap,
+    keys::{key_symbol, modifier_symbol},
+};
 
 pub struct EisSession {
     _context: ei::Context,
@@ -348,13 +351,92 @@ fn read_keymap(fd: OwnedFd, size: u32) -> Option<Keymap> {
     let mut bytes = Vec::new();
     file.take(u64::from(size)).read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes);
-    let map = Keymap::parse(text.trim_end_matches('\0'));
+    let text = canonicalize_keymap_names(text.trim_end_matches('\0'));
+    let map = Keymap::parse(&text);
     if map.is_empty() {
         tracing::debug!("EIS keymap contained no readable key symbols");
         None
     } else {
         Some(map)
     }
+}
+
+/// Mutter ships the EIS keymap as `XKB_KEYMAP_FORMAT_TEXT_V1`, which
+/// writes every keysym in hexadecimal (`0xffe1` for Shift_L, `0x1002713`
+/// for ✓). The input stack looks modifiers and special keys up by XKB
+/// symbol *name* (`keys::key_symbol` and `keys::modifier_symbol`), and
+/// `Keymap::parse` only indexes names that appear in the text, so shift
+/// and combo lookups never matched. Rewrite those known keysyms back to
+/// their canonical names before parsing; the names are exactly the ones
+/// `keysym::symbol_keysym` resolves, so parsing still lands on the same
+/// keysyms and characters.
+fn canonicalize_keymap_names(text: &str) -> String {
+    let mut out = text.to_string();
+    for (name, keysym) in named_symbols() {
+        out = replace_whole_token(&out, &format!("0x{keysym:x}"), name);
+    }
+    out
+}
+
+/// The (symbol name, keysym) pairs the input stack resolves by name: the
+/// four modifiers of `keys::modifier_symbol` and the named special keys of
+/// `keys::key_symbol` (function keys have no name and are resolved by
+/// keysym already).
+fn named_symbols() -> Vec<(&'static str, u32)> {
+    let modifiers = [
+        Modifier::Ctrl,
+        Modifier::Alt,
+        Modifier::Shift,
+        Modifier::Super,
+    ];
+    let keys = [
+        Key::Enter,
+        Key::Escape,
+        Key::Tab,
+        Key::Backspace,
+        Key::Delete,
+        Key::Space,
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Home,
+        Key::End,
+        Key::PageUp,
+        Key::PageDown,
+    ];
+    modifiers
+        .into_iter()
+        .filter_map(|modifier| {
+            let symbol = modifier_symbol(modifier);
+            symbol.name.map(|name| (name, symbol.keysym))
+        })
+        .chain(keys.into_iter().filter_map(|key| {
+            let symbol = key_symbol(&key)?;
+            symbol.name.map(|name| (name, symbol.keysym))
+        }))
+        .collect()
+}
+
+/// Replace whole-token occurrences of `from` with `to`. A match counts
+/// only when no hex digit touches it, so `0x20` never rewrites the prefix
+/// of a longer keysym such as `0x201`.
+fn replace_whole_token(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(found) = rest.find(from) {
+        out.push_str(&rest[..found]);
+        let tail = &rest[found + from.len()..];
+        let isolated = !tail.starts_with(|c: char| c.is_ascii_hexdigit())
+            && !out
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_hexdigit());
+        out.push_str(if isolated { to } else { from });
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
 }
 
 static MONOTONIC_BASELINE: std::sync::OnceLock<(i64, Instant)> = std::sync::OnceLock::new();
@@ -380,4 +462,76 @@ fn monotonic_micros() -> Result<u64, BackendError> {
 
 fn input_error(step: &str, error: impl std::fmt::Display) -> BackendError {
     BackendError::Input(format!("{step}: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shape Mutter actually sends: TEXT_V1 hex keysyms, modifiers on
+    /// the old LFSH/RTSH key names.
+    const MUTTER_STYLE: &str = concat!(
+        "xkb_keycodes \"t\" { <AC05> = 42; <AE06> = 15; <LFSH> = 50; };",
+        "xkb_symbols \"t\" {",
+        " key <AC05> { [ 0x67, 0x47 ] };",
+        " key <AE06> { [ 0x36, 0x1002713 ] };",
+        " key <LFSH> { [ 0xffe1 ] };",
+        "};",
+    );
+
+    #[test]
+    fn shift_lookup_works_after_canonicalization() {
+        let map = Keymap::parse(&canonicalize_keymap_names(MUTTER_STYLE));
+        // Before the fix, choice_for_name("Shift_L") missed because the
+        // text only carried 0xffe1, so every shifted character failed.
+        assert!(map.choice_for_name("Shift_L").is_some());
+        assert_eq!(map.choice_for_char('G').map(|c| c.shift), Some(true));
+        assert_eq!(map.choice_for_char('g').map(|c| c.shift), Some(false));
+    }
+
+    #[test]
+    fn unicode_plane_keysyms_reach_choice_for_char() {
+        let map = Keymap::parse(&canonicalize_keymap_names(MUTTER_STYLE));
+        assert!(map.choice_for_char('✓').is_some());
+    }
+
+    #[test]
+    fn longer_hex_tokens_are_untouched() {
+        let text = "xkb_symbols \"t\" { key <AE06> { [ 0x36, 0x1002713 ] }; };";
+        let out = canonicalize_keymap_names(text);
+        assert!(out.contains("0x1002713"));
+        // A longer keysym that starts with a rewritten prefix survives.
+        let text = "xkb_symbols \"t\" { key <K01> { [ 0x201 ] }; };";
+        let out = canonicalize_keymap_names(text);
+        assert!(out.contains("0x201"));
+        assert!(!out.contains("space1"));
+    }
+
+    #[test]
+    fn named_symbols_match_the_input_stack() {
+        // Every name keys.rs resolves by keysym lookup must be covered.
+        let names: Vec<&str> = named_symbols().into_iter().map(|(name, _)| name).collect();
+        for name in [
+            "Shift_L",
+            "Control_L",
+            "Alt_L",
+            "Super_L",
+            "Return",
+            "Escape",
+            "Tab",
+            "BackSpace",
+            "Delete",
+            "space",
+            "Up",
+            "Down",
+            "Left",
+            "Right",
+            "Home",
+            "End",
+            "Page_Up",
+            "Page_Down",
+        ] {
+            assert!(names.contains(&name), "missing canonical name {name}");
+        }
+    }
 }

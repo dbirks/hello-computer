@@ -168,6 +168,20 @@ impl DesktopBackend for WaylandBackend {
         count: u8,
     ) -> Result<(), BackendError> {
         let input = self.source.input();
+        tracing::debug!(
+            ?at,
+            geometry = ?self.source.geometry(),
+            "wayland: click through the input dispatcher"
+        );
+        // Move first, in its own dispatcher call, the way the reference
+        // smoke binary does: Mutter can drop the first absolute motion of
+        // an EIS session, and a press that follows it in the same batch
+        // would then land at the stale pointer position. One settled move
+        // before the click makes the press land where the click means it.
+        let move_input = input.clone();
+        self.runtime
+            .run(async move { move_input.move_pointer(at).await })
+            .await?;
         self.runtime
             .run(async move { input.click(at, button, count).await })
             .await
