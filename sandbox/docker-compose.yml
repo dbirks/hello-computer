@@ -1,0 +1,13 @@
+services:
+  desktop:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile
+    image: hello-sandbox:dev
+    shm_size: 512m
+    environment:
+      SCALE: "${SCALE:-0}"
+      VNC_INPUT: "${VNC_INPUT:-0}"
+    ports:
+      - "127.0.0.1:6080:6080"
+      - "127.0.0.1:8081:8081"
