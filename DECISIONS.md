@@ -200,3 +200,11 @@ Nearly all of the gain is on one task (11 against 5 of 24), and the second set w
 **Rule, set before the results:** keep it if it is not behind on the six new tasks. Runs without a correction send exactly the same prompt as before (pinned by a test), so other tasks cannot get worse.
 
 **Result (16:40):** 16 of 24 against 15 on the six new tasks. Kept by the rule above. Over all correction runs: 50 of 72 against 42. The step costs about 1 s, only after a correction.
+
+## 14. The deciding chain test, planned (23 December 2026, 16:55)
+
+**What changed since section 12 (experiment 15, `e9cd01e`):** the first action runs while Mistral is still writing the rest; the second look is gone; answers are shorter; the text steers plans towards steps on one screen. The goal is restated after a correction, in both arms.
+
+**What the measurements say beforehand.** A Mistral call takes about 1.1 s before the first word, then writes about 190 tokens a second. A planning answer is 70 to 145 tokens longer than a direct one, about half of it hidden thinking, so it costs 0.4 to 0.8 s more. Acting early wins back only 0.2 to 0.6 s of that. Each step that Valen approves saves about 1.4 s. Break-even is near 0.3 to 0.6 real follow-ups per call; the last short tries ran 0.3 to 0.4. The expected result is therefore close to a draw.
+
+**Test and rule:** as in section 9. Same image for both arms, 16 tasks, 3 repeats, two sets, side by side. Chains become the default only if they are faster on common tasks and pass no fewer in both sets. Under 10% less total time, or under 0.35 real follow-ups per call, means they stay an option and this line of work ends.
