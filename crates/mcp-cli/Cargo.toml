@@ -19,6 +19,11 @@ path = "src/main.rs"
 name = "agent-mcp"
 path = "src/mcp.rs"
 
+[features]
+# Control a GNOME Wayland desktop. Off by default because it needs the PipeWire
+# development files to build; `--features wayland` turns it on.
+wayland = ["os-backend/wayland"]
+
 [dependencies]
 agent-types.workspace = true
 anyhow.workspace = true
