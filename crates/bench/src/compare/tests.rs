@@ -20,6 +20,7 @@ fn card(label: &str, passes: &[(&str, bool)]) -> Scorecard {
             ticks: 1,
             planner_calls: 1,
             escalations: 0,
+            decider_errors: 0,
             repeated_mistakes: 0,
             interrupt_not_delivered: 0,
             prompt_tokens: 10,
@@ -103,6 +104,31 @@ fn too_many_infra_errors_refuse_a_verdict() {
 
     base.totals.infra_errors = 0;
     assert!(!render(&base, &cand).contains("refused"));
+}
+
+#[test]
+fn more_than_five_percent_infra_errors_warn() {
+    let cand = card("cand", &[("a", true)]);
+    let mut base = card("base", &[("a", true)]);
+
+    // 1 of 20 attempts is exactly 5%: not more than, so no warning.
+    base.totals.runs = 19;
+    base.totals.infra_errors = 1;
+    assert!(!render(&base, &cand).contains("warning"));
+
+    // 1 of 19 attempts is 5.3%: over the line, but still below the refusal.
+    base.totals.runs = 18;
+    let out = render(&base, &cand);
+    assert!(out.contains("warning"), "{out}");
+    assert!(out.contains("5.3%"), "{out}");
+    assert!(!out.contains("refused"), "{out}");
+
+    // The candidate side warns too.
+    let mut noisy = card("cand", &[("a", true)]);
+    noisy.totals.runs = 4;
+    noisy.totals.infra_errors = 1; // 20%.
+    let out = render(&base, &noisy);
+    assert!(out.contains("warning"), "{out}");
 }
 
 #[test]

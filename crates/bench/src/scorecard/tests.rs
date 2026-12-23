@@ -19,6 +19,7 @@ fn result(id: &str, passed: bool, duration_ms: u64) -> RunResult {
         ticks: 3,
         planner_calls: 3,
         escalations: 1,
+        decider_errors: 0,
         repeated_mistakes: 0,
         interrupt_not_delivered: 0,
         prompt_tokens: 100,
@@ -73,6 +74,37 @@ fn totals_count_retries_and_undelivered_interrupts() {
     let totals = compute_totals(&[retried, undelivered], 0);
     assert_eq!(totals.retries, 1);
     assert_eq!(totals.interrupts_not_delivered, 2);
+}
+
+#[test]
+fn decider_errors_are_summed_and_kept_out_of_the_pass_rate() {
+    // A run whose decision model was down ends as infrastructure: it is
+    // retried once and stays out of the pass rate, and its decider errors
+    // are summed into the total.
+    let healthy = result("a", true, 1000);
+    let mut broken = RunResult::infra("b", 1, "decider_error", "decision model down");
+    broken.decider_errors = 3;
+    let totals = compute_totals(&[healthy, broken], 0);
+    assert_eq!(totals.decider_errors, 3);
+    assert_eq!(totals.runs, 1);
+    assert_eq!(totals.infra_errors, 1);
+    assert_eq!(totals.pass_rate, 1.0);
+}
+
+#[test]
+fn hidden_units_carry_decider_errors_too() {
+    let mut degraded = result("a", true, 1000);
+    degraded.decider_errors = 4;
+    let unit = HiddenUnit::from(&degraded);
+    assert_eq!(unit.decider_errors, 4);
+    let totals = compute_totals_units(&[unit], 0);
+    assert_eq!(totals.decider_errors, 4);
+    // The total shows up in the table even for hidden cards.
+    let mut card = Scorecard::new("lab", "2026-01-01T00:00:00Z", "abc", "split", "model-x");
+    card.hide_details = true;
+    card.totals = totals;
+    let table = render_table(&card);
+    assert!(table.contains("decider_errors: 4"), "{table}");
 }
 
 #[test]
@@ -167,6 +199,7 @@ fn table_and_json_round_trip() {
     assert!(text.contains("task-one"));
     assert!(text.contains("infra errors"));
     assert!(text.contains("retried"));
+    assert!(text.contains("decider_errors: 0"));
     let json = serde_json::to_string(&card).unwrap();
     let back: Scorecard = serde_json::from_str(&json).unwrap();
     assert_eq!(back.totals.runs, 1);
@@ -214,6 +247,51 @@ fn old_cards_without_the_new_fields_still_load() {
     assert_eq!(card.decider_kind, None);
     assert_eq!(card.decider_model, None);
     assert_eq!(card.engine, None);
+    // The new total defaults to zero on cards written before it existed.
+    assert_eq!(card.totals.decider_errors, 0);
+}
+
+#[test]
+fn old_results_without_decider_errors_still_load() {
+    // A run result written before decider_errors existed: no such field.
+    let json = r#"{
+        "scenario_id": "a",
+        "repeat": 1,
+        "passed": true,
+        "infra_error": false,
+        "status": "done",
+        "failed_checks": [],
+        "duration_ms": 1,
+        "ticks": 1,
+        "planner_calls": 1,
+        "escalations": 0,
+        "repeated_mistakes": 0,
+        "prompt_tokens": 0,
+        "cached_tokens": 0,
+        "completion_tokens": 0,
+        "run_dir": null,
+        "planner_latencies_ms": [],
+        "decider_latencies_ms": [],
+        "max_ledger_tokens": 0
+    }"#;
+    let result: RunResult = serde_json::from_str(json).unwrap();
+    assert_eq!(result.decider_errors, 0);
+    // And the same for a hidden unit.
+    let json = r#"{
+        "passed": true,
+        "infra_error": false,
+        "duration_ms": 1,
+        "planner_calls": 1,
+        "escalations": 0,
+        "repeated_mistakes": 0,
+        "prompt_tokens": 0,
+        "cached_tokens": 0,
+        "max_ledger_tokens": 0,
+        "planner_latencies_ms": [],
+        "decider_latencies_ms": []
+    }"#;
+    let unit: HiddenUnit = serde_json::from_str(json).unwrap();
+    assert_eq!(unit.decider_errors, 0);
 }
 
 #[test]

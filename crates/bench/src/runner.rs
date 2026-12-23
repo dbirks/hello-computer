@@ -176,6 +176,35 @@ async fn attempt(
         });
     }
 
+    // A decider_error escalation means the decision model was unreachable
+    // while the run went on: that is infrastructure, not a result. The run
+    // is retried like the other infrastructure failures and stays out of
+    // the pass rate, with the count kept on the result.
+    let decider_errors = count_escalations(recorder.run_dir(), "decider_error");
+    if decider_errors > 0 {
+        let detail = format!(
+            "{decider_errors} decider error escalation(s): the decision model \
+             was unreachable"
+        );
+        recorder.record(&TraceEvent::OracleResult {
+            passed: false,
+            detail: detail.clone(),
+        });
+        let _ = recorder.finish(None);
+        let mut result = infra_result(
+            &scenario.id,
+            repeat,
+            "decider_error",
+            &detail,
+            Some(recorder.run_dir()),
+        );
+        result.decider_errors = decider_errors;
+        return Ok(RunOutcome {
+            result,
+            infra: true,
+        });
+    }
+
     let state = sandbox
         .state(&scenario.app)
         .await
@@ -225,6 +254,8 @@ async fn attempt(
             ticks: summary.ticks,
             planner_calls: summary.planner_calls,
             escalations: summary.escalations.values().sum(),
+            // Checked above: a run with decider errors never reaches here.
+            decider_errors: 0,
             repeated_mistakes: summary.repeated_mistakes,
             interrupt_not_delivered: undelivered,
             prompt_tokens: summary.prompt_tokens,
@@ -449,6 +480,29 @@ fn read_latencies(run_dir: &Path) -> (Vec<u64>, Vec<u64>) {
     (planner, decider)
 }
 
+/// Counts the trace events with one escalation reason in the run's trace
+/// file. The trace is flushed event by event, so a finished engine has
+/// written everything by the time this runs.
+fn count_escalations(run_dir: &Path, reason: &str) -> u32 {
+    let Ok(text) = fs::read_to_string(run_dir.join("trace.jsonl")) else {
+        return 0;
+    };
+    let mut count = 0u32;
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let is_escalation =
+            value.get("event").and_then(serde_json::Value::as_str) == Some("escalation");
+        let matches_reason =
+            value.get("reason").and_then(serde_json::Value::as_str) == Some(reason);
+        if is_escalation && matches_reason {
+            count += 1;
+        }
+    }
+    count
+}
+
 /// Builds an infra result, keeping the run directory when one exists so the
 /// attempt can still be debugged.
 fn infra_result(
@@ -661,6 +715,14 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         Scorecard::from_config(&options.label, &utc_timestamp(), &git_sha, policy, &config)?;
     card.hide_details = options.hide_details;
 
+    // A split run first asks the decision model one small question: a decider
+    // that is down must stop the run before any scenario does. The probe
+    // details name the failing rows; keys and URLs are redacted by the model
+    // clients before they ever get here.
+    if policy == EnginePolicy::Split {
+        crate::health::ensure_decider(&config).await?;
+    }
+
     let mut scenarios = crate::scenario::load_scenarios(&options.scenarios_dir)?;
     if !options.only.is_empty() {
         scenarios.retain(|scenario| options.only.contains(&scenario.id));
@@ -697,6 +759,17 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
 
     let save_frames = !options.hide_details;
     let mut interrupted = false;
+    // Three infrastructure runs in a row pause the run and check the models;
+    // the checker talks to the live planner (and the decider on split).
+    let model_health = crate::health::ModelHealth {
+        config: config.clone(),
+        split: policy == EnginePolicy::Split,
+    };
+    let mut breaker = crate::health::InfraBreaker::new(
+        crate::health::HealthGate::default(),
+        Arc::new(model_health),
+    );
+    let mut gave_up: Option<String> = None;
 
     'outer: for unit in 0..total_units {
         if !unit_in_shard(unit, shard) {
@@ -719,6 +792,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
                 break 'outer;
             }
         };
+        let infra = outcome.result.infra_error;
         if options.hide_details {
             // A holdout run must not leak ids, goals or per-run results.
             println!("unit {}/{} finished", unit + 1, total_units);
@@ -727,9 +801,25 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
             println!("{}", unit_line(unit + 1, total_units, &outcome.result));
             card.results.push(outcome.result);
         }
+        let checked = tokio::select! {
+            checked = breaker.after_unit(infra) => checked,
+            _ = tokio::signal::ctrl_c() => {
+                interrupted = true;
+                break 'outer;
+            }
+        };
+        if let Err(error) = checked {
+            // The models never came back: stop, keep the results finished so
+            // far, and leave a clear message for the log.
+            gave_up = Some(error.to_string());
+            break 'outer;
+        }
     }
     if interrupted {
         eprintln!("interrupted: writing the results finished so far");
+    }
+    if let Some(message) = &gave_up {
+        card.notes.push(message.clone());
     }
     if let Some(path) = &temp_runs
         && let Err(error) = fs::remove_dir_all(path)
@@ -768,6 +858,11 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
                 .map_err(|error| anyhow!("could not encode the scorecard: {error}"))?;
             println!("{json}");
         }
+    }
+    if let Some(message) = gave_up {
+        // The card above holds everything finished so far; the run itself
+        // failed, so the exit code must say so too.
+        bail!("{message}");
     }
     Ok(())
 }

@@ -1,6 +1,7 @@
 //! See docs/ARCHITECTURE.md.
 
 mod compare;
+mod health;
 mod lint;
 mod ops;
 mod oracle;

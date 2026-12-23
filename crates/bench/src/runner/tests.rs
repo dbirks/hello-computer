@@ -1,7 +1,7 @@
 // Test fixtures use unwrap to keep the assertions readable.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
+use std::{fs, sync::Arc};
 
 use agent_types::{
     Action, ChatModel, ModelError, SessionCommand, SessionEvent, SessionStatus, TraceEvent, Usage,
@@ -11,8 +11,8 @@ use model_clients::planner::ChatClient;
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
-    FailureClass, UserPlan, build_policy, classify_reason, play_user, selected_policy,
-    shard_filter, unit_in_shard,
+    FailureClass, UserPlan, build_policy, classify_reason, count_escalations, play_user,
+    selected_policy, shard_filter, unit_in_shard,
 };
 
 #[test]
@@ -160,6 +160,32 @@ fn units_are_split_by_modulo() {
     assert!(unit_in_shard(1, Some((1, 3))) && unit_in_shard(4, Some((1, 3))));
     assert!(!unit_in_shard(0, Some((1, 3))) && !unit_in_shard(2, Some((1, 3))));
     assert!(unit_in_shard(2, Some((2, 3))));
+}
+
+#[test]
+fn counts_escalations_by_reason_in_the_trace_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("trace.jsonl"),
+        concat!(
+            "{\"event\":\"run_started\",\"goal\":\"g\",\"policy\":\"split\"}\n",
+            "{\"event\":\"escalation\",\"tick\":1,\"reason\":\"decider_error\"}\n",
+            "{\"event\":\"escalation\",\"tick\":2,\"reason\":\"risky_follow_up\"}\n",
+            "{\"event\":\"planner_response\",\"tick\":3,\"latency_ms\":10}\n",
+            "{\"event\":\"escalation\",\"tick\":4,\"reason\":\"decider_error\"}\n",
+        ),
+    )
+    .unwrap();
+    assert_eq!(count_escalations(dir.path(), "decider_error"), 2);
+    assert_eq!(count_escalations(dir.path(), "risky_follow_up"), 1);
+    assert_eq!(count_escalations(dir.path(), "user_correction"), 0);
+
+    // A run with no trace file, or a broken line, counts as zero rather
+    // than failing the run.
+    let empty = tempfile::tempdir().unwrap();
+    assert_eq!(count_escalations(empty.path(), "decider_error"), 0);
+    fs::write(dir.path().join("trace.jsonl"), "not json\n").unwrap();
+    assert_eq!(count_escalations(dir.path(), "decider_error"), 0);
 }
 
 fn action_exec(tick: u32) -> SessionEvent {

@@ -10,6 +10,9 @@ const BOOTSTRAP_SEED: u64 = 0x8EE1_E7C0_DA7A;
 /// Past this share of attempts being infrastructure errors, pass rates are
 /// meaningless and no verdict is given.
 const MAX_INFRA_PCT: f64 = 10.0;
+/// Past this share, the comparison warns that pass rates are noisy, even
+/// though a verdict may still be given.
+const WARN_INFRA_PCT: f64 = 5.0;
 
 /// Share of all attempts (scored plus infra) that failed for infrastructure.
 fn infra_pct(totals: &Totals) -> f64 {
@@ -249,6 +252,13 @@ pub fn render(base: &Scorecard, candidate: &Scorecard) -> String {
     ));
     let base_infra = infra_pct(&base.totals);
     let candidate_infra = infra_pct(&candidate.totals);
+    if base_infra > WARN_INFRA_PCT || candidate_infra > WARN_INFRA_PCT {
+        out.push_str(&format!(
+            "warning: infrastructure errors above {:.0}% (base {base_infra:.1}%, \
+             candidate {candidate_infra:.1}%); pass rates are unreliable\n",
+            WARN_INFRA_PCT
+        ));
+    }
     if base_infra > MAX_INFRA_PCT || candidate_infra > MAX_INFRA_PCT {
         out.push_str(&format!(
             "VERDICT: refused (infra errors: base {base_infra:.1}%, \

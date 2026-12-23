@@ -28,6 +28,10 @@ pub struct RunResult {
     pub ticks: u32,
     pub planner_calls: u32,
     pub escalations: u32,
+    /// Escalations with reason "decider_error": the decision model was
+    /// unreachable, so the run is infrastructure, not a result.
+    #[serde(default)]
+    pub decider_errors: u32,
     pub repeated_mistakes: u32,
     /// Interrupts the simulated user never got to send before the run ended.
     #[serde(default)]
@@ -58,6 +62,7 @@ impl RunResult {
             ticks: 0,
             planner_calls: 0,
             escalations: 0,
+            decider_errors: 0,
             repeated_mistakes: 0,
             interrupt_not_delivered: 0,
             prompt_tokens: 0,
@@ -83,6 +88,8 @@ pub struct HiddenUnit {
     pub duration_ms: u64,
     pub planner_calls: u32,
     pub escalations: u32,
+    #[serde(default)]
+    pub decider_errors: u32,
     pub repeated_mistakes: u32,
     #[serde(default)]
     pub interrupt_not_delivered: u32,
@@ -102,6 +109,7 @@ impl From<&RunResult> for HiddenUnit {
             duration_ms: result.duration_ms,
             planner_calls: result.planner_calls,
             escalations: result.escalations,
+            decider_errors: result.decider_errors,
             repeated_mistakes: result.repeated_mistakes,
             interrupt_not_delivered: result.interrupt_not_delivered,
             prompt_tokens: result.prompt_tokens,
@@ -122,6 +130,7 @@ struct UnitFacts {
     duration_ms: u64,
     planner_calls: u32,
     escalations: u32,
+    decider_errors: u32,
     repeated_mistakes: u32,
     interrupt_not_delivered: u32,
     prompt_tokens: u64,
@@ -140,6 +149,7 @@ impl UnitFacts {
             duration_ms: result.duration_ms,
             planner_calls: result.planner_calls,
             escalations: result.escalations,
+            decider_errors: result.decider_errors,
             repeated_mistakes: result.repeated_mistakes,
             interrupt_not_delivered: result.interrupt_not_delivered,
             prompt_tokens: result.prompt_tokens,
@@ -158,6 +168,7 @@ impl UnitFacts {
             duration_ms: unit.duration_ms,
             planner_calls: unit.planner_calls,
             escalations: unit.escalations,
+            decider_errors: unit.decider_errors,
             repeated_mistakes: unit.repeated_mistakes,
             interrupt_not_delivered: unit.interrupt_not_delivered,
             prompt_tokens: unit.prompt_tokens,
@@ -175,6 +186,11 @@ pub struct Totals {
     pub pass_rate: f64,
     pub runs: u32,
     pub infra_errors: u32,
+    /// Escalations with reason "decider_error" across all units. These runs
+    /// count as infrastructure; the total says how many decision-model
+    /// failures they carried.
+    #[serde(default)]
+    pub decider_errors: u32,
     pub retries: u32,
     pub mean_duration_ms: f64,
     pub p50_planner_ms: u64,
@@ -274,7 +290,8 @@ impl Scorecard {
             totals: Totals::default(),
             notes: vec![
                 "infra_error runs are infrastructure failures (transport, timeout, \
-                 rate limit, HTTP status or desktop I/O); they are retried once and \
+                 rate limit, HTTP status, desktop I/O, or decider_error escalations \
+                 from a decision model that was down); they are retried once and \
                  excluded from pass_rate, never counted as agent failures"
                     .into(),
             ],
@@ -406,6 +423,7 @@ fn totals_from(facts: &[UnitFacts], system_prompt_tokens: u32) -> Totals {
     };
 
     let escalations: u32 = facts.iter().map(|f| f.escalations).sum();
+    let decider_errors: u32 = facts.iter().map(|f| f.decider_errors).sum();
     let repeated: u32 = facts.iter().map(|f| f.repeated_mistakes).sum();
     let undelivered: u32 = facts.iter().map(|f| f.interrupt_not_delivered).sum();
     let retries: u32 = facts.iter().filter(|f| f.retried).count() as u32;
@@ -421,6 +439,7 @@ fn totals_from(facts: &[UnitFacts], system_prompt_tokens: u32) -> Totals {
         },
         runs: u32::try_from(runs).unwrap_or(u32::MAX),
         infra_errors: u32::try_from(facts.len() - runs).unwrap_or(u32::MAX),
+        decider_errors,
         retries,
         mean_duration_ms,
         p50_planner_ms: percentile(&planner, 50),
@@ -595,6 +614,12 @@ pub fn render_table(card: &Scorecard) -> String {
             if let Some(reason) = &result.retry_reason {
                 out.push_str(&format!("    - retried; first failure: {reason}\n"));
             }
+            if result.decider_errors > 0 {
+                out.push_str(&format!(
+                    "    - {} decider error escalation(s): decision model unreachable\n",
+                    result.decider_errors
+                ));
+            }
             for check in &result.failed_checks {
                 out.push_str(&format!("    - {check}\n"));
             }
@@ -610,6 +635,7 @@ pub fn render_table(card: &Scorecard) -> String {
     out.push_str(&format!(
         "\ntotals\n  pass_rate: {pass_rate:.3} over {runs} runs \
          ({infra} infra errors = {infra_pct:.1}% of attempts, {retries} retried)\n  \
+         decider_errors: {de}\n  \
          mean_duration_ms (passed): {mean:.1}\n  \
          p50_planner_ms: {p50p}  p95_planner_ms: {p95p}  p50_decider_ms: {p50d}\n  \
          decider_to_planner_ratio: {ratio:.3}  escalations_per_task: {esc:.2}\n  \
@@ -621,6 +647,7 @@ pub fn render_table(card: &Scorecard) -> String {
         infra = t.infra_errors,
         infra_pct = infra_pct,
         retries = t.retries,
+        de = t.decider_errors,
         mean = t.mean_duration_ms,
         p50p = t.p50_planner_ms,
         p95p = t.p95_planner_ms,
