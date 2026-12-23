@@ -136,6 +136,9 @@ spec:
               fi
               exit "$status"
           env:
+            # Only used with `--policy split`; the direct policy ignores it.
+            - name: DECIDER_KIND
+              value: valen
             - name: RUNS_DIR
               value: /runs
             # Recorded in each scorecard, so results name the build they came from.
