@@ -164,7 +164,11 @@ async fn correction_during_model_discards_answer() {
     );
     let calls = policy_handle.calls();
     assert_eq!(calls.len(), 2);
-    assert!(calls[1].ledger.contains("UserUpdate: use the other button"));
+    assert!(
+        calls[1]
+            .ledger
+            .contains("The user now says: \"use the other button\"")
+    );
 }
 
 #[tokio::test]
@@ -300,7 +304,7 @@ async fn compaction_preserves_user_updates() {
             .last()
             .unwrap()
             .ledger
-            .contains("UserUpdate: keep this correction")
+            .contains("The user now says: \"keep this correction\"")
     );
 }
 
@@ -402,7 +406,11 @@ async fn correction_during_confirmation_drops_the_action() {
     assert!(backend.actions().is_empty());
     let calls = policy_handle.calls();
     assert_eq!(calls.len(), 2);
-    assert!(calls[1].ledger.contains("UserUpdate: make it Alex instead"));
+    assert!(
+        calls[1]
+            .ledger
+            .contains("The user now says: \"make it Alex instead\"")
+    );
 }
 
 #[tokio::test]
@@ -526,7 +534,7 @@ async fn correction_while_paused_resumes_the_run() {
     assert!(
         policy_handle.calls()[1]
             .ledger
-            .contains("UserUpdate: new instruction")
+            .contains("The user now says: \"new instruction\"")
     );
 }
 
@@ -626,7 +634,7 @@ async fn correction_interrupts_typing_after_completed_chunks() {
     assert!(
         policy_handle.calls()[1]
             .ledger
-            .contains("UserUpdate: stop typing")
+            .contains("The user now says: \"stop typing\"")
     );
 }
 

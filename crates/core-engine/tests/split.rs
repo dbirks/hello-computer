@@ -404,7 +404,7 @@ async fn doubt_case(
         .await
         .unwrap();
     if correction {
-        ledger.push("UserUpdate: actually use the new target");
+        ledger.push("The user now says: \"actually use the new target\". This changes only what it mentions; the rest of the goal still stands.");
     }
     let step = policy
         .next_step(ctx(&ledger, &frame, &window, 2, last.as_ref()), &recorder)
@@ -598,7 +598,7 @@ async fn a_correction_drops_the_remaining_follow_ups() {
         .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
         .await
         .unwrap();
-    ledger.push("UserUpdate: actually use the new target");
+    ledger.push("The user now says: \"actually use the new target\". This changes only what it mentions; the rest of the goal still stands.");
 
     // The correction drops both follow-ups without a decider call, and one
     // planner call sees the new ledger line.
@@ -612,7 +612,8 @@ async fn a_correction_drops_the_remaining_follow_ups() {
     assert!(decider.requests().is_empty());
     assert_eq!(escalations(&recorder), ["user_correction"]);
     assert!(
-        text_a(&planner.requests()[1]).contains("UserUpdate: actually use the new target"),
+        text_a(&planner.requests()[1])
+            .contains("The user now says: \"actually use the new target\""),
         "the replan must see the correction"
     );
 

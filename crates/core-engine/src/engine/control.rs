@@ -8,7 +8,7 @@ use agent_types::{
 use tokio::sync::{broadcast, mpsc};
 
 use super::{CommandEffect, RunIo, RunState, failed};
-use crate::screen_diff::changed_fraction;
+use crate::{ledger::user_update_line, screen_diff::changed_fraction};
 
 #[derive(Clone, Copy)]
 pub(crate) enum ConfirmOutcome {
@@ -61,7 +61,8 @@ pub(crate) fn apply_takeover(
 }
 
 fn add_user_update(state: &mut RunState, text: String, io: &mut RunIo<'_>) {
-    let line = format!("UserUpdate: {text}");
+    // The trace keeps the raw text; the ledger gets the display line.
+    let line = user_update_line(&text);
     state.ledger.push(line.clone());
     io.trace(TraceEvent::UserUpdate { text });
     io.trace(TraceEvent::Ledger {

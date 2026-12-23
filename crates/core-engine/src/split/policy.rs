@@ -18,7 +18,7 @@ pub struct SplitPolicy {
     pub(crate) decider: Arc<dyn Decider>,
     pub(crate) config: SplitConfig,
     pub(crate) plan: Option<PlanState>,
-    /// The `UserUpdate:` lines seen at the last planner call. A new line
+    /// The user-correction lines seen at the last planner call. A new line
     /// means the user corrected the run, so the follow-ups are stale.
     pub(crate) updates: Vec<String>,
 }

@@ -73,7 +73,7 @@ pub trait Policy: Send {
 - `DirectPolicy` makes one planner call per step. `SplitPolicy` uses a planner plus a `Decider`.
 - **Prompt order never changes:** system prompt, then goal and ledger, then the volatile tail (window, last action, screenshot). Nothing before the tail may contain a time, run ID or tick number. Only the newest screenshot is sent.
 - The **ledger** is append-only text. It is compacted only past `ledger_compact_threshold`.
-- `Correct` adds a `UserUpdate:` line to the ledger. The goal is never rewritten.
+- `Correct` adds a `The user now says:` line to the ledger. The goal is never rewritten.
 - A risky step pauses for `Confirm`. Rejecting it adds a ledger line and the run goes on.
 
 ## Service and clients
