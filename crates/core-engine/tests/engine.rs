@@ -555,6 +555,36 @@ async fn approval_rechecks_the_screen_and_drops_a_stale_action() {
 }
 
 #[tokio::test]
+async fn second_consecutive_stale_drop_needs_user() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(click("Send")), Ok(click("Send"))]);
+    let (handle, commands, mut events, policy_handle) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    for first in [true, false] {
+        wait_for_status(&mut events, |status| {
+            matches!(status, SessionStatus::AwaitingConfirmation { .. })
+        })
+        .await;
+        backend.set_frame(frame(if first { 255 } else { 0 }));
+        commands
+            .send(SessionCommand::Confirm { approved: true })
+            .await
+            .unwrap();
+    }
+    let status = finish(handle).await;
+    let SessionStatus::NeedsUser { question } = status else {
+        panic!("expected needs_user");
+    };
+    assert!(question.contains("screen keeps changing"));
+    assert!(backend.actions().is_empty());
+    assert_eq!(policy_handle.calls().len(), 2);
+}
+
+#[tokio::test]
 async fn correction_interrupts_typing_after_completed_chunks() {
     let backend = Arc::new(FakeBackend::new(0));
     backend.set_change_on_action(false);

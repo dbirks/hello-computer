@@ -20,7 +20,7 @@ use crate::{
     ledger::Ledger,
     policy::{LastAction, Policy, Step, StepContext, action_label, action_point},
     safety::is_risky,
-    screen_diff::{changed_fraction, changed_near},
+    screen_diff::{changed_fraction, changed_near, near_block_count},
 };
 use action::{ActionOutcome, perform_action, same_action};
 use control::{
@@ -181,8 +181,12 @@ impl Engine {
                 )
                 .await
                 {
-                    Ok(ConfirmOutcome::Retry) => continue,
+                    Ok(ConfirmOutcome::Retry) => {
+                        state.last_stale_target = None;
+                        continue;
+                    }
                     Ok(ConfirmOutcome::Refused) => {
+                        state.last_stale_target = None;
                         record_frame(
                             io,
                             state.tick,
@@ -226,6 +230,7 @@ impl Engine {
                             Err(status) => return status,
                         };
                         if state.revision != confirmation_revision {
+                            state.last_stale_target = None;
                             let line = format!(
                                 "Skipped {} \"{}\" because the instructions or screen changed.",
                                 action_label(&action),
@@ -253,8 +258,15 @@ impl Engine {
                                 format!("skipped {} \"{}\"", action_label(&action), target),
                                 action_point(&action),
                             );
+                            if state.last_stale_target.as_deref() == Some(target.as_str()) {
+                                return SessionStatus::NeedsUser {
+                                    question: "The screen keeps changing. What should I do?".into(),
+                                };
+                            }
+                            state.last_stale_target = Some(target.clone());
                             continue;
                         }
+                        state.last_stale_target = None;
                         frame = fresh;
                     }
                     Err(status) => return status,
@@ -267,6 +279,7 @@ impl Engine {
                 return status;
             }
 
+            state.last_stale_target = None;
             record_frame(
                 io,
                 state.tick,
@@ -319,6 +332,7 @@ impl Engine {
             {
                 return status;
             }
+            state.last_stale_target = None;
             state.tick = state.tick.saturating_add(1);
         }
     }
@@ -603,9 +617,17 @@ const TEXT_CHANGE_BLOCKS: f64 = 3.0;
 const WHOLE_SCREEN_CHANGE_FRACTION: f64 = 0.01;
 
 fn confirmation_change(before: &Frame, after: &Frame, action: &Action) -> (f64, bool) {
+    if before.image.dimensions() != after.image.dimensions() {
+        return (1.0, true);
+    }
     if let Some(point) = action_point(action) {
         let changed = changed_near(&before.image, &after.image, point, POINT_RADIUS);
-        (changed, changed > 0.0)
+        let blocks = near_block_count(&before.image, point, POINT_RADIUS);
+        // Leave one block beyond the allowance so a whole-region change is
+        // still detectable when the compared region is very small.
+        let allowance = TEXT_CHANGE_BLOCKS.min(blocks.saturating_sub(1) as f64);
+        let threshold = allowance / blocks as f64;
+        (changed, changed > threshold)
     } else {
         let changed = changed_fraction(&before.image, &after.image);
         let threshold = whole_screen_change_threshold(before.image.width(), before.image.height());
@@ -741,6 +763,7 @@ struct RunState {
     last_note: Option<String>,
     previous_mistake: Option<Mistake>,
     refusals: Vec<Refusal>,
+    last_stale_target: Option<String>,
     revision: u64,
     paused: bool,
     commands_open: bool,
@@ -764,6 +787,7 @@ impl RunState {
             last_note: None,
             previous_mistake: None,
             refusals: Vec::new(),
+            last_stale_target: None,
             revision: 0,
             paused: false,
             commands_open: true,
@@ -901,6 +925,23 @@ mod progress_tests {
         paint(&mut large_pixels, 0, 0, 640, 800);
         let large = frame(large_pixels);
         let (_, stale) = confirmation_change(&before, &large, &action);
+        assert!(stale);
+    }
+
+    #[test]
+    fn confirmation_ignores_a_caret_but_drops_a_moved_button() {
+        let before = frame(RgbImage::from_pixel(1280, 800, Rgb([0, 0, 0])));
+        let action = click();
+        let mut caret_pixels = before.image.as_ref().clone();
+        paint(&mut caret_pixels, 640, 400, 642, 418);
+        let caret = frame(caret_pixels);
+        let (_, stale) = confirmation_change(&before, &caret, &action);
+        assert!(!stale);
+
+        let mut moved_pixels = before.image.as_ref().clone();
+        paint(&mut moved_pixels, 600, 360, 704, 440);
+        let moved = frame(moved_pixels);
+        let (_, stale) = confirmation_change(&before, &moved, &action);
         assert!(stale);
     }
 

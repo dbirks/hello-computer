@@ -28,18 +28,45 @@ pub fn changed_near(a: &RgbImage, b: &RgbImage, at: NormPoint, radius: f64) -> f
         return 0.0;
     }
 
+    let (x1, y1, x2, y2) = near_region(a, at, radius);
+    changed_region(a, b, x1, y1, x2, y2)
+}
+
+/// Number of 8x8 blocks in the region used by [`changed_near`].
+#[must_use]
+pub fn near_block_count(image: &RgbImage, at: NormPoint, radius: f64) -> u64 {
+    if image.width() == 0 || image.height() == 0 {
+        return 1;
+    }
+    let (x1, y1, x2, y2) = near_region(image, at, radius);
+    region_block_count(x2 - x1, y2 - y1)
+}
+
+fn near_region(image: &RgbImage, at: NormPoint, radius: f64) -> (u32, u32, u32, u32) {
     let size = ScreenSize {
-        width: a.width(),
-        height: a.height(),
+        width: image.width(),
+        height: image.height(),
     };
     let (center_x, center_y) = at.to_pixels(size);
-    let radius_x = pixel_radius(radius, a.width());
-    let radius_y = pixel_radius(radius, a.height());
+    let radius_x = pixel_radius(radius, image.width());
+    let radius_y = pixel_radius(radius, image.height());
     let x1 = center_x.saturating_sub(radius_x);
     let y1 = center_y.saturating_sub(radius_y);
-    let x2 = center_x.saturating_add(radius_x).min(a.width() - 1);
-    let y2 = center_y.saturating_add(radius_y).min(a.height() - 1);
-    changed_region(a, b, x1, y1, x2 + 1, y2 + 1)
+    let x2 = center_x
+        .saturating_add(radius_x)
+        .saturating_add(1)
+        .min(image.width());
+    let y2 = center_y
+        .saturating_add(radius_y)
+        .saturating_add(1)
+        .min(image.height());
+    (x1, y1, x2, y2)
+}
+
+fn region_block_count(width: u32, height: u32) -> u64 {
+    let blocks_x = u64::from(width.div_ceil(BLOCK));
+    let blocks_y = u64::from(height.div_ceil(BLOCK));
+    (blocks_x * blocks_y).max(1)
 }
 
 fn pixel_radius(radius: f64, length: u32) -> u32 {
@@ -63,9 +90,7 @@ fn changed_region(a: &RgbImage, b: &RgbImage, x1: u32, y1: u32, x2: u32, y2: u32
     if width == 0 || height == 0 {
         return 0.0;
     }
-    let blocks_x = width.div_ceil(BLOCK);
-    let blocks_y = height.div_ceil(BLOCK);
-    let total = u64::from(blocks_x) * u64::from(blocks_y);
+    let total = region_block_count(width, height);
     let mut changed = 0u64;
 
     let mut block_y = y1;
