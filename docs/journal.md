@@ -167,3 +167,10 @@ Also: one Qwen4 worker used up its output limit on planning and wrote no code in
 | voice-live | Qwen4 | none | found that the spec's audio frame size is wrong |
 
 **Orchestrator's mistakes:** wiped its own list of reviewed workers by reading and writing one file at once; ran two `docker prune` commands that are not limited to this project (they removed 453 kB of build cache, no images, and will not be used again); stamped the audit five minutes early.
+
+## Voice works live, and the two-model idea is back (12:40, 23 December)
+
+- **AmphionLive, live, through the shared address:** 14 of 14 clips, run by the orchestrator. Requests 3, corrections 3, "stop" 3, and 5 phrases like "don't stop" that must do nothing. The worker's run with three repeats passed 42 of 42.
+- **What made it work:** keeping a spoken task open until it ends. When we confirmed it at once, the model understood 0 of 9 corrections. The server also needs about 20 s between sessions.
+- **The user caught a wrong conclusion.** They asked whether we had lost track of chaining quick Valen checks between Mistral calls. We had: the orchestrator had rejected it on a test in which Valen was down for 20 of 50 runs. The errors were in the traces all along and nobody had counted them. The design is open again as experiment 13, and the benchmark will refuse to score runs with a failing decision model.
+- **voice-live-2** (Qwen4): accepted without a fix round, including a careful live experiment. **voice-serve** (Qwen4): hit its output limit once.
