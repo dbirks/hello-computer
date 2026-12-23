@@ -1,0 +1,33 @@
+[
+  {"app":"mail","options":{},"hash":"#/inbox","name":"mail-inbox","steps":[]},
+  {"app":"mail","options":{},"hash":"#/message/m1","name":"mail-message","steps":[]},
+  {"app":"mail","options":{},"hash":"#/inbox","name":"mail-compose","steps":[{"click":"Compose button"}]},
+  {"app":"mail","options":{},"hash":"#/message/m1","name":"mail-reply","steps":[{"click":"Reply button"}]},
+  {"app":"mail","options":{"popup":true},"hash":"#/inbox","name":"mail-popup","steps":[]},
+  {"app":"mail","options":{},"hash":"#/inbox","name":"mail-archive","steps":[{"click":"Archive folder"}]},
+  {"app":"mail","options":{},"hash":"#/inbox","name":"mail-sent","steps":[{"click":"Sent folder"}]},
+
+  {"app":"music","options":{},"hash":"#/","name":"music-home","steps":[]},
+  {"app":"music","options":{},"hash":"#/search","name":"music-search","steps":[]},
+  {"app":"music","options":{},"hash":"#/playlist/p1","name":"music-playlist","steps":[]},
+  {"app":"music","options":{},"hash":"#/playlist/p1","name":"music-hover","steps":[{"hover":"More options for Velvet Static by Glass Coyote"}]},
+  {"app":"music","options":{},"hash":"#/playlist/p1","name":"music-menu","steps":[{"hover":"More options for Velvet Static by Glass Coyote"},{"click":"More options for Velvet Static by Glass Coyote"}]},
+  {"app":"music","options":{},"hash":"#/","name":"music-queue","steps":[{"click":"Queue button"}]},
+  {"app":"music","options":{},"hash":"#/","name":"music-dialog","steps":[{"click":"New playlist button"}]},
+
+  {"app":"news","options":{},"hash":"#/","name":"news-cookies","steps":[]},
+  {"app":"news","options":{"cookiesAlreadySet":true,"noPopup":true,"noBreaking":true},"hash":"#/","name":"news-front","steps":[]},
+  {"app":"news","options":{},"hash":"#/","name":"news-manage-cookies","steps":[{"click":"Manage choices button"}]},
+  {"app":"news","options":{"cookiesAlreadySet":true,"noPopup":true,"noBreaking":true},"hash":"#/article/a01","name":"news-article","steps":[]},
+  {"app":"news","options":{"cookiesAlreadySet":true,"noPopup":true,"noBreaking":true},"hash":"#/article/a01","name":"news-share-menu","steps":[{"click":"Share article button"}]},
+  {"app":"news","options":{"cookiesAlreadySet":true,"noBreaking":true},"hash":"#/","name":"news-newsletter-popup","steps":[]},
+  {"app":"news","options":{"cookiesAlreadySet":true,"noPopup":true,"noBreaking":true},"hash":"#/","name":"news-load-more","steps":[{"click":"Load more stories button"}]},
+
+  {"app":"shop","options":{},"hash":"#/","name":"shop-grid","steps":[]},
+  {"app":"shop","options":{},"hash":"#/","name":"shop-category-dropdown","steps":[{"click":"Category filter dropdown"}]},
+  {"app":"shop","options":{},"hash":"#/product/willow-planter","name":"shop-product","steps":[]},
+  {"app":"shop","options":{},"hash":"#/product/willow-planter","name":"shop-add-cart","steps":[{"click":"Add to cart button"}]},
+  {"app":"shop","options":{"cart":[{"productId":"willow-planter","color":"Sage","size":"Small","qty":1}]},"hash":"#/","name":"shop-cart","steps":[{"click":"Open cart button"}]},
+  {"app":"shop","options":{"cart":[{"productId":"willow-planter","color":"Sage","size":"Small","qty":1}]},"hash":"#/checkout","name":"shop-checkout","steps":[]},
+  {"app":"shop","options":{"cart":[{"productId":"willow-planter","color":"Sage","size":"Small","qty":1}]},"hash":"#/checkout","name":"shop-state-dropdown","steps":[{"click":"State dropdown"}]}
+]
