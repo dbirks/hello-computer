@@ -91,3 +91,7 @@ Passes out of 48, each set run at the same time as its own baseline:
 **Benchmarks run on the workstation for now.** The cluster node used for them ran out of disk at 10:01. The local containers use the same binaries, taken from the published images. Each pair runs side by side.
 
 **Test plan for experiment 9, written before the run.** Tasks: `music-add-signal-fire-late-night`, `shop-add-travel-tin`, `news-save-customs-house`, `music-build-garden-party`, 6 repeats each, against `7d385f9`. Their results are small on screen or gone quickly. It needs more passes, then a full run.
+
+**The holdout agrees (10:50).** 21 of 36 before tuning, 27 of 36 now, on tasks that were never used for tuning.
+
+**The model was choosing before looking (10:55).** Our JSON library sorts keys, so the answer schema listed `action` first and `seen`, the description of the screen, near the end. The model writes its answer in that order. Every score so far comes from an agent that picked an action and explained it afterwards. Checked on the live model. Experiment 12 puts the description first and changes nothing else; experiment 11 will be built on top of it.

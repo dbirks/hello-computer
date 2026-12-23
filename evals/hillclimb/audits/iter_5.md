@@ -10,7 +10,14 @@ Two lines overlap: "ask only for what the user alone can know" and "ask only if 
 
 ## 2. Are we fitting the test?
 
-**Not known yet.** The holdout set had never been run before this audit. Both versions are now queued on the same 12 tasks, 3 repeats each: the code before any tuning (`0d3bcca`) and the current code (`7d385f9`). The tasks and mock sites are the same in both. Totals will be added here.
+**No sign of it.** The 12 holdout tasks had never been run before this audit. Three repeats each, both versions side by side:
+
+| Version | Passed | Rate |
+|---|---:|---:|
+| Before any tuning (`0d3bcca`) | 21 of 36 | 58% |
+| Now (`7d385f9`) | 27 of 36 | 75% |
+
+The tasks and mock sites are the same in both. Only totals were read; the benchmark hides the task names. This is one set, so the size of the gain is uncertain, but the changes did not help the tuned tasks at the cost of the others.
 
 Known weak spots:
 
@@ -59,4 +66,4 @@ Keeping every screenshot would reach the 70%, but it is slower: calls went from 
 
 ## Verdict
 
-Carry on with the single model. No more changes are kept until the holdout totals are in.
+Carry on with the single model. The holdout totals came in at 10:50 and support the changes kept so far.
