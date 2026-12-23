@@ -129,8 +129,8 @@ async fn menu_item_menu_item_fires_on_the_second_time() {
     assert!(!lines[0].contains("Done "));
     assert!(!lines[1].contains("Done "));
     // The second open and the second item click each gain the sentence.
-    assert!(lines[2].contains("Done 2 times now."));
-    assert!(lines[3].contains("Done 2 times now."));
+    assert!(lines[2].contains("Done 2 times now from the same screen."));
+    assert!(lines[3].contains("Done 2 times now from the same screen."));
     assert_eq!(repeated_action_escalations(&recorder), 0);
     // Nothing is blocked: all four clicks ran.
     assert_eq!(backend.actions().len(), 4);
@@ -247,7 +247,7 @@ async fn a_stepper_whose_number_barely_changes_still_fires() {
 
     let lines = ledger_lines(&recorder);
     assert!(!lines[0].contains("Done "));
-    assert!(lines[1].contains("Done 2 times now."));
+    assert!(lines[1].contains("Done 2 times now from the same screen."));
     assert_eq!(repeated_action_escalations(&recorder), 0);
 }
 
@@ -471,7 +471,7 @@ async fn the_split_policy_gets_the_same_sentence() {
     ));
     drop(command_tx);
     let lines = ledger_lines(&recorder);
-    assert!(lines[1].contains("Done 2 times now."));
+    assert!(lines[1].contains("Done 2 times now from the same screen."));
     assert_eq!(repeated_action_escalations(&recorder), 0);
     assert_eq!(backend.actions().len(), 2);
 }

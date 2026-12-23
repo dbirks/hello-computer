@@ -382,8 +382,8 @@ fn point_distance(a: NormPoint, b: NormPoint) -> f64 {
 /// The one sentence a repeated click adds to its turn's ledger line.
 fn repeat_note(count: usize) -> String {
     format!(
-        "Done {count} times now. It may have worked the first time: \
-         check the result where it would show before doing it again."
+        "Done {count} times now from the same screen. Do not just repeat it: \
+         check where its result would show, or try another way."
     )
 }
 
@@ -632,9 +632,9 @@ mod tests {
     fn the_repeat_sentence_names_the_count() {
         assert_eq!(
             repeat_note(2),
-            "Done 2 times now. It may have worked the first time: check the \
-             result where it would show before doing it again."
+            "Done 2 times now from the same screen. Do not just repeat it: \
+             check where its result would show, or try another way."
         );
-        assert!(repeat_note(5).starts_with("Done 5 times now."));
+        assert!(repeat_note(5).starts_with("Done 5 times now "));
     }
 }
