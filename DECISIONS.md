@@ -208,3 +208,9 @@ Nearly all of the gain is on one task (11 against 5 of 24), and the second set w
 **What the measurements say beforehand.** A Mistral call takes about 1.1 s before the first word, then writes about 190 tokens a second. A planning answer is 70 to 145 tokens longer than a direct one, about half of it hidden thinking, so it costs 0.4 to 0.8 s more. Acting early wins back only 0.2 to 0.6 s of that. Each step that Valen approves saves about 1.4 s. Break-even is near 0.3 to 0.6 real follow-ups per call; the last short tries ran 0.3 to 0.4. The expected result is therefore close to a draw.
 
 **Test and rule:** as in section 9. Same image for both arms, 16 tasks, 3 repeats, two sets, side by side. Chains become the default only if they are faster on common tasks and pass no fewer in both sets. Under 10% less total time, or under 0.35 real follow-ups per call, means they stay an option and this line of work ends.
+
+## 15. Undoing what a correction takes back, planned (23 December 2026, 17:02)
+
+Experiment 16: the call that restates the goal also gets the agent's own action notes and says what to undo. Main passed 0 of 8 on "leave out the saving" when the save had already happened.
+
+**Test:** the six correction tasks and the two older ones, 5 repeats each, against main, side by side. **Kept if** it passes more on the two tasks that need an undo (`news-read-two-stories-drop-the-save`, `music-signal-fire-like-then-unlike`) and no fewer over the other six.
