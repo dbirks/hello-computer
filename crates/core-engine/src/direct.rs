@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
+    engine::goal_now::{GoalState, prompt_zone},
     ledger::Ledger,
     policy::{LastAction, Policy, Step, StepContext, last_action_line, turns_line},
 };
@@ -51,6 +52,10 @@ pub const DIRECT_SYSTEM_PROMPT: &str = SYSTEM_PROMPT;
 
 pub struct DirectPolicy {
     model: Arc<dyn ChatModel>,
+    /// The goal state shared with SplitPolicy: the corrections the last
+    /// decision has seen, and the restated goal the prompt shows after a
+    /// user correction.
+    goal_state: GoalState,
 }
 
 impl fmt::Debug for DirectPolicy {
@@ -64,7 +69,10 @@ impl fmt::Debug for DirectPolicy {
 impl DirectPolicy {
     #[must_use]
     pub fn new(model: Arc<dyn ChatModel>) -> Self {
-        Self { model }
+        Self {
+            model,
+            goal_state: GoalState::default(),
+        }
     }
 }
 
@@ -83,7 +91,15 @@ impl Policy for DirectPolicy {
         ctx: StepContext<'_>,
         recorder: &dyn Recorder,
     ) -> Result<Step, ModelError> {
-        let text_a = goal_and_ledger(ctx.goal, ctx.ledger);
+        // A correction since the last decision: restate the whole goal once,
+        // before the planner call, so the prompt carries every part of it.
+        // A failed restatement leaves the run on the goal and the updates.
+        if self.goal_state.corrected(ctx.ledger) {
+            self.goal_state
+                .restatement(&*self.model, &ctx, recorder)
+                .await;
+        }
+        let text_a = goal_and_ledger(ctx.goal, ctx.ledger, self.goal_state.goal_now());
         let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
         let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
         recorder.record(&TraceEvent::PlannerRequest {
@@ -109,6 +125,9 @@ impl Policy for DirectPolicy {
             max_tokens: 3000,
         };
         let response = self.model.complete(request).await?;
+        // The decision is made: these corrections will not trigger another
+        // restatement until a new correction arrives.
+        self.goal_state.decided(ctx.ledger);
         recorder.record(&TraceEvent::PlannerResponse {
             tick: ctx.tick,
             text: response.text.clone(),
@@ -141,8 +160,11 @@ impl Policy for DirectPolicy {
     }
 }
 
-// Shared with SplitPolicy; the zone stays byte-identical.
-pub(crate) fn goal_and_ledger(goal: &str, ledger: &Ledger) -> String {
+// Shared with SplitPolicy; the zone stays byte-identical. The "Goal now"
+// line sits directly under the goal and the user's updates, and exists only
+// after a correction, so a run without corrections keeps this zone byte for
+// byte.
+pub(crate) fn goal_and_ledger(goal: &str, ledger: &Ledger, goal_now: Option<&str>) -> String {
     let contents = if ledger.lines().is_empty() {
         "Nothing yet.".to_owned()
     } else {
@@ -150,7 +172,10 @@ pub(crate) fn goal_and_ledger(goal: &str, ledger: &Ledger) -> String {
         // the first fact would invalidate the cache on the second planner call.
         format!("Nothing yet.\n{}", ledger.render())
     };
-    format!("Goal: {goal}\n\nSo far:\n{contents}")
+    format!(
+        "Goal: {goal}\n\nSo far:\n{contents}{}",
+        prompt_zone(goal_now)
+    )
 }
 
 // Shared with SplitPolicy; the tail stays byte-identical. The turn line

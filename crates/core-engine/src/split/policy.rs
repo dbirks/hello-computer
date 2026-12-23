@@ -6,7 +6,10 @@ use agent_types::{
     ChatModel, ChatRequest, ChatRole, ChatTurn, Decider, Effort, ModelError, Recorder,
 };
 
-use crate::policy::{Policy, Step, StepContext};
+use crate::{
+    engine::goal_now::GoalState,
+    policy::{Policy, Step, StepContext},
+};
 
 use super::{
     SplitConfig, executor,
@@ -18,9 +21,11 @@ pub struct SplitPolicy {
     pub(crate) decider: Arc<dyn Decider>,
     pub(crate) config: SplitConfig,
     pub(crate) plan: Option<PlanState>,
-    /// The `UserUpdate:` lines seen at the last planner call. A new line
-    /// means the user corrected the run, so the follow-ups are stale.
-    pub(crate) updates: Vec<String>,
+    /// The goal state shared with DirectPolicy: the `UserUpdate:` lines seen
+    /// at the last planner decision, and the restated goal the prompt shows
+    /// after a user correction. A new line means the user corrected the run,
+    /// so the follow-ups are stale and the goal is restated.
+    pub(crate) goal_state: GoalState,
 }
 
 impl fmt::Debug for SplitPolicy {
@@ -49,7 +54,7 @@ impl SplitPolicy {
             decider,
             config,
             plan: None,
-            updates: Vec::new(),
+            goal_state: GoalState::default(),
         }
     }
 

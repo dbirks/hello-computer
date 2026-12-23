@@ -3,7 +3,7 @@
 use agent_types::{Action, ChatResponse, ModelError, NormPoint};
 use serde_json::{Value, json};
 
-use crate::{direct, ledger::Ledger, policy::Step};
+use crate::{direct, policy::Step};
 
 use super::schema::validate_shape;
 
@@ -203,15 +203,4 @@ fn parse_follow_up(value: &Value) -> Result<FollowUp, ModelError> {
         answer,
         expect,
     })
-}
-
-/// The `UserUpdate:` lines currently in the ledger. Comparing this list with
-/// the one seen at the last planner call detects a user correction.
-pub(crate) fn user_updates(ledger: &Ledger) -> Vec<String> {
-    ledger
-        .lines()
-        .iter()
-        .filter(|line| line.starts_with("UserUpdate:"))
-        .cloned()
-        .collect()
 }

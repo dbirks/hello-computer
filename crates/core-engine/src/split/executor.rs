@@ -13,7 +13,7 @@ use crate::policy::{Step, StepContext};
 
 use super::{
     SplitPolicy, decide,
-    plan::{PlanState, PlannerOutcome, user_updates},
+    plan::{PlanState, PlannerOutcome},
     planner,
 };
 
@@ -24,12 +24,19 @@ pub(crate) async fn next_step(
 ) -> Result<Step, ModelError> {
     let mut drop_reason: Option<String> = None;
 
-    // 1. A user correction invalidates everything the plan decided.
-    if user_updates(ctx.ledger) != policy.updates {
+    // 1. A user correction invalidates everything the plan decided, and
+    //    restates the goal once, so the next prompt carries the whole goal
+    //    instead of leaving the planner to merge it again. A failed
+    //    restatement leaves the plan dropped and the goal alone.
+    if policy.goal_state.corrected(ctx.ledger) {
         if !policy.follow_ups().is_empty() {
             drop_reason = Some("user_correction".into());
         }
         policy.clear_follow_ups();
+        policy
+            .goal_state
+            .restatement(&*policy.planner, &ctx, recorder)
+            .await;
     }
 
     // 2. The last action must have done something the decider can see. The
@@ -132,8 +139,11 @@ async fn plan_call(
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
-    let outcome = planner::request(&policy.planner, &ctx, recorder).await?;
-    policy.updates = user_updates(ctx.ledger);
+    let goal_now = policy.goal_state.goal_now();
+    let outcome = planner::request(&policy.planner, &ctx, goal_now, recorder).await?;
+    // The decision is made: these corrections will not trigger another
+    // restatement until a new correction arrives.
+    policy.goal_state.decided(ctx.ledger);
     match outcome {
         PlannerOutcome::Act { step, follow_ups } => {
             policy.plan = Some(PlanState { follow_ups });
