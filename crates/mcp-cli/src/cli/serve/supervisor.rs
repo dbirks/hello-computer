@@ -9,6 +9,7 @@ use std::{
 
 use agent_types::{
     ClientMessage, ControlMessage, Recorder, SessionCommand, SessionEvent, SessionStatus,
+    TraceEvent,
 };
 use core_engine::Engine;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -21,17 +22,32 @@ use super::voice::MicCommand;
 const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// The live run: the channel its commands travel on and the receiver that
-/// reports its end. The engine comes back through the receiver so the next
-/// run can start; dropping it releases the run's recorder.
+/// reports its end. The final status and the engine come back through the
+/// receiver so the next run can start; dropping it releases the run's
+/// recorder.
 struct Run {
     commands: mpsc::Sender<SessionCommand>,
-    finished: oneshot::Receiver<Engine>,
+    finished: oneshot::Receiver<RunEnd>,
+}
+
+/// What a run task reports back when it ends.
+enum RunEnd {
+    /// The run finished; its status already reached the clients through the
+    /// event channel.
+    Finished(SessionStatus, Engine),
+    /// The run could not start (the backend, policy or recorder failed);
+    /// the failure reason was reported through the event channel too.
+    Unstarted,
+    /// The run was cancelled while the desktop was still connecting; the
+    /// cancelled status already reached the clients through the event
+    /// channel.
+    Cancelled,
 }
 
 /// What the supervisor waits for next.
 enum ServiceEvent {
     Command(Option<ClientMessage>),
-    RunEnded(Result<Engine, oneshot::error::RecvError>),
+    RunEnded(Result<RunEnd, oneshot::error::RecvError>),
     Stop,
     /// The stop channel closed without a signal: the service itself is
     /// gone, so there is nothing left to supervise.
@@ -197,15 +213,31 @@ impl<F: ServiceFactory> Supervisor<F> {
         }
     }
 
-    fn run_ended(&mut self, engine: Result<Engine, oneshot::error::RecvError>) {
+    fn run_ended(&mut self, end: Result<RunEnd, oneshot::error::RecvError>) {
         self.active = None;
         self.running
             .store(false, std::sync::atomic::Ordering::Relaxed);
-        match engine {
-            Ok(engine) => {
+        match end {
+            Ok(RunEnd::Finished(status, engine)) => {
+                if matches!(status, SessionStatus::Failed { .. }) {
+                    // The desktop may be gone: a closed session ends its
+                    // capture streams. A factory that reuses one backend
+                    // should drop it, so the next run reconnects instead
+                    // of running against a dead desktop.
+                    self.factory.forget_backend();
+                }
                 // The run is over; dropping the engine releases its recorder.
                 drop(engine);
                 tracing::info!("the run ended");
+            }
+            Ok(RunEnd::Unstarted) => {
+                // The reason already reached the clients.
+                tracing::debug!("the run did not start");
+            }
+            Ok(RunEnd::Cancelled) => {
+                // The status already reached the clients; a pending goal,
+                // if one arrived, starts below.
+                tracing::info!("the run was cancelled before it started");
             }
             Err(error) => {
                 // The run task died without reporting, for example by
@@ -243,7 +275,7 @@ impl<F: ServiceFactory> Supervisor<F> {
             // left to exit and take everything with it.
             tokio::select! {
                 reported = &mut run.finished => {
-                    if let Ok(engine) = reported {
+                    if let Ok(RunEnd::Finished(_, engine)) = reported {
                         drop(engine);
                     }
                 }
@@ -259,41 +291,101 @@ impl<F: ServiceFactory> Supervisor<F> {
         tracing::info!("the service is stopping");
     }
 
-    /// Starts one run: a fresh backend, policy, recorder and engine, driven
-    /// by its own command channel. Problems are reported to the clients as a
-    /// failed status rather than dying or passing silently.
+    /// Starts one run: the backend connect, the policy and the recorder
+    /// happen in the run's own task, because the Wayland connect waits on
+    /// the portal consent dialog, which can take minutes, and this command
+    /// loop must keep answering Cancel, a new goal and the stop signal
+    /// while it does. Problems are reported to the clients as a failed
+    /// status rather than dying or passing silently.
     fn start_run(&mut self, goal: String) {
-        // The backend and the policy come first: a failed start must not
-        // leave an empty run directory behind.
-        let backend = match self.factory.backend(self.display.as_deref()) {
-            Ok(backend) => backend,
-            Err(error) => return self.failed_start(error),
-        };
-        let policy = match self.factory.policy(&self.config) {
-            Ok(policy) => policy,
-            Err(error) => return self.failed_start(error),
-        };
-        let recorder = match self.factory.recorder(&goal, &self.config) {
-            Ok(recorder) => recorder,
-            Err(error) => return self.failed_start(error),
-        };
-        let mut engine = Engine::new(
-            backend,
-            policy,
-            Arc::clone(&recorder),
-            self.config.engine.clone(),
-        );
+        let factory = Arc::clone(&self.factory);
+        let display = self.display.clone();
+        let config = self.config.clone();
+        let recorders = Arc::clone(&self.recorders);
+        let events = self.events.clone();
         let (commands, mut command_rx) = mpsc::channel(16);
         let (end_tx, end_rx) = oneshot::channel();
         let task_goal = goal.clone();
-        let events = self.events.clone();
         tokio::spawn(async move {
-            let status = engine.run(&task_goal, &mut command_rx, &events).await;
+            // The clients see that the service is waiting for the desktop;
+            // the portal consent dialog is the permission it waits on.
+            let _ = events.send(SessionEvent::Trace {
+                event: TraceEvent::UserUpdate {
+                    text: "connecting to the desktop; if the portal opens a \
+                           permission dialog, approve it and the run continues"
+                        .to_owned(),
+                },
+            });
+            // The backend and the policy come first: a failed start must
+            // not leave an empty run directory behind. The connect waits on
+            // the portal consent dialog, which can take minutes, so while
+            // it is pending the run reads the command channel: a Cancel ends
+            // the attempt at once, a Correct joins the goal, Pause/Resume/
+            // Confirm are read and dropped, and the channel never fills up
+            // behind the dialog.
+            let mut goal = task_goal;
+            let backend = loop {
+                let connecting = factory.backend(display.as_deref());
+                tokio::select! {
+                    // Commands first: a Cancel that arrives together with the
+                    // connection must win.
+                    biased;
+                    command = command_rx.recv() => match command {
+                        // The channel closed, or the user cancelled: the
+                        // attempt is over. The connect may still settle
+                        // later; the factory keeps that connection for the
+                        // next run instead of asking the portal twice.
+                        None | Some(SessionCommand::Cancel) => {
+                            let _ = events.send(SessionEvent::Status {
+                                status: SessionStatus::Cancelled,
+                            });
+                            let _ = end_tx.send(RunEnd::Cancelled);
+                            return;
+                        }
+                        Some(SessionCommand::Correct { text }) => {
+                            // The correction joins the goal, the way a
+                            // pending goal is corrected.
+                            goal = format!("{goal}\n{text}");
+                        }
+                        // Pause, Resume and Confirm are read and dropped:
+                        // there is no engine to answer them yet, and a
+                        // Confirm must never carry over to a later question.
+                        Some(_) => {}
+                    },
+                    result = connecting => match result {
+                        Ok(backend) => break backend,
+                        Err(error) => {
+                            unstarted(&events, error, end_tx);
+                            return;
+                        }
+                    },
+                }
+            };
+            let policy = match factory.policy(&config) {
+                Ok(policy) => policy,
+                Err(error) => {
+                    unstarted(&events, error, end_tx);
+                    return;
+                }
+            };
+            let recorder = match factory.recorder(&goal, &config) {
+                Ok(recorder) => recorder,
+                Err(error) => {
+                    unstarted(&events, error, end_tx);
+                    return;
+                }
+            };
+            // The recorder is live from here on, so voice events during the
+            // run reach its trace.
+            {
+                let mut slot = super::recover_lock(recorders.lock(), "recorder slot");
+                *slot = Some(Arc::clone(&recorder));
+            }
+            let mut engine = Engine::new(backend, policy, recorder, config.engine.clone());
+            let status = engine.run(&goal, &mut command_rx, &events).await;
             tracing::info!("the run finished: {status:?}");
-            let _ = end_tx.send(engine);
+            let _ = end_tx.send(RunEnd::Finished(status, engine));
         });
-        let mut slot = super::recover_lock(self.recorders.lock(), "recorder slot");
-        *slot = Some(recorder);
         self.running
             .store(true, std::sync::atomic::Ordering::Relaxed);
         self.active = Some(Run {
@@ -301,14 +393,20 @@ impl<F: ServiceFactory> Supervisor<F> {
             finished: end_rx,
         });
     }
+}
 
-    /// Reports a start that could not happen, with the readable error.
-    fn failed_start(&mut self, error: anyhow::Error) {
-        tracing::error!("could not start the run: {error}");
-        let _ = self.events.send(SessionEvent::Status {
-            status: SessionStatus::Failed {
-                reason: format!("could not start the run: {error:#}"),
-            },
-        });
-    }
+/// Reports a start that could not happen, with the readable error, and ends
+/// the run task so the supervisor hears about it like any other.
+fn unstarted(
+    events: &broadcast::Sender<SessionEvent>,
+    error: anyhow::Error,
+    end_tx: oneshot::Sender<RunEnd>,
+) {
+    tracing::error!("could not start the run: {error}");
+    let _ = events.send(SessionEvent::Status {
+        status: SessionStatus::Failed {
+            reason: format!("could not start the run: {error:#}"),
+        },
+    });
+    let _ = end_tx.send(RunEnd::Unstarted);
 }

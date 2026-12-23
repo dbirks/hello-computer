@@ -9,9 +9,10 @@
 // file in with #[path], which would otherwise resolve them as siblings.
 #[path = "serve/factory.rs"]
 // The test target pulls this file in directly and does not build the real
-// entry points; the agent binary does.
+// entry points; the agent binary does. The tests also reach the backend
+// cache through it.
 #[allow(dead_code)]
-mod factory;
+pub(crate) mod factory;
 #[path = "serve/hub.rs"]
 pub mod hub;
 #[path = "serve/supervisor.rs"]
@@ -55,12 +56,27 @@ const STATE_QUEUE: usize = 32;
 
 /// Everything the service needs from the outside world.
 ///
-/// The real service builds an X11 backend, a planner policy, a file recorder
-/// and a native voice session. Tests inject fakes, so no test needs a
-/// display, a microphone or a live model.
+/// The real service builds a desktop backend, a planner policy, a file
+/// recorder and a native voice session. Tests inject fakes, so no test
+/// needs a display, a microphone or a live model.
 pub trait ServiceFactory: Send + Sync + 'static {
     /// The desktop the agent sees and controls.
-    fn backend(&self, display: Option<&str>) -> Result<Arc<dyn DesktopBackend>>;
+    ///
+    /// A future, not a plain function: the Wayland connect waits on the
+    /// portal consent dialog, which can take minutes. The supervisor calls
+    /// this inside the run's own task, so the wait never holds up the
+    /// command loop; a factory that blocks here instead would freeze the
+    /// service.
+    fn backend<'a>(
+        &'a self,
+        display: Option<&str>,
+    ) -> BoxFuture<'a, Result<Arc<dyn DesktopBackend>>>;
+
+    /// The last run ended in failure: the desktop may be gone (a closed
+    /// session ends its capture streams), so a factory that reuses one
+    /// backend should drop it and let the next run reconnect. The default
+    /// does nothing; factories that build fresh pieces need not care.
+    fn forget_backend(&self) {}
 
     /// The policy that picks actions for the engine. One per run.
     fn policy(&self, config: &Config) -> Result<Box<dyn Policy>>;
@@ -174,7 +190,7 @@ pub async fn serve(display: Option<&str>, config: &Config) -> Result<u8> {
         listener,
         config.clone(),
         display.map(str::to_owned),
-        Arc::new(factory::RealFactory),
+        Arc::new(factory::RealFactory::new()),
         stop_rx,
     )
     .await

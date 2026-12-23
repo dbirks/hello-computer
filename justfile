@@ -39,6 +39,11 @@ sandbox-bins:
 probe:
     . scripts/env.sh && cargo run --locked -q -p mcp-cli --bin agent -- --probe
 
+# Build the agent binary with the GNOME Wayland backend compiled in.
+# The default build leaves the feature off; see docs/RUST.md.
+agent-wayland:
+    cargo build -p mcp-cli --features mcp-cli/wayland --locked
+
 # Look for secrets in the whole git history (gitleaks 8.30.1).
 secrets:
     docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --config /repo/.gitleaks.toml --redact --no-banner

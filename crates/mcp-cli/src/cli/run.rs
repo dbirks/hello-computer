@@ -16,7 +16,10 @@ use tokio::sync::{broadcast, mpsc};
 /// Runs the goal and returns the exit code: 0 only when the agent is done.
 pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) -> Result<u8> {
     warn_about_real_desktop();
-    let backend = super::connect_backend(display)?;
+    // The connect runs on a plain thread (see `connect_backend`); awaiting
+    // it here keeps the run's own task free while the portal consent dialog
+    // is open.
+    let backend = super::connect_backend(display).await?;
     let chat = Arc::new(ChatClient::new(&config.planner).map_err(|error| {
         anyhow!(
             "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."

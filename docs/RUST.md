@@ -48,5 +48,8 @@ Dependabot opens one grouped pull request a week. If CI passes, it is usually sa
 ## Two builds
 The normal build uses your system's libraries. `just sandbox-bins` builds fully static programs (the `musl` target) that run inside any container. See [ADR 4](adrs/0004-static-binaries-for-the-sandbox.md).
 
+## Cargo features
+A feature is a named switch in a crate's `Cargo.toml` that adds dependencies and code to the build only when it is turned on with `--features`. The default build leaves them off, so most machines never compile code they cannot use. This repo's example: `os-backend` has a `wayland` feature (the portal, PipeWire and libei code for GNOME Wayland) that is off by default, and `just agent-wayland` builds the agent with `mcp-cli/wayland`, which turns it on.
+
 ## Learning more
 [The Rust Book](https://doc.rust-lang.org/book/) is the standard start. In this repo, begin with `crates/agent-types`: it is small, and everything else builds on it.

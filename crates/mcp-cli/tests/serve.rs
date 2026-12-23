@@ -13,6 +13,7 @@ mod cli;
 use std::{
     collections::VecDeque,
     fs,
+    io::Read as _,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::{
@@ -62,7 +63,8 @@ fn assert_microphone_state(message: &ServerMessage, on: bool, available: bool) {
 // ---------------------------------------------------------------- fakes
 
 /// A desktop that always answers: one empty frame, and it remembers input.
-/// A held click keeps a run alive the way a hung desktop call would.
+/// A held click keeps a run alive the way a hung desktop call would, and a
+/// failing capture stands in for a closed session.
 #[derive(Debug)]
 struct FakeBackend {
     clicks: Mutex<Vec<String>>,
@@ -70,16 +72,32 @@ struct FakeBackend {
     takeover: broadcast::Sender<TakeoverEvent>,
     hold_click: Arc<AtomicBool>,
     click_gate: Arc<Notify>,
+    fail_capture: Arc<AtomicBool>,
 }
 
 impl FakeBackend {
-    fn make(hold_click: Arc<AtomicBool>, click_gate: Arc<Notify>) -> Arc<dyn DesktopBackend> {
+    fn make(
+        hold_click: Arc<AtomicBool>,
+        click_gate: Arc<Notify>,
+        fail_capture: Arc<AtomicBool>,
+    ) -> Arc<dyn DesktopBackend> {
+        Self::make_tracked(hold_click, click_gate, fail_capture)
+    }
+
+    /// The same fake as a concrete handle, so a test can look at the
+    /// actions it recorded.
+    fn make_tracked(
+        hold_click: Arc<AtomicBool>,
+        click_gate: Arc<Notify>,
+        fail_capture: Arc<AtomicBool>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             clicks: Mutex::new(Vec::new()),
             typed: Mutex::new(Vec::new()),
             takeover: broadcast::channel(8).0,
             hold_click,
             click_gate,
+            fail_capture,
         })
     }
 }
@@ -100,7 +118,13 @@ impl DesktopBackend for FakeBackend {
         'life0: 'async_trait,
         Self: 'async_trait,
     {
-        Box::pin(async { Ok(black_frame()) })
+        let fail = Arc::clone(&self.fail_capture);
+        Box::pin(async move {
+            if fail.load(Ordering::Relaxed) {
+                return Err(BackendError::Capture("the session is gone".into()));
+            }
+            Ok(black_frame())
+        })
     }
 
     fn screen_size<'life0, 'async_trait>(
@@ -446,21 +470,42 @@ impl MicSource for FakeMic {
 /// Builds fakes the service can run on. The test keeps an `Arc` of it to
 /// push steps and voice intents while runs are live.
 struct FakeFactory {
-    backend: Arc<dyn DesktopBackend>,
+    /// The desktop the runs act through, kept concrete so a test can look
+    /// at the actions it recorded.
+    backend_handle: Arc<FakeBackend>,
+    /// The connect coordination the service sees: at most one connect in
+    /// flight, joinable by a later run, and kept even when the run that
+    /// started it was cancelled.
+    connect: cli::serve::factory::BackendCache,
     steps: Arc<Mutex<VecDeque<Step>>>,
     extra: broadcast::Sender<Step>,
     recorder_events: Arc<Mutex<Vec<TraceEvent>>>,
     voice: FakeVoice,
-    /// Knobs for the failure paths: a piece that refuses to be built, and
-    /// whether the recorder was reached at all.
+    /// Knobs for the failure paths: a piece that refuses to be built, a
+    /// desktop whose captures fail (the "session closed" case), and whether
+    /// the recorder was reached at all.
     fail_backend: Arc<AtomicBool>,
     fail_policy: Arc<AtomicBool>,
     fail_recorder: Arc<AtomicBool>,
+    fail_capture: Arc<AtomicBool>,
     recorder_calls: Arc<AtomicUsize>,
     panic_on_step: Arc<AtomicBool>,
     /// A click that never finishes, the way a hung desktop call would.
     hold_click: Arc<AtomicBool>,
     click_gate: Arc<Notify>,
+    /// Knobs for the backend connect: `fail_backend` makes it fail; the two
+    /// hold knobs make it hang the way the portal consent dialog does, once
+    /// by blocking the worker thread (the old mistake) and once by awaiting
+    /// a gate (the fix). `backend_release` carries the test's key for the
+    /// blocking hold.
+    hold_backend_await: Arc<AtomicBool>,
+    backend_gate: Arc<Notify>,
+    hold_backend_block: Arc<AtomicBool>,
+    backend_release: Arc<Mutex<Option<std::sync::mpsc::Sender<()>>>>,
+    /// How often the service asked for the backend, and how often a failed
+    /// run told the factory to forget it.
+    backend_calls: Arc<AtomicUsize>,
+    forget_calls: Arc<AtomicUsize>,
 }
 
 impl std::fmt::Debug for FakeFactory {
@@ -476,8 +521,15 @@ impl FakeFactory {
     fn new() -> Self {
         let hold_click = Arc::new(AtomicBool::new(false));
         let click_gate = Arc::new(Notify::new());
+        let fail_capture = Arc::new(AtomicBool::new(false));
+        let backend_handle = FakeBackend::make_tracked(
+            Arc::clone(&hold_click),
+            Arc::clone(&click_gate),
+            Arc::clone(&fail_capture),
+        );
         Self {
-            backend: FakeBackend::make(Arc::clone(&hold_click), Arc::clone(&click_gate)),
+            backend_handle: Arc::clone(&backend_handle),
+            connect: cli::serve::factory::BackendCache::new(),
             steps: Arc::new(Mutex::new(VecDeque::new())),
             extra: broadcast::channel(8).0,
             recorder_events: Arc::new(Mutex::new(Vec::new())),
@@ -485,10 +537,17 @@ impl FakeFactory {
             fail_backend: Arc::new(AtomicBool::new(false)),
             fail_policy: Arc::new(AtomicBool::new(false)),
             fail_recorder: Arc::new(AtomicBool::new(false)),
+            fail_capture,
             recorder_calls: Arc::new(AtomicUsize::new(0)),
             panic_on_step: Arc::new(AtomicBool::new(false)),
             hold_click,
             click_gate,
+            hold_backend_await: Arc::new(AtomicBool::new(false)),
+            backend_gate: Arc::new(Notify::new()),
+            hold_backend_block: Arc::new(AtomicBool::new(false)),
+            backend_release: Arc::new(Mutex::new(None)),
+            backend_calls: Arc::new(AtomicUsize::new(0)),
+            forget_calls: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -503,11 +562,46 @@ impl FakeFactory {
 }
 
 impl ServiceFactory for FakeFactory {
-    fn backend(&self, _display: Option<&str>) -> Result<Arc<dyn DesktopBackend>> {
-        if self.fail_backend.load(Ordering::Relaxed) {
-            return Err(anyhow!("the fake backend is down"));
-        }
-        Ok(Arc::clone(&self.backend))
+    fn backend<'a>(
+        &'a self,
+        _display: Option<&str>,
+    ) -> BoxFuture<'a, Result<Arc<dyn DesktopBackend>>> {
+        let fail = Arc::clone(&self.fail_backend);
+        let hold_await = Arc::clone(&self.hold_backend_await);
+        let gate = Arc::clone(&self.backend_gate);
+        let hold_block = Arc::clone(&self.hold_backend_block);
+        let release = Arc::clone(&self.backend_release);
+        let calls = Arc::clone(&self.backend_calls);
+        let backend = self.backend_handle.clone();
+        let connect = async move {
+            calls.fetch_add(1, Ordering::Relaxed);
+            if fail.load(Ordering::Relaxed) {
+                return Err(anyhow!("the fake backend is down"));
+            }
+            if hold_block.load(Ordering::Relaxed) {
+                // The old mistake, kept for one proof test: block the worker
+                // thread the way `WaylandBackend::connect` blocks its caller
+                // while the portal consent dialog is open. The test opens
+                // the channel from its own thread of control.
+                let (sender, receiver) = std::sync::mpsc::channel::<()>();
+                *release.lock().unwrap() = Some(sender);
+                let _ = receiver.recv();
+            }
+            if hold_await.load(Ordering::Relaxed) {
+                // The consent dialog: held until the test opens the gate.
+                gate.notified().await;
+            }
+            let settled: Arc<dyn DesktopBackend> = backend;
+            Ok(settled)
+        };
+        Box::pin(async move { self.connect.acquire(connect).await })
+    }
+
+    fn forget_backend(&self) {
+        self.forget_calls.fetch_add(1, Ordering::Relaxed);
+        // A failed run drops the cached connection: the next run must ask
+        // for the backend again, which is the reconnect.
+        self.connect.clear();
     }
 
     fn policy(&self, _config: &Config) -> Result<Box<dyn Policy>> {
@@ -885,9 +979,21 @@ async fn a_late_joiner_sees_the_runs_trace_once_and_in_order() {
             .collect::<Vec<_>>()
     };
     assert!(!early_trace.is_empty());
-    assert_eq!(encode(&early_trace), encode(&late_trace));
+    // The history starts at the run's first event: the connecting note
+    // belongs to the attempt that led up to the run, and the hub begins
+    // the replay at RunStarted. Everything from there matches, event for
+    // event, what the early client saw live.
+    let start = early_trace
+        .iter()
+        .position(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .expect("the run started");
+    assert_eq!(encode(&early_trace[start..]), encode(&late_trace));
     assert!(matches!(
         early_trace.first(),
+        Some(TraceEvent::UserUpdate { .. })
+    ));
+    assert!(matches!(
+        early_trace.get(1),
         Some(TraceEvent::RunStarted { goal, policy: _ }) if goal == "open the mail"
     ));
     assert!(matches!(
@@ -1848,4 +1954,585 @@ fn backend_choice_follows_the_environment() {
     // And an empty or missing one falls back to X11.
     assert_eq!(cli::choose_backend(None, Some("")), BackendChoice::X11);
     assert_eq!(cli::choose_backend(None, None), BackendChoice::X11);
+}
+
+// ------------------------------------------- the Wayland connect problem
+//
+// `WaylandBackend::connect()` blocks on a runtime of its own, and the
+// service would call it from inside tokio. The first two tests prove what
+// that does; the rest prove the fix: the connect waits (never blocks) inside
+// the run's own task, so a portal consent dialog that takes minutes holds
+// that task alone.
+
+#[tokio::test]
+async fn a_nested_block_on_panics() {
+    // The way to block on a runtime from a task is `Handle::block_on`, and
+    // tokio refuses to nest one runtime inside another: the call panics
+    // instead of blocking. This is why the service must not call the
+    // blocking `WaylandBackend::connect()` from a task at all; it has to
+    // hand the connect to a plain thread and await the result.
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // The handle of the runtime this test itself runs on.
+        tokio::runtime::Handle::current().block_on(async {})
+    }));
+    assert!(
+        caught.is_err(),
+        "blocking on a runtime from inside a task must panic, not hang"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_blocking_backend_connect_freezes_the_service() {
+    // The other half of the problem: even without a panic, a connect that
+    // blocks its worker freezes the runtime scheduled on that worker. The
+    // fake below repeats the old mistake on purpose; with one worker, the
+    // whole service stops while the "consent dialog" is open.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_block.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await; // The snapshot: the hub still works.
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "frozen".into(),
+        }))
+        .await;
+
+    // This body runs on the test's own thread, which keeps going while the
+    // one worker is blocked, so it may use plain sleeps and std calls.
+    let mut blocked = false;
+    for _ in 0..400 {
+        if factory.backend_release.lock().unwrap().is_some() {
+            blocked = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(blocked, "the fake connect never started");
+    std::thread::sleep(Duration::from_millis(200));
+
+    // The service is frozen: the run never reported its start, and a new
+    // connection sits in the kernel's backlog, unanswered.
+    assert_eq!(
+        client.messages().len(),
+        2,
+        "the frozen service sent nothing past the snapshot"
+    );
+    let mut stream = std::os::unix::net::UnixStream::connect(&service.path).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    let mut buf = [0u8; 16];
+    assert!(
+        stream.read(&mut buf).is_err(),
+        "the hub must not serve while the worker is blocked"
+    );
+    drop(stream);
+
+    // The consent is granted; the service recovers and finishes the run.
+    factory
+        .backend_release
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .send(())
+        .unwrap();
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunFinished { .. }))
+        .await;
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn the_service_stays_responsive_while_the_backend_connects() {
+    // The fix: the connect is awaited inside the run's own task, so a
+    // portal consent dialog that takes minutes holds that task alone. This
+    // runs on the default single-worker runtime on purpose: the service
+    // must still answer a second client and take a Cancel while the
+    // "consent" below is open.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    // No scripted steps: the run can only end by being cancelled, so the
+    // test does not race the first action against the Cancel.
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "slow consent".into(),
+        }))
+        .await;
+
+    // The connect is held: the run has asked for the backend and is
+    // waiting, so it has not started.
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        factory.backend_calls.load(Ordering::Relaxed) > 0,
+        "the run never asked for the backend"
+    );
+    assert!(
+        !client.messages().iter().any(|message| matches!(
+            message,
+            ServerMessage::Event(SessionEvent::Trace {
+                event: TraceEvent::RunStarted { .. }
+            })
+        )),
+        "the run must not start before the backend is back"
+    );
+
+    // The hub still serves a second client, and the supervisor still takes
+    // commands while the connect is open.
+    let second = TestClient::connect(&service.path).await;
+    second.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Cancel))
+        .await;
+
+    // The Cancel ends the attempt at once, while the connect is still
+    // open: the clients see the cancelled status without waiting for the
+    // consent dialog.
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::Cancelled))
+        .await;
+    assert!(
+        !client.messages().iter().any(|message| matches!(
+            message,
+            ServerMessage::Event(SessionEvent::Trace {
+                event: TraceEvent::RunStarted { .. }
+            })
+        )),
+        "the cancelled run must not have started"
+    );
+    // The consent is granted late; the connect still settles and is kept,
+    // but no run uses it and no action happens.
+    factory.backend_gate.notify_one();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !client.messages().iter().any(|message| matches!(
+            message,
+            ServerMessage::Event(SessionEvent::Trace {
+                event: TraceEvent::ActionExec { .. }
+            })
+        )),
+        "the cancelled run must not have acted"
+    );
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn cancel_during_connect_reports_cancelled_within_a_second() {
+    // The consent dialog is open; the Cancel must end the attempt at once,
+    // not sit in the channel behind it. The clients also see the service
+    // waiting for the desktop's permission.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "cancelled consent".into(),
+        }))
+        .await;
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        factory.backend_calls.load(Ordering::Relaxed) > 0,
+        "the run never asked for the backend"
+    );
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::UserUpdate { .. }))
+        .await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Cancel))
+        .await;
+    let reported = tokio::time::timeout(
+        Duration::from_secs(1),
+        client.wait_for_status(|status| matches!(status, SessionStatus::Cancelled)),
+    )
+    .await;
+    assert!(
+        reported.is_ok(),
+        "the Cancel must report Cancelled within a second"
+    );
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn accepting_after_cancel_performs_no_backend_action() {
+    // If the consent dialog is accepted after a Cancel, no desktop action
+    // may happen: the attempt is over, and the settled connect is only
+    // kept for a later run.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    // A click is scripted: had the run survived the Cancel, it would act
+    // on the desktop once the late consent arrived.
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "late consent".into(),
+        }))
+        .await;
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    client
+        .send(&ClientMessage::Command(SessionCommand::Cancel))
+        .await;
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::Cancelled))
+        .await;
+    // The dialog is accepted after the Cancel.
+    factory.backend_gate.notify_one();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        factory.backend_handle.clicks.lock().unwrap().is_empty()
+            && factory.backend_handle.typed.lock().unwrap().is_empty(),
+        "a late consent must not trigger a desktop action"
+    );
+    assert_eq!(
+        factory.backend_calls.load(Ordering::Relaxed),
+        1,
+        "the late consent must not open a second connect"
+    );
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn start_during_connect_runs_only_the_new_goal() {
+    // A Start while the desktop connects cancels the attempt; only the new
+    // goal runs, and it joins the one connect in flight.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    factory.script(vec![done_step("done")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "first goal".into(),
+        }))
+        .await;
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "second goal".into(),
+        }))
+        .await;
+    // The replacement cancels the attempt first; once the clients see the
+    // cancelled status, the consent dialog can be answered.
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::Cancelled))
+        .await;
+    // The consent arrives late; the replacement run joins the one connect.
+    factory.backend_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let started: Vec<String> = client
+        .messages()
+        .iter()
+        .filter_map(|message| match message {
+            ServerMessage::Event(SessionEvent::Trace {
+                event: TraceEvent::RunStarted { goal, .. },
+            }) => Some(goal.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        started,
+        vec!["second goal".to_owned()],
+        "only the new goal may start"
+    );
+    assert_eq!(
+        factory.backend_calls.load(Ordering::Relaxed),
+        1,
+        "the replacement run must join the connect in flight"
+    );
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn correct_during_connect_reaches_the_goal() {
+    // A Correct while the desktop connects joins the goal, the way a
+    // pending goal is corrected.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    factory.script(vec![done_step("done")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "base goal".into(),
+        }))
+        .await;
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "the correction".into(),
+        }))
+        .await;
+    // Let the correction reach the run task while the dialog is still
+    // open, then answer the dialog.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    factory.backend_gate.notify_one();
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+    let goal = client.messages().iter().find_map(|message| match message {
+        ServerMessage::Event(SessionEvent::Trace {
+            event: TraceEvent::RunStarted { goal, .. },
+        }) => Some(goal.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        goal.as_deref(),
+        Some("base goal\nthe correction"),
+        "the correction must reach the goal the run starts with"
+    );
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn forty_commands_during_connect_do_not_block_stop() {
+    // The command channel must always be drained, so a queue of commands
+    // behind an open consent dialog can never freeze the supervisor.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    let mut service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "busy queue".into(),
+        }))
+        .await;
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    for index in 0..40 {
+        let command = match index % 3 {
+            0 => SessionCommand::Pause,
+            1 => SessionCommand::Resume,
+            _ => SessionCommand::Confirm { approved: true },
+        };
+        client.send(&ClientMessage::Command(command)).await;
+    }
+    let sender = service.stop.clone();
+    sender.send(()).await.unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(5), service.task.take().unwrap()).await;
+    let joined = result.unwrap_or_else(|error| panic!("the service outlived the stop: {error}"));
+    assert_eq!(joined.unwrap().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn two_runs_in_a_row_share_one_connect() {
+    // A cancelled run's connect settles anyway and is kept: the next run
+    // joins it instead of opening a second consent dialog.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    factory.script(vec![done_step("done")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "first attempt".into(),
+        }))
+        .await;
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    client
+        .send(&ClientMessage::Command(SessionCommand::Cancel))
+        .await;
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::Cancelled))
+        .await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "second attempt".into(),
+        }))
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        factory.backend_calls.load(Ordering::Relaxed),
+        1,
+        "the second run must join the connect in flight"
+    );
+    // The consent arrives late; the second run uses the settled connect.
+    factory.backend_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    assert_eq!(
+        factory.backend_calls.load(Ordering::Relaxed),
+        1,
+        "the settled connect must be reused, not repeated"
+    );
+    service.stop().await;
+}
+
+#[tokio::test]
+async fn stopping_exits_at_once_while_the_backend_connects() {
+    // Shutdown must keep working while the portal consent dialog is open:
+    // the stop signal cancels the run's connect attempt at once, so the
+    // service exits even though the dialog was never answered.
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_backend_await.store(true, Ordering::Relaxed);
+    let mut service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client.wait_for(2).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "never consented".into(),
+        }))
+        .await;
+    for _ in 0..200 {
+        if factory.backend_calls.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        factory.backend_calls.load(Ordering::Relaxed) > 0,
+        "the run never asked for the backend"
+    );
+
+    let sender = service.stop.clone();
+    sender.send(()).await.unwrap(); // The stop signal: the attempt ends at once.
+    let result = tokio::time::timeout(Duration::from_secs(5), service.task.take().unwrap()).await;
+    let joined =
+        result.unwrap_or_else(|error| panic!("the service outlived the stop signal: {error}"));
+    // First unwrap: the task did not panic. Second: serve_inner succeeded.
+    let exit = joined.unwrap().unwrap();
+    assert_eq!(exit, 0);
+    assert!(!service.path.exists());
+}
+
+#[tokio::test]
+async fn a_failed_run_forgets_the_backend_so_the_next_run_reconnects() {
+    // The "session closed" case: every capture fails, so the run fails.
+    // The failed run must tell the factory to forget the backend, and the
+    // next run must ask for it again.
+    let factory = Arc::new(FakeFactory::new());
+    factory.fail_capture.store(true, Ordering::Relaxed);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "doomed".into(),
+        }))
+        .await;
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::Failed { .. }))
+        .await;
+    assert!(
+        factory.forget_calls.load(Ordering::Relaxed) >= 1,
+        "a failed run must drop the cached backend"
+    );
+
+    // The next run asks the factory for the backend again: that is the
+    // reconnect, and with the desktop back it works.
+    factory.fail_capture.store(false, Ordering::Relaxed);
+    let calls_before = factory.backend_calls.load(Ordering::Relaxed);
+    factory.script(vec![done_step("done")]);
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "retry".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    assert!(
+        factory.backend_calls.load(Ordering::Relaxed) > calls_before,
+        "the retry must ask for the backend again"
+    );
+    service.stop().await;
+}
+
+#[test]
+fn the_backend_cache_reuses_one_connection_and_can_drop_it() {
+    let cache = cli::serve::factory::BackendCache::new();
+    assert!(cache.get().is_none(), "an empty cache has no backend");
+    let backend = FakeBackend::make(
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(Notify::new()),
+        Arc::new(AtomicBool::new(false)),
+    );
+    cache.put(Arc::clone(&backend));
+    let cached = cache.get().expect("the cache must hold the backend");
+    assert!(
+        Arc::ptr_eq(&cached, &backend),
+        "the cache must hand back the same connection"
+    );
+    cache.clear();
+    assert!(cache.get().is_none(), "clear must drop the cached backend");
+}
+
+#[cfg(not(feature = "wayland"))]
+#[tokio::test]
+async fn the_wayland_message_names_the_command_to_build_with() {
+    // Setting variables is unsafe in edition 2024; this test owns
+    // WAYLAND_DISPLAY for its duration and no other test reads it. With the
+    // feature on, this connect would reach for a real session, so the test
+    // is compiled out there.
+    #[allow(unsafe_code)]
+    unsafe {
+        std::env::set_var("WAYLAND_DISPLAY", "wayland-0");
+    }
+    let error = cli::connect_backend(None)
+        .await
+        .err()
+        .expect("the connect must fail without the feature");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("just agent-wayland"),
+        "the message must name the build command: {message}"
+    );
+    #[allow(unsafe_code)]
+    unsafe {
+        std::env::remove_var("WAYLAND_DISPLAY");
+    }
 }

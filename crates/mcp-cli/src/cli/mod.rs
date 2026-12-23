@@ -165,35 +165,93 @@ pub fn choose_backend(display: Option<&str>, wayland_display: Option<&str>) -> B
 }
 
 /// Connects the backend the environment calls for, turning a problem into a
-/// sentence with a next step. Both backends construct synchronously, the way
-/// `os-backend`'s own example calls them; `WaylandBackend::connect` keeps its
-/// portal work on a runtime of its own.
-pub fn connect_backend(display: Option<&str>) -> Result<Arc<dyn DesktopBackend>> {
+/// sentence with a next step.
+///
+/// Both backends construct synchronously, and `WaylandBackend::connect`
+/// waits on the portal consent dialog, which can take minutes. The blocking
+/// work therefore runs on a plain thread of its own and this function only
+/// awaits the result: a tokio worker that blocks that long freezes the
+/// tasks scheduled on it, and blocking on a runtime from inside a task
+/// panics outright.
+pub async fn connect_backend(display: Option<&str>) -> Result<Arc<dyn DesktopBackend>> {
     let wayland = std::env::var("WAYLAND_DISPLAY").ok();
     match choose_backend(display, wayland.as_deref()) {
-        // The Wayland backend lives behind the os-backend/wayland feature,
-        // which mcp-cli does not enable yet; say so plainly rather than
-        // failing with a confusing X11 error.
-        BackendChoice::Wayland => anyhow::bail!(
-            "WAYLAND_DISPLAY is set, so this would use the Wayland backend, but \
-             this build of agent has no Wayland backend compiled in. Enable the \
-             os-backend/wayland feature for mcp-cli, or unset WAYLAND_DISPLAY \
-             to use X11."
-        ),
-        BackendChoice::X11 => {
-            let backend = X11Backend::connect(display).map_err(|error| match display {
-                Some(display) => anyhow!(
-                    "could not connect to display {display}: {error}. Check that the display \
-                     exists and serves X11, then pass a working --display or drop it."
-                ),
-                None => anyhow!(
-                    "could not connect to an X11 session: {error}. Start an X11 session, set \
-                     DISPLAY, or pass --display :N."
-                ),
-            })?;
-            Ok(Arc::new(backend))
-        }
+        BackendChoice::Wayland => connect_wayland_backend().await,
+        BackendChoice::X11 => connect_x11_backend(display).await,
     }
+}
+
+/// The Wayland backend, behind the `wayland` feature (see docs/RUST.md).
+#[cfg(feature = "wayland")]
+async fn connect_wayland_backend() -> Result<Arc<dyn DesktopBackend>> {
+    let backend = connect_on_thread("wayland-connect", || {
+        os_backend::wayland::WaylandBackend::connect().map_err(|error| {
+            anyhow!(
+                "could not connect to the Wayland session: {error}. Check that you are \
+                 logged into a GNOME Wayland session, then try again."
+            )
+        })
+    })
+    .await?;
+    Ok(Arc::new(backend))
+}
+
+/// Without the feature there is no Wayland backend at all. Say so plainly
+/// and name the command that builds one; never fall back to X11 on a Wayland
+/// session, because Xwayland would only show some windows.
+#[cfg(not(feature = "wayland"))]
+async fn connect_wayland_backend() -> Result<Arc<dyn DesktopBackend>> {
+    anyhow::bail!(
+        "WAYLAND_DISPLAY is set, so this would use the Wayland backend, but \
+         this build of agent has no Wayland backend compiled in. Build it \
+         with `just agent-wayland` (or `cargo build -p mcp-cli --features mcp-cli/wayland`), \
+         or unset WAYLAND_DISPLAY to use X11."
+    )
+}
+
+async fn connect_x11_backend(display: Option<&str>) -> Result<Arc<dyn DesktopBackend>> {
+    let display = display.map(str::to_owned);
+    let backend = connect_on_thread("x11-connect", move || {
+        X11Backend::connect(display.as_deref()).map_err(|error| match &display {
+            Some(display) => anyhow!(
+                "could not connect to display {display}: {error}. Check that the display \
+                 exists and serves X11, then pass a working --display or drop it."
+            ),
+            None => anyhow!(
+                "could not connect to an X11 session: {error}. Start an X11 session, set \
+                 DISPLAY, or pass --display :N."
+            ),
+        })
+    })
+    .await?;
+    Ok(Arc::new(backend))
+}
+
+/// Runs a blocking connect on a plain thread and awaits its result.
+///
+/// The connect must not run on the caller: `WaylandBackend::connect` waits
+/// on the portal consent dialog, which can take minutes, and a tokio worker
+/// blocked that long freezes every task scheduled on it. A plain thread
+/// rather than `spawn_blocking`, because dropping a runtime waits for its
+/// running blocking tasks: the service has to be able to exit while a
+/// consent dialog is still open.
+async fn connect_on_thread<T>(
+    name: &'static str,
+    connect: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T>
+where
+    T: Send + 'static,
+{
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            let _ = sender.send(connect());
+        })
+        .map_err(|error| anyhow!("could not start the {name} thread: {error}"))?;
+    receiver
+        .await
+        .map_err(|_| anyhow!("the {name} thread ended without reporting"))?
 }
 
 /// Reads the config and turns a problem into a sentence with a next step.
