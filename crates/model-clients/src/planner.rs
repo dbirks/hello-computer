@@ -1,1 +1,443 @@
-//! Not written yet.
+//! OpenAI-compatible chat client used by the planner.
+
+use std::{
+    fmt,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use agent_types::{
+    ChatModel, ChatPart, ChatRequest, ChatResponse, ChatTurn, ModelError, Usage,
+    config::{PlannerConfig, Secret},
+};
+use async_trait::async_trait;
+use reqwest::{Method, StatusCode, header::HeaderMap};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use tokio::task::spawn_blocking;
+
+use crate::encode::jpeg_data_url;
+
+const MAX_ATTEMPTS: usize = 3;
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(10);
+
+/// A client for an OpenAI-compatible planner endpoint.
+pub struct ChatClient {
+    client: reqwest::Client,
+    base_url: String,
+    model: String,
+    api_key: Secret,
+    temperature: f64,
+    top_p: f64,
+    min_p: Option<f64>,
+}
+
+impl fmt::Debug for ChatClient {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ChatClient")
+            .field("model", &self.model)
+            .field("api_key", &self.api_key)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
+struct HttpResponse {
+    body: Vec<u8>,
+    latency: Duration,
+}
+
+#[derive(Debug, Deserialize)]
+struct CompletionResponse {
+    choices: Vec<Choice>,
+    #[serde(default)]
+    usage: UsageResponse,
+}
+
+#[derive(Debug, Deserialize)]
+struct Choice {
+    message: Message,
+    #[serde(default)]
+    finish_reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Message {
+    content: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct UsageResponse {
+    #[serde(default)]
+    prompt_tokens: u32,
+    #[serde(default)]
+    completion_tokens: u32,
+    #[serde(default)]
+    prompt_tokens_details: Option<PromptTokensDetails>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PromptTokensDetails {
+    #[serde(default)]
+    cached_tokens: Option<u32>,
+}
+
+impl UsageResponse {
+    fn into_usage(self) -> Usage {
+        Usage {
+            prompt_tokens: self.prompt_tokens,
+            completion_tokens: self.completion_tokens,
+            cached_tokens: self
+                .prompt_tokens_details
+                .and_then(|details| details.cached_tokens)
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelsResponse {
+    data: Vec<ModelInfo>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelInfo {
+    id: String,
+}
+
+impl ChatClient {
+    /// Build a client from the planner configuration.
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP client cannot be constructed.
+    pub fn new(config: &PlannerConfig) -> Result<Self, ModelError> {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(config.timeout_secs))
+            .build()
+            .map_err(|error| {
+                ModelError::Transport(redact(
+                    &error.without_url().to_string(),
+                    config.api_key.expose(),
+                    &config.base_url,
+                ))
+            })?;
+        Ok(Self {
+            client,
+            base_url: config.base_url.clone(),
+            model: config.model.clone(),
+            api_key: config.api_key.clone(),
+            temperature: config.temperature,
+            top_p: config.top_p,
+            min_p: config.min_p,
+        })
+    }
+
+    /// List model IDs advertised by the planner server.
+    ///
+    /// # Errors
+    /// Returns transport, HTTP, or response-shape errors.
+    pub async fn list_models(&self) -> Result<Vec<String>, ModelError> {
+        let response = self.send(Method::GET, "/models", None).await?;
+        let body = String::from_utf8_lossy(&response.body);
+        let models: ModelsResponse = serde_json::from_str(&body)
+            .map_err(|_| ModelError::BadResponse(self.snippet(&body, 200)))?;
+        Ok(models.data.into_iter().map(|model| model.id).collect())
+    }
+
+    fn endpoint(&self, path: &str) -> String {
+        format!(
+            "{}/{}",
+            self.base_url.trim_end_matches('/'),
+            path.trim_start_matches('/')
+        )
+    }
+
+    fn transport_error(&self, error: reqwest::Error) -> ModelError {
+        ModelError::Transport(self.redact(&error.without_url().to_string()))
+    }
+
+    fn redact(&self, text: &str) -> String {
+        redact(text, self.api_key.expose(), &self.base_url)
+    }
+
+    fn snippet(&self, text: &str, limit: usize) -> String {
+        self.redact(text).trim().chars().take(limit).collect()
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<HttpResponse, ModelError> {
+        for attempt in 0..MAX_ATTEMPTS {
+            let started = Instant::now();
+            let mut request = self.client.request(method.clone(), self.endpoint(path));
+            if !self.api_key.is_empty() {
+                request = request.bearer_auth(self.api_key.expose());
+            }
+            if let Some(body) = body {
+                request = request.json(body);
+            }
+
+            let response = match request.send().await {
+                Ok(response) => response,
+                Err(error) => {
+                    let error = self.transport_error(error);
+                    if attempt + 1 < MAX_ATTEMPTS {
+                        tokio::time::sleep(retry_delay(attempt, None)).await;
+                        continue;
+                    }
+                    return Err(error);
+                }
+            };
+            let status = response.status();
+            let retry_after = retry_after(response.headers());
+            let response_body = match response.bytes().await {
+                Ok(body) => body,
+                Err(error) => {
+                    let retryable =
+                        !status.is_client_error() || status == StatusCode::TOO_MANY_REQUESTS;
+                    if attempt + 1 < MAX_ATTEMPTS && retryable {
+                        tokio::time::sleep(retry_delay(attempt, retry_after)).await;
+                        continue;
+                    }
+                    return Err(self.transport_error(error));
+                }
+            };
+
+            if !status.is_success() {
+                let error = ModelError::Status {
+                    status: status.as_u16(),
+                    body: self.snippet(&String::from_utf8_lossy(&response_body), 300),
+                };
+                if attempt + 1 < MAX_ATTEMPTS && retryable_status(status) {
+                    tokio::time::sleep(retry_delay(attempt, retry_after)).await;
+                    continue;
+                }
+                return Err(error);
+            }
+            return Ok(HttpResponse {
+                body: response_body.to_vec(),
+                latency: started.elapsed(),
+            });
+        }
+        Err(ModelError::Transport("request attempt loop ended".into()))
+    }
+
+    async fn make_body(&self, request: &ChatRequest) -> Result<Value, ModelError> {
+        let messages = self.make_messages(&request.turns).await?;
+        let mut body = Map::new();
+        body.insert("model".into(), json!(self.model.as_str()));
+        body.insert("messages".into(), Value::Array(messages));
+        body.insert("max_tokens".into(), json!(request.max_tokens));
+        body.insert("temperature".into(), json!(self.temperature));
+        body.insert("top_p".into(), json!(self.top_p));
+        if let Some(min_p) = self.min_p {
+            body.insert("min_p".into(), json!(min_p));
+        }
+        body.insert("reasoning_effort".into(), json!(request.effort));
+        body.insert("stream".into(), json!(false));
+        if let Some((name, schema)) = &request.schema {
+            body.insert(
+                "response_format".into(),
+                json!({
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": name,
+                        "strict": true,
+                        "schema": schema,
+                    }
+                }),
+            );
+        }
+        Ok(Value::Object(body))
+    }
+
+    async fn make_messages(&self, turns: &[ChatTurn]) -> Result<Vec<Value>, ModelError> {
+        let mut messages = Vec::with_capacity(turns.len());
+        for turn in turns {
+            let content = match turn.parts.as_slice() {
+                [ChatPart::Text(text)] => Value::String(text.clone()),
+                parts => Value::Array(self.make_content(parts).await?),
+            };
+            messages.push(json!({"role": turn.role, "content": content}));
+        }
+        Ok(messages)
+    }
+
+    async fn make_content(&self, parts: &[ChatPart]) -> Result<Vec<Value>, ModelError> {
+        let mut content = Vec::with_capacity(parts.len());
+        for part in parts {
+            match part {
+                ChatPart::Text(text) => {
+                    content.push(json!({"type": "text", "text": text}));
+                }
+                ChatPart::Image(image) => {
+                    let image = Arc::clone(image);
+                    let data_url = spawn_blocking(move || jpeg_data_url(image.as_ref(), 90))
+                        .await
+                        .map_err(|error| {
+                            ModelError::Unsupported(format!("image encoding task failed: {error}"))
+                        })??;
+                    content.push(json!({
+                        "type": "image_url",
+                        "image_url": {"url": data_url},
+                    }));
+                }
+            }
+        }
+        Ok(content)
+    }
+
+    fn parse_response(
+        &self,
+        response: HttpResponse,
+        has_schema: bool,
+    ) -> Result<ChatResponse, ModelError> {
+        let body = String::from_utf8_lossy(&response.body);
+        let CompletionResponse { choices, usage } = serde_json::from_str(&body)
+            .map_err(|_| ModelError::BadResponse(self.snippet(&body, 200)))?;
+        let choice = choices
+            .first()
+            .ok_or_else(|| ModelError::BadResponse(self.snippet(&body, 200)))?;
+        let text = choice.message.content.clone();
+        let finish_reason = choice.finish_reason.clone();
+        let json = if has_schema {
+            Some(self.parse_json(&text, finish_reason.as_deref())?)
+        } else {
+            None
+        };
+        Ok(ChatResponse {
+            text,
+            json,
+            usage: usage.into_usage(),
+            latency: response.latency,
+        })
+    }
+
+    fn parse_json(&self, content: &str, finish_reason: Option<&str>) -> Result<Value, ModelError> {
+        if let Ok(value) = serde_json::from_str(content) {
+            return Ok(value);
+        }
+        if let Some(value) = extract_json(content) {
+            return Ok(value);
+        }
+        let snippet = self.snippet(content, 200);
+        if finish_reason == Some("length") {
+            Err(ModelError::BadResponse(format!(
+                "answer was cut off: {snippet}"
+            )))
+        } else {
+            Err(ModelError::BadResponse(snippet))
+        }
+    }
+}
+
+#[async_trait]
+impl ChatModel for ChatClient {
+    fn name(&self) -> &str {
+        &self.model
+    }
+
+    async fn complete(&self, request: ChatRequest) -> Result<ChatResponse, ModelError> {
+        let has_schema = request.schema.is_some();
+        let body = self.make_body(&request).await?;
+        let response = self
+            .send(Method::POST, "/chat/completions", Some(&body))
+            .await?;
+        self.parse_response(response, has_schema)
+    }
+}
+
+fn redact(text: &str, api_key: &str, base_url: &str) -> String {
+    let mut result = text.to_string();
+    if !base_url.is_empty() {
+        result = result.replace(base_url, "[redacted]");
+        let trimmed = base_url.trim_end_matches('/');
+        if !trimmed.is_empty() && trimmed != base_url {
+            result = result.replace(trimmed, "[redacted]");
+        }
+    }
+    if !api_key.is_empty() {
+        result = result.replace(api_key, "[redacted]");
+    }
+    result
+}
+
+fn retryable_status(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS
+            | StatusCode::BAD_GATEWAY
+            | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::GATEWAY_TIMEOUT
+    )
+}
+
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    let seconds = value.trim().parse::<u64>().ok()?;
+    Some(Duration::from_secs(seconds).min(MAX_RETRY_AFTER))
+}
+
+fn retry_delay(attempt: usize, retry_after: Option<Duration>) -> Duration {
+    retry_after.unwrap_or_else(|| {
+        if attempt == 0 {
+            Duration::from_millis(500)
+        } else {
+            Duration::from_secs(2)
+        }
+    })
+}
+
+/// Find a JSON object in prose, ignoring braces and escapes inside strings.
+fn extract_json(text: &str) -> Option<Value> {
+    let mut search_start = 0;
+    while let Some(relative) = text.get(search_start..)?.find('{') {
+        let start = search_start + relative;
+        let Some(end) = balanced_object_end(text, start) else {
+            search_start = start + 1;
+            continue;
+        };
+        if let Ok(value) = serde_json::from_str(&text[start..end]) {
+            return Some(value);
+        }
+        search_start = end;
+    }
+    None
+}
+
+fn balanced_object_end(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (offset, byte) in bytes.get(start..)?.iter().copied().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else {
+                match byte {
+                    b'\\' => escaped = true,
+                    b'"' => in_string = false,
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(start + offset + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
