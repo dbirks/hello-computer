@@ -1,206 +1,159 @@
-//! One batched, closed-question request for the active waypoint.
+//! One batched, closed-question check for one follow-up.
+//!
+//! The decider never chooses what to do next; it only confirms that the
+//! screen still matches the plan and points at the target.
 
-use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use agent_types::{
     Answer, DecisionRequest, DecisionResponse, ModelError, NormPoint, Question, QuestionKind,
 };
 
-use crate::policy::{Step, StepContext, last_action_line};
+use crate::policy::StepContext;
 
-use super::{
-    SplitConfig,
-    action::{ActionChoice, make_step},
-    plan::Waypoint,
-};
+use super::{SplitConfig, plan::FollowUp};
 
-#[derive(Debug, Clone)]
-pub(crate) struct BestAnswer {
-    pub step: Step,
-    pub confidence: f64,
+pub(crate) enum Gate {
+    /// Every threshold passed; act, at `point` when the action uses one.
+    Go { point: Option<NormPoint> },
+    /// Doubt: drop the follow-ups and let the planner look again.
+    Stop { reason: &'static str },
 }
 
-pub(crate) enum Tick {
-    Advance,
-    Act(Step),
-    Escalate {
-        reason: String,
-        best: Option<BestAnswer>,
-    },
-}
-
-pub(crate) fn request(ctx: &StepContext<'_>, waypoint: &Waypoint, tries: u32) -> DecisionRequest {
-    let last = last_action_line(ctx.last);
+pub(crate) fn request(ctx: &StepContext<'_>, follow_up: &FollowUp) -> DecisionRequest {
     let window = ctx
         .window
-        .map(|window| format!("Window: {}", window.title))
-        .unwrap_or_else(|| "Window: unknown".into());
+        .map(|window| window.title.as_str())
+        .unwrap_or("unknown");
+    let target_part = if follow_up.target.is_empty() {
+        String::new()
+    } else {
+        format!(" on \"{}\"", follow_up.target)
+    };
     let state = format!(
-        "Goal: {}\n{window}\n{last}\nWaypoint tries: {tries}\nActive waypoint: {}\nTarget hint: {}\nExpected outcome: {}",
-        ctx.goal, waypoint.intent, waypoint.target_hint, waypoint.expected_outcome
+        "Goal: {}\nWindow: {}\nFollow-up: {}{target_part}\nExpected before: {}",
+        ctx.goal,
+        window,
+        follow_up.action.name(),
+        follow_up.expect
     );
+    let mut questions = vec![Question {
+        name: "expect".into(),
+        instructions: format!(
+            "Before the next step, is this visible on the screen: {}?",
+            follow_up.expect
+        ),
+        kind: QuestionKind::YesNo {
+            when_true: Some("It is clearly visible.".into()),
+            when_false: Some("It is missing or not yet visible.".into()),
+        },
+    }];
+    // A wait may carry no target, and there is nothing to cover then.
+    if !follow_up.target.is_empty() {
+        questions.push(Question {
+            name: "blocker".into(),
+            instructions: format!(
+                "Is a popup, dialog or other control covering \"{}\"?",
+                follow_up.target
+            ),
+            kind: QuestionKind::YesNo {
+                when_true: Some("Something is covering or blocking it.".into()),
+                when_false: Some("The target is visible and unobstructed.".into()),
+            },
+        });
+    }
+    if follow_up.action.uses_point() {
+        questions.push(Question {
+            name: "where".into(),
+            instructions: format!("Find \"{}\" on the screen.", follow_up.target),
+            kind: QuestionKind::Locate,
+        });
+    }
+    if follow_up.action.is_click() {
+        questions.push(Question {
+            name: "destructive".into(),
+            instructions: format!(
+                "Does \"{}\" look destructive or hard to undo, such as sending, deleting, paying or submitting?",
+                follow_up.target
+            ),
+            kind: QuestionKind::YesNo {
+                when_true: Some("It looks destructive.".into()),
+                when_false: Some("It does not look destructive.".into()),
+            },
+        });
+    }
     DecisionRequest {
-        image: std::sync::Arc::clone(&ctx.frame.image),
+        image: Arc::clone(&ctx.frame.image),
         state,
-        questions: vec![
-            Question {
-                name: "done".into(),
-                instructions: "Is the active waypoint already complete?".into(),
-                kind: QuestionKind::YesNo {
-                    when_true: Some("Its expected outcome is already visible.".into()),
-                    when_false: Some("It still needs an action.".into()),
-                },
-            },
-            Question {
-                name: "blocker".into(),
-                instructions: "Is a popup, dialog or other control covering the target?".into(),
-                kind: QuestionKind::YesNo {
-                    when_true: Some("Something is covering or blocking it.".into()),
-                    when_false: Some("The target is visible and unobstructed.".into()),
-                },
-            },
-            Question {
-                name: "next_action".into(),
-                instructions: "Choose the next action for this waypoint.".into(),
-                kind: QuestionKind::Choice {
-                    options: ActionChoice::options(waypoint),
-                },
-            },
-            Question {
-                name: "where".into(),
-                instructions: "Locate the target described by the active waypoint.".into(),
-                kind: QuestionKind::Locate,
-            },
-            Question {
-                name: "destructive".into(),
-                instructions: "Does the selected control look destructive or hard to undo?".into(),
-                kind: QuestionKind::YesNo {
-                    when_true: Some("It sends, deletes, pays for or submits something.".into()),
-                    when_false: Some("It is not visibly destructive.".into()),
-                },
-            },
-        ],
+        questions,
     }
 }
 
 pub(crate) fn interpret(
     response: &DecisionResponse,
-    waypoint: &Waypoint,
+    follow_up: &FollowUp,
     config: &SplitConfig,
-) -> Result<Tick, ModelError> {
-    let done = probability(&response.answers, &["done", "step_done"])?;
-    let blocker = probability(&response.answers, &["blocker", "blocker_present"])?;
-    let destructive = probability(&response.answers, &["destructive", "risk"])?;
-    let (choice_name, choice_confidence) = choice(&response.answers)?;
-    let choice = ActionChoice::parse(&choice_name)
-        .ok_or_else(|| ModelError::BadResponse(format!("unknown decider action: {choice_name}")))?;
-    if !ActionChoice::choices(waypoint).contains(&choice) {
-        return Err(ModelError::BadResponse(format!(
-            "decider action {choice_name} is not available for this waypoint"
-        )));
+) -> Result<Gate, ModelError> {
+    let expect = probability(response, "expect")?;
+    if expect < config.expect_threshold {
+        return Ok(Gate::Stop {
+            reason: "expectation_not_met",
+        });
     }
-    let (point, locate_confidence) = locate(&response.answers)?;
-    let locate_confidence = if choice.uses_point() {
-        unit(locate_confidence, "where")?
-    } else {
-        locate_confidence
-    };
-    let risk = waypoint.risky || destructive >= config.risk_threshold;
-
-    if done >= config.done_threshold {
-        return Ok(Tick::Advance);
+    // The blocker question is only asked when there is a target to cover.
+    if !follow_up.target.is_empty() {
+        let blocker = probability(response, "blocker")?;
+        if blocker >= config.blocker_threshold {
+            return Ok(Gate::Stop { reason: "blocker" });
+        }
     }
-    let best = if choice == ActionChoice::Escalate {
-        None
-    } else {
-        let confidence = if choice.uses_point() {
-            choice_confidence.min(locate_confidence)
-        } else {
-            choice_confidence
+    if follow_up.action.is_click() {
+        let destructive = probability(response, "destructive")?;
+        if destructive >= config.risk_threshold {
+            return Ok(Gate::Stop {
+                reason: "destructive_control",
+            });
+        }
+    }
+    if follow_up.action.uses_point() {
+        let Answer::Locate {
+            point, confidence, ..
+        } = answer(response, "where")?
+        else {
+            return Err(ModelError::BadResponse(
+                "question where did not return a location".into(),
+            ));
         };
-        Some(BestAnswer {
-            step: make_step(choice, waypoint, point, risk)?,
-            confidence,
-        })
-    };
-    if blocker >= config.blocker_threshold {
-        return Ok(Tick::Escalate {
-            reason: "blocker".into(),
-            best,
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return Err(ModelError::BadResponse("location is not finite".into()));
+        }
+        let confidence = unit(*confidence, "where")?;
+        if confidence < config.locate_threshold {
+            return Ok(Gate::Stop {
+                reason: "low_location_confidence",
+            });
+        }
+        return Ok(Gate::Go {
+            point: Some(*point),
         });
     }
-    if choice == ActionChoice::Escalate {
-        return Ok(Tick::Escalate {
-            reason: "escalate".into(),
-            best,
-        });
-    }
-    // Yes/no values are probabilities, not confidence measurements. Location
-    // confidence is irrelevant for actions that do not use a point.
-    if choice_confidence < config.confidence_threshold
-        || (choice.uses_point() && locate_confidence < config.confidence_threshold)
-    {
-        return Ok(Tick::Escalate {
-            reason: "low_confidence".into(),
-            best,
-        });
-    }
-    match best {
-        Some(best) => Ok(Tick::Act(best.step)),
-        None => Err(ModelError::BadResponse(
-            "decider returned no actionable answer".into(),
-        )),
-    }
+    Ok(Gate::Go { point: None })
 }
 
-fn probability(answers: &BTreeMap<String, Answer>, names: &[&str]) -> Result<f64, ModelError> {
-    let answer = answer(answers, names)?;
-    let Answer::YesNo { probability } = answer else {
+fn probability(response: &DecisionResponse, name: &str) -> Result<f64, ModelError> {
+    let Answer::YesNo { probability } = answer(response, name)? else {
         return Err(ModelError::BadResponse(format!(
-            "question {} did not return yes/no",
-            names[0]
+            "question {name} did not return yes/no"
         )));
     };
-    unit(*probability, names[0])
+    unit(*probability, name)
 }
 
-fn choice(answers: &BTreeMap<String, Answer>) -> Result<(String, f64), ModelError> {
-    let answer = answer(answers, &["next_action", "action"])?;
-    let Answer::Choice {
-        choice, confidence, ..
-    } = answer
-    else {
-        return Err(ModelError::BadResponse(
-            "question next_action did not return a choice".into(),
-        ));
-    };
-    Ok((choice.clone(), unit(*confidence, "next_action")?))
-}
-
-fn locate(answers: &BTreeMap<String, Answer>) -> Result<(NormPoint, f64), ModelError> {
-    let answer = answer(answers, &["where", "locate", "target"])?;
-    let Answer::Locate {
-        point, confidence, ..
-    } = answer
-    else {
-        return Err(ModelError::BadResponse(
-            "question where did not return a location".into(),
-        ));
-    };
-    if !point.x.is_finite() || !point.y.is_finite() {
-        return Err(ModelError::BadResponse("location is not finite".into()));
-    }
-    Ok((*point, *confidence))
-}
-
-fn answer<'a>(
-    answers: &'a BTreeMap<String, Answer>,
-    names: &[&str],
-) -> Result<&'a Answer, ModelError> {
-    names
-        .iter()
-        .find_map(|name| answers.get(*name))
-        .ok_or_else(|| ModelError::BadResponse(format!("missing decider answer: {}", names[0])))
+fn answer<'a>(response: &'a DecisionResponse, name: &str) -> Result<&'a Answer, ModelError> {
+    response
+        .answers
+        .get(name)
+        .ok_or_else(|| ModelError::BadResponse(format!("missing decider answer: {name}")))
 }
 
 fn unit(value: f64, name: &str) -> Result<f64, ModelError> {

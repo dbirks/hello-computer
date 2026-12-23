@@ -1,32 +1,33 @@
-//! Planner requests use the same three cache zones as DirectPolicy.
+//! The planner request: built exactly like DirectPolicy's, plus `then`.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use agent_types::{
-    ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, Effort, ModelError, Recorder, TraceEvent,
+    ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, ModelError, Recorder, TraceEvent,
 };
 
-use crate::policy::{StepContext, last_action_line};
+use crate::direct;
 
 use super::{
-    plan::{PlannerOutcome, SYSTEM_PROMPT, Waypoint, parse_response},
+    plan::{PlannerOutcome, SYSTEM_PROMPT, parse_response},
     schema::planner_schema,
 };
 
+/// One planner call: the DirectPolicy prompt zones, the same layout, and the
+/// same answer shape extended with the `then` list. Callers must make at
+/// most one of these per step, so the split policy can never be slower in
+/// planner calls than the single-model policy.
 pub(crate) async fn request(
     planner: &Arc<dyn ChatModel>,
-    ctx: &StepContext<'_>,
+    ctx: &crate::policy::StepContext<'_>,
     recorder: &dyn Recorder,
-    reason: Option<&str>,
-    final_check: bool,
-    active: Option<(&Waypoint, usize)>,
 ) -> Result<PlannerOutcome, ModelError> {
-    let text_a = goal_and_ledger(ctx);
-    let text_b = volatile_tail(ctx, reason, final_check, active);
+    let text_a = direct::goal_and_ledger(ctx.goal, ctx.ledger);
+    let text_b = direct::volatile_tail(ctx.window, ctx.last);
     let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
     recorder.record(&TraceEvent::PlannerRequest {
         tick: ctx.tick,
-        effort: effort_name(ctx.effort).into(),
+        effort: direct::effort_name(ctx.effort).into(),
         prompt,
     });
 
@@ -42,7 +43,7 @@ pub(crate) async fn request(
                 ],
             },
         ],
-        schema: Some(("waypoint_plan".into(), planner_schema())),
+        schema: Some(("next_action".into(), planner_schema())),
         effort: ctx.effort,
         max_tokens: 3000,
     };
@@ -50,60 +51,8 @@ pub(crate) async fn request(
     recorder.record(&TraceEvent::PlannerResponse {
         tick: ctx.tick,
         text: response.text.clone(),
-        latency_ms: duration_millis(response.latency),
+        latency_ms: direct::duration_millis(response.latency),
         usage: response.usage,
     });
     parse_response(&response)
-}
-
-fn goal_and_ledger(ctx: &StepContext<'_>) -> String {
-    let contents = if ctx.ledger.lines().is_empty() {
-        "Nothing yet.".to_owned()
-    } else {
-        // The placeholder remains a prefix when the first facts are appended.
-        format!("Nothing yet.\n{}", ctx.ledger.render())
-    };
-    format!("Goal: {}\n\nSo far:\n{contents}", ctx.goal)
-}
-
-fn volatile_tail(
-    ctx: &StepContext<'_>,
-    reason: Option<&str>,
-    final_check: bool,
-    active: Option<(&Waypoint, usize)>,
-) -> String {
-    let window = ctx
-        .window
-        .map(|window| format!("Window: {}", window.title))
-        .unwrap_or_else(|| "Window: unknown".into());
-    let last = last_action_line(ctx.last);
-    let mut tail = format!("{window}\n{last}");
-    if final_check {
-        tail.push_str("\nConfirm the goal using this fresh screenshot. Return done only if it is visibly met; otherwise return a revised plan or ask_user.");
-    } else if let Some((waypoint, index)) = active {
-        tail.push_str(&format!(
-            "\nActive waypoint index {}: {}. Target: {}. Expected: {}",
-            index + 1,
-            waypoint.intent,
-            waypoint.target_hint,
-            waypoint.expected_outcome
-        ));
-    }
-    if let Some(reason) = reason {
-        tail.push_str(&format!("\nEscalation reason: {reason}"));
-    }
-    tail
-}
-
-fn effort_name(effort: Effort) -> &'static str {
-    match effort {
-        Effort::None => "none",
-        Effort::Low => "low",
-        Effort::Medium => "medium",
-        Effort::High => "high",
-    }
-}
-
-fn duration_millis(duration: Duration) -> u64 {
-    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }

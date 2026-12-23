@@ -131,7 +131,8 @@ impl Policy for DirectPolicy {
     }
 }
 
-fn goal_and_ledger(goal: &str, ledger: &Ledger) -> String {
+// Shared with SplitPolicy; the zone stays byte-identical.
+pub(crate) fn goal_and_ledger(goal: &str, ledger: &Ledger) -> String {
     let contents = if ledger.lines().is_empty() {
         "Nothing yet.".to_owned()
     } else {
@@ -142,14 +143,16 @@ fn goal_and_ledger(goal: &str, ledger: &Ledger) -> String {
     format!("Goal: {goal}\n\nSo far:\n{contents}")
 }
 
-fn volatile_tail(window: Option<&WindowInfo>, last: Option<&LastAction>) -> String {
+// Shared with SplitPolicy; the tail stays byte-identical.
+pub(crate) fn volatile_tail(window: Option<&WindowInfo>, last: Option<&LastAction>) -> String {
     let window = window
         .map(|window| format!("Window: {}", window.title))
         .unwrap_or_else(|| "Window: unknown".into());
     format!("{}\n{}", window, last_action_line(last))
 }
 
-fn effort_name(effort: Effort) -> &'static str {
+// Shared with SplitPolicy.
+pub(crate) fn effort_name(effort: Effort) -> &'static str {
     match effort {
         Effort::None => "none",
         Effort::Low => "low",
@@ -158,11 +161,13 @@ fn effort_name(effort: Effort) -> &'static str {
     }
 }
 
-fn duration_millis(duration: std::time::Duration) -> u64 {
+// Shared with SplitPolicy.
+pub(crate) fn duration_millis(duration: std::time::Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
-fn next_action_schema() -> Value {
+// Shared with SplitPolicy, which extends it with `then`.
+pub(crate) fn next_action_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
@@ -234,7 +239,12 @@ fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
         Some(value) => value.clone(),
         None => response_json(&response.text)?,
     };
-    let parsed: NextAction = serde_json::from_value(value)
+    parse_step_value(&value)
+}
+
+// Shared with SplitPolicy, which strips its `then` field first.
+pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
+    let parsed: NextAction = serde_json::from_value(value.clone())
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
     let at = NormPoint::from_thousandths(parsed.x as f64, parsed.y as f64);
     let note = (!parsed.progress.trim().is_empty()).then_some(parsed.progress.clone());
@@ -365,7 +375,8 @@ fn act(action: Action, target: String, note: Option<String>, risk: bool) -> Step
     }
 }
 
-fn response_json(text: &str) -> Result<Value, ModelError> {
+// Shared with SplitPolicy.
+pub(crate) fn response_json(text: &str) -> Result<Value, ModelError> {
     if let Ok(value) = serde_json::from_str(text) {
         return Ok(value);
     }

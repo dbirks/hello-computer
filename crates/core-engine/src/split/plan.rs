@@ -1,160 +1,323 @@
-//! Planner response validation and the state captured with a plan.
+//! The planner answer: the DirectPolicy answer plus a short `then` list.
 
-use agent_types::{ChatResponse, Effort, KeyCombo, ModelError};
+use agent_types::{Action, ChatResponse, KeyCombo, ModelError, MouseButton, NormPoint};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{ledger::Ledger, policy::StepContext};
+use crate::{direct, ledger::Ledger, policy::Step};
 
 use super::schema::validate_shape;
 
-/// Stable instructions shared by initial planning, replanning and confirmation.
-pub const SYSTEM_PROMPT: &str = r#"You plan a Linux desktop task from the goal, ledger and current screenshot. Return 1-6 ordered waypoints, or done, or ask_user. Each waypoint describes an intent, a target hint, an expected visible outcome, optional planner-supplied text or key, a max_ticks budget, and whether it is risky (sends, deletes, pays for or submits something hard to undo). Do not emit pixel coordinates or choose the next action. Use done only when the screenshot proves the goal is met; use ask_user only when the user must supply information or a decision. Keep the plan short and adaptable to what the screen actually shows."#;
+/// The DirectPolicy prompt, byte for byte, plus the follow-up instructions.
+/// A test pins the prefix, so the two prompts cannot drift apart silently.
+pub const SYSTEM_PROMPT: &str = r#"You operate a Linux desktop for a user. Each turn you see the goal, what has happened so far, and one current screenshot. Choose the single next action.
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Waypoint {
-    pub intent: String,
-    pub target_hint: String,
-    pub expected_outcome: String,
+- Judge from the screenshot, not from what you expected to happen.
+- If something covers what you need, such as a cookie banner or popup, deal with it first.
+- Click a text field before typing in it. Typing goes to whatever has focus.
+- Some controls appear only when the pointer is over their row or card. Hover to reveal them.
+- If an action did not work, try a different way instead of repeating it.
+- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide.
+- Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
+
+Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the target.
+
+In `then` you may list up to four follow-up steps that can be done without looking at the screen again; each has one action and one visible target, plus `expect` (what must be visible before doing it), `risky`, and `text` or `amount` when the action needs them. Only list follow-ups you are sure of; clicking a field and then typing into it is a good example. An empty `then` list is fine."#;
+
+/// The planner may never list more follow-ups than this.
+pub(crate) const MAX_FOLLOW_UPS: usize = 4;
+
+/// The actions a follow-up may use. `done` and `ask_user` are planner-only:
+/// a follow-up runs on a decider check, and only a planner call that saw the
+/// current screen may end the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FollowUpAction {
+    Click,
+    DoubleClick,
+    RightClick,
+    Hover,
+    Type,
+    Key,
+    ScrollDown,
+    ScrollUp,
+    Wait,
+}
+
+impl FollowUpAction {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        match name {
+            "click" => Some(Self::Click),
+            "double_click" => Some(Self::DoubleClick),
+            "right_click" => Some(Self::RightClick),
+            "hover" => Some(Self::Hover),
+            "type" => Some(Self::Type),
+            "key" => Some(Self::Key),
+            "scroll_down" => Some(Self::ScrollDown),
+            "scroll_up" => Some(Self::ScrollUp),
+            "wait" => Some(Self::Wait),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Click => "click",
+            Self::DoubleClick => "double_click",
+            Self::RightClick => "right_click",
+            Self::Hover => "hover",
+            Self::Type => "type",
+            Self::Key => "key",
+            Self::ScrollDown => "scroll_down",
+            Self::ScrollUp => "scroll_up",
+            Self::Wait => "wait",
+        }
+    }
+
+    /// True when the action acts at a point, so the decider must locate the
+    /// target and the run clicks at the located point.
+    pub(crate) fn uses_point(self) -> bool {
+        matches!(
+            self,
+            Self::Click
+                | Self::DoubleClick
+                | Self::RightClick
+                | Self::Hover
+                | Self::ScrollDown
+                | Self::ScrollUp
+        )
+    }
+
+    /// True when the decider should also ask whether the control looks
+    /// destructive. Only clicks can send, delete, pay or submit.
+    pub(crate) fn is_click(self) -> bool {
+        matches!(self, Self::Click | Self::DoubleClick | Self::RightClick)
+    }
+}
+
+/// One follow-up step the planner is sure about.
+#[derive(Debug, Clone)]
+pub(crate) struct FollowUp {
+    pub action: FollowUpAction,
+    pub target: String,
+    /// The text to type, validated non-empty.
     pub text: Option<String>,
-    pub key: Option<String>,
-    pub max_ticks: u32,
+    /// The parsed key combination, validated at parse time.
+    pub key: Option<KeyCombo>,
+    /// Scroll notches or wait milliseconds; `None` uses the default.
+    pub amount: Option<i64>,
+    pub expect: String,
     pub risky: bool,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct PlanState {
-    pub waypoints: Vec<Waypoint>,
-    pub active: usize,
-    pub ticks: u32,
-    pub updates: Vec<String>,
-    pub effort: Effort,
-    pub confirm: bool,
+impl FollowUp {
+    /// The default scroll amount in notches, matching DirectPolicy's fixed 5.
+    const DEFAULT_SCROLL: i32 = 5;
+    /// The default wait in milliseconds, matching DirectPolicy's fixed 1000.
+    const DEFAULT_WAIT_MS: u64 = 1000;
+
+    /// Builds the action to run. `point` is the decider's located point; the
+    /// gate only supplies one for actions that use a point, and this method
+    /// errors on any mismatch rather than guessing a coordinate.
+    pub(crate) fn step(&self, point: Option<NormPoint>) -> Result<Step, ModelError> {
+        let action = match (self.action, point) {
+            (FollowUpAction::Click, Some(at)) => Action::Click {
+                at,
+                button: MouseButton::Left,
+                count: 1,
+            },
+            (FollowUpAction::DoubleClick, Some(at)) => Action::Click {
+                at,
+                button: MouseButton::Left,
+                count: 2,
+            },
+            (FollowUpAction::RightClick, Some(at)) => Action::Click {
+                at,
+                button: MouseButton::Right,
+                count: 1,
+            },
+            (FollowUpAction::Hover, Some(at)) => Action::Hover { at },
+            (FollowUpAction::ScrollDown, Some(at)) => Action::Scroll {
+                at,
+                dx: 0,
+                dy: self.scroll_amount(),
+            },
+            (FollowUpAction::ScrollUp, Some(at)) => Action::Scroll {
+                at,
+                dx: 0,
+                dy: -self.scroll_amount(),
+            },
+            (FollowUpAction::Type, None) => Action::Type {
+                // Parse rejected empty text; the fallback keeps this total.
+                text: self.text.clone().unwrap_or_default(),
+            },
+            (FollowUpAction::Key, None) => {
+                let combo = self.key.clone().ok_or_else(|| {
+                    ModelError::BadResponse("follow-up key action without a key".into())
+                })?;
+                Action::Press { combo }
+            }
+            (FollowUpAction::Wait, None) => Action::Wait { ms: self.wait_ms() },
+            (action, point) => {
+                return Err(ModelError::BadResponse(format!(
+                    "follow-up {} got an unusable point {point:?}",
+                    action.name()
+                )));
+            }
+        };
+        Ok(Step::Act {
+            action,
+            target: self.target.clone(),
+            note: None,
+            // A risky follow-up is dropped before it ever reaches this point.
+            risk: false,
+        })
+    }
+
+    fn scroll_amount(&self) -> i32 {
+        self.amount
+            .and_then(|amount| i32::try_from(amount).ok())
+            .filter(|amount| *amount > 0)
+            .unwrap_or(Self::DEFAULT_SCROLL)
+    }
+
+    fn wait_ms(&self) -> u64 {
+        self.amount
+            .and_then(|amount| u64::try_from(amount).ok())
+            .filter(|ms| *ms > 0)
+            .unwrap_or(Self::DEFAULT_WAIT_MS)
+    }
 }
 
-impl PlanState {
-    pub(crate) fn new(waypoints: Vec<Waypoint>, ctx: &StepContext<'_>) -> Self {
-        Self {
-            waypoints,
-            active: 0,
-            ticks: 0,
-            updates: user_updates(ctx.ledger),
-            effort: ctx.effort,
-            confirm: false,
-        }
-    }
+/// The follow-ups still to run, in planner order.
+#[derive(Debug, Default)]
+pub(crate) struct PlanState {
+    pub follow_ups: Vec<FollowUp>,
 }
 
 #[derive(Debug)]
 pub(crate) enum PlannerOutcome {
-    Plan(Vec<Waypoint>),
+    Act {
+        step: Step,
+        follow_ups: Vec<FollowUp>,
+    },
     Done(String),
     AskUser(String),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PlannerAnswer {
-    kind: PlannerKind,
-    #[serde(default)]
-    message: Option<String>,
-    #[serde(default)]
-    waypoints: Option<Vec<Waypoint>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum PlannerKind {
-    Plan,
-    Done,
-    AskUser,
 }
 
 pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, ModelError> {
     let value = match &response.json {
         Some(value) => value.clone(),
-        None => response_json(&response.text)?,
+        None => direct::response_json(&response.text)?,
     };
     validate_shape(&value)?;
-    let answer: PlannerAnswer = serde_json::from_value(value)
+    let follow_ups = parse_then(&value)?;
+    // DirectPolicy parsing sees the answer without `then`, so the main action
+    // is validated exactly as in the single-model policy.
+    let mut action_value = value;
+    if let Some(object) = action_value.as_object_mut() {
+        object.remove("then");
+    }
+    let step = direct::parse_step_value(&action_value)?;
+    Ok(match step {
+        Step::Act { .. } => PlannerOutcome::Act { step, follow_ups },
+        // done and ask_user end the run, so any follow-ups are dropped.
+        Step::Done { message } => PlannerOutcome::Done(message),
+        Step::AskUser { question } => PlannerOutcome::AskUser(question),
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThenItem {
+    // Every field is optional here so a prose answer with a null value gets
+    // a clear error below instead of a serde type mismatch. The schema
+    // requires all six fields for strict servers.
+    #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    amount: Option<i64>,
+    #[serde(default)]
+    expect: Option<String>,
+    #[serde(default)]
+    risky: Option<bool>,
+}
+
+fn parse_then(value: &Value) -> Result<Vec<FollowUp>, ModelError> {
+    let Some(items) = value.get("then").and_then(Value::as_array) else {
+        // A strict server sends an empty array; null is accepted as empty.
+        return Ok(Vec::new());
+    };
+    if items.len() > MAX_FOLLOW_UPS {
+        return Err(ModelError::BadResponse(format!(
+            "planner must return at most {MAX_FOLLOW_UPS} follow-ups"
+        )));
+    }
+    items.iter().map(parse_follow_up).collect()
+}
+
+fn parse_follow_up(value: &Value) -> Result<FollowUp, ModelError> {
+    let item: ThenItem = serde_json::from_value(value.clone())
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
-    let PlannerAnswer {
-        kind,
-        message,
-        waypoints,
-    } = answer;
-    match kind {
-        PlannerKind::Plan => {
-            let waypoints = waypoints.ok_or_else(|| {
-                ModelError::BadResponse("plan response is missing waypoints".into())
-            })?;
-            validate_waypoints(waypoints).map(PlannerOutcome::Plan)
-        }
-        PlannerKind::Done => {
-            validate_optional_waypoints(waypoints)?;
-            message_text(message).map(PlannerOutcome::Done)
-        }
-        PlannerKind::AskUser => {
-            validate_optional_waypoints(waypoints)?;
-            message_text(message).map(PlannerOutcome::AskUser)
-        }
-    }
-}
-
-fn message_text(message: Option<String>) -> Result<String, ModelError> {
-    message
-        .filter(|text| !text.trim().is_empty())
-        .ok_or_else(|| ModelError::BadResponse("planner response is missing a message".into()))
-}
-
-fn validate_optional_waypoints(waypoints: Option<Vec<Waypoint>>) -> Result<(), ModelError> {
-    if let Some(waypoints) = waypoints {
-        validate_waypoint_values(&waypoints)?;
-    }
-    Ok(())
-}
-
-fn validate_waypoints(waypoints: Vec<Waypoint>) -> Result<Vec<Waypoint>, ModelError> {
-    if waypoints.is_empty() {
+    let action_name = item
+        .action
+        .ok_or_else(|| ModelError::BadResponse("follow-up is missing an action".into()))?;
+    let action = FollowUpAction::parse(&action_name).ok_or_else(|| {
+        ModelError::BadResponse(format!("unknown follow-up action: {action_name}"))
+    })?;
+    let expect = item
+        .expect
+        .filter(|expect| !expect.trim().is_empty())
+        .ok_or_else(|| ModelError::BadResponse("follow-up expect cannot be empty".into()))?;
+    // A wait has nothing to cover or locate, so it may carry no target; every
+    // other action needs one the decider can ask about.
+    let target = item.target.unwrap_or_default();
+    if action != FollowUpAction::Wait && target.trim().is_empty() {
         return Err(ModelError::BadResponse(
-            "plan response must contain at least one waypoint".into(),
+            "follow-up target cannot be empty".into(),
         ));
     }
-    validate_waypoint_values(&waypoints)?;
-    Ok(waypoints)
-}
-
-fn validate_waypoint_values(waypoints: &[Waypoint]) -> Result<(), ModelError> {
-    if waypoints.len() > 6 {
-        return Err(ModelError::BadResponse(
-            "planner must return at most 6 waypoints".into(),
-        ));
+    let mut key = None;
+    if action.uses_text() && item.text.as_ref().is_none_or(|text| text.trim().is_empty()) {
+        return Err(ModelError::BadResponse(format!(
+            "{} follow-up requires text",
+            action.name()
+        )));
     }
-    for waypoint in waypoints {
-        if waypoint.max_ticks == 0 {
-            return Err(ModelError::BadResponse(
-                "waypoint max_ticks must be at least 1".into(),
-            ));
-        }
-        if waypoint
+    if action == FollowUpAction::Key {
+        let combo = item
             .text
-            .as_ref()
-            .is_some_and(|text| text.trim().is_empty())
-        {
-            return Err(ModelError::BadResponse(
-                "waypoint text cannot be empty".into(),
-            ));
-        }
-        if let Some(key) = &waypoint.key
-            && key.parse::<KeyCombo>().is_err()
-        {
-            return Err(ModelError::BadResponse("invalid waypoint key combo".into()));
-        }
+            .as_deref()
+            .map(str::trim)
+            .and_then(|text| text.parse::<KeyCombo>().ok())
+            .ok_or_else(|| ModelError::BadResponse("invalid follow-up key combo".into()))?;
+        key = Some(combo);
     }
-    Ok(())
+    Ok(FollowUp {
+        action,
+        target,
+        text: item.text,
+        key,
+        amount: item.amount,
+        expect,
+        // A null risky is malformed, but the decider's destructive question
+        // still guards every click, so running it is not a safety hole.
+        risky: item.risky.unwrap_or(false),
+    })
 }
 
+impl FollowUpAction {
+    /// True when the action needs the planner's `text`.
+    fn uses_text(self) -> bool {
+        matches!(self, Self::Type | Self::Key)
+    }
+}
+
+/// The `UserUpdate:` lines currently in the ledger. Comparing this list with
+/// the one seen at the last planner call detects a user correction.
 pub(crate) fn user_updates(ledger: &Ledger) -> Vec<String> {
     ledger
         .lines()
@@ -162,23 +325,4 @@ pub(crate) fn user_updates(ledger: &Ledger) -> Vec<String> {
         .filter(|line| line.starts_with("UserUpdate:"))
         .cloned()
         .collect()
-}
-
-fn response_json(text: &str) -> Result<Value, ModelError> {
-    if let Ok(value) = serde_json::from_str(text) {
-        return Ok(value);
-    }
-    let start = text
-        .find('{')
-        .ok_or_else(|| ModelError::BadResponse("planner response did not contain JSON".into()))?;
-    let end = text
-        .rfind('}')
-        .ok_or_else(|| ModelError::BadResponse("planner response did not contain JSON".into()))?;
-    if end < start {
-        return Err(ModelError::BadResponse(
-            "planner response contained malformed JSON".into(),
-        ));
-    }
-    serde_json::from_str(&text[start..=end])
-        .map_err(|error| ModelError::BadResponse(error.to_string()))
 }

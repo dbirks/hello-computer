@@ -1,241 +1,148 @@
-//! The state machine connecting planning, fast ticks and escalation.
+//! The state machine connecting the planner and the follow-up gate.
+//!
+//! Every step makes at most one planner call and at most one decider call,
+//! so the split policy is never slower than the single-model policy.
 
 use std::time::Duration;
 
-use agent_types::{Effort, ModelError, Recorder, TraceEvent};
+use agent_types::{ModelError, Recorder, TraceEvent};
 
 use crate::policy::{Step, StepContext};
 
 use super::{
     SplitPolicy, decide,
-    decide::BestAnswer,
-    fallback::fallback,
-    plan::{PlanState, PlannerOutcome, Waypoint, user_updates},
+    plan::{PlanState, PlannerOutcome, user_updates},
     planner,
 };
-
-const MAX_PLANNER_CALLS: usize = 2;
 
 pub(crate) async fn next_step(
     policy: &mut SplitPolicy,
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
-    let mut planner_calls = 0usize;
-    let mut pending: Option<(String, Option<ModelError>)> = None;
-    let mut best_answer: Option<BestAnswer> = None;
+    let mut drop_reason: Option<String> = None;
 
-    loop {
-        if let Some((reason, error)) = pending.take() {
-            recorder.record(&TraceEvent::Escalation {
-                tick: ctx.tick,
-                reason: reason.clone(),
+    // 1. A user correction invalidates everything the plan decided.
+    if user_updates(ctx.ledger) != policy.updates {
+        if !policy.follow_ups().is_empty() {
+            drop_reason = Some("user_correction".into());
+        }
+        policy.clear_follow_ups();
+    }
+
+    // 2. The last action must have done something the decider can see. The
+    //    engine only measures a reliable change fraction around a point, so
+    //    this gate covers clicks, hovers and scrolls; typing is covered by
+    //    the follow-up's own expectation instead.
+    if drop_reason.is_none() && !policy.follow_ups().is_empty() {
+        let stale = match ctx.last {
+            None => true,
+            Some(last) => {
+                let point_action = crate::policy::action_point(&last.action).is_some();
+                point_action && !crate::direct::screen_changed(last)
+            }
+        };
+        if stale {
+            drop_reason = Some(if ctx.last.is_none() {
+                "previous_action_not_run".into()
+            } else {
+                "action_changed_nothing".into()
             });
-            if reason == "user_correction" {
-                best_answer = None;
-            }
-            if planner_calls >= MAX_PLANNER_CALLS {
-                return fallback(policy, reason, error, best_answer, ctx.effort);
-            }
-            planner_calls += 1;
-            let active = active_waypoint(policy);
-            let active_ref = active.as_ref().map(|(waypoint, index)| (waypoint, *index));
-            let outcome = planner::request(
-                &policy.planner,
-                &ctx,
-                recorder,
-                Some(&reason),
-                false,
-                active_ref,
-            )
-            .await?;
-            if let Some(step) = apply_outcome(policy, outcome, &ctx) {
-                return Ok(step);
-            }
-            continue;
+            policy.clear_follow_ups();
         }
+    }
 
-        let updates = user_updates(ctx.ledger);
-        let correction = match policy.plan.as_ref() {
-            Some(plan) => plan.updates != updates,
-            None => !policy.last_updates.is_empty() && policy.last_updates != updates,
-        };
-        if correction {
-            pending = Some(("user_correction".into(), None));
-            continue;
-        }
-        let effort_raised = policy
-            .plan
-            .as_ref()
-            .is_some_and(|plan| effort_rank(ctx.effort) > effort_rank(plan.effort));
-        if effort_raised {
-            pending = Some(("effort_raised".into(), None));
-            continue;
-        }
+    // 3. A risky follow-up is never run: drop it and everything after it so
+    //    the planner looks again before anything destructive happens.
+    if drop_reason.is_none()
+        && policy
+            .follow_ups()
+            .first()
+            .is_some_and(|follow_up| follow_up.risky)
+    {
+        drop_reason = Some("risky_follow_up".into());
+        policy.clear_follow_ups();
+    }
 
-        if policy.plan.is_none() {
-            if planner_calls >= MAX_PLANNER_CALLS {
-                return fallback(
-                    policy,
-                    "planner_call_cap".into(),
-                    None,
-                    best_answer,
-                    ctx.effort,
-                );
-            }
-            planner_calls += 1;
-            let outcome =
-                planner::request(&policy.planner, &ctx, recorder, None, false, None).await?;
-            if let Some(step) = apply_outcome(policy, outcome, &ctx) {
-                return Ok(step);
-            }
-            continue;
-        }
-
-        if policy.plan.as_ref().is_some_and(|plan| plan.confirm) {
-            if planner_calls >= MAX_PLANNER_CALLS {
-                return fallback(
-                    policy,
-                    "confirmation_cap".into(),
-                    None,
-                    best_answer,
-                    ctx.effort,
-                );
-            }
-            planner_calls += 1;
-            let active = active_waypoint(policy);
-            let active_ref = active.as_ref().map(|(waypoint, index)| (waypoint, *index));
-            let outcome =
-                planner::request(&policy.planner, &ctx, recorder, None, true, active_ref).await?;
-            if let Some(step) = apply_outcome(policy, outcome, &ctx) {
-                return Ok(step);
-            }
-            continue;
-        }
-
-        let Some(plan) = policy.plan.as_ref() else {
-            continue;
-        };
-        let Some(waypoint) = plan.waypoints.get(plan.active).cloned() else {
-            if let Some(plan) = policy.plan.as_mut() {
-                plan.confirm = true;
-            }
-            continue;
-        };
-        let tries = plan.ticks;
-        if tries >= waypoint.max_ticks {
-            pending = Some(("max_ticks".into(), None));
-            continue;
-        }
-
-        let response = match policy
+    // 4. One batched decider request per follow-up, on the fresh screenshot.
+    let mut gate = None;
+    if drop_reason.is_none()
+        && let Some(follow_up) = policy.follow_ups().first().cloned()
+    {
+        match policy
             .decider
-            .decide(decide::request(&ctx, &waypoint, tries))
+            .decide(decide::request(&ctx, &follow_up))
             .await
         {
-            Ok(response) => response,
-            Err(error) => {
-                pending = Some(("decider_error".into(), Some(error)));
-                continue;
-            }
-        };
-        recorder.record(&TraceEvent::DeciderTick {
-            tick: ctx.tick,
-            answers: response.answers.clone(),
-            latency_ms: duration_millis(response.latency),
-            usage: response.usage,
-        });
-        let tick = match decide::interpret(&response, &waypoint, &policy.config) {
-            Ok(tick) => tick,
-            Err(error) => {
-                pending = Some(("decider_error".into(), Some(error)));
-                continue;
-            }
-        };
-        match tick {
-            decide::Tick::Advance => {
-                advance(policy, ctx.effort);
-                best_answer = None;
-                // The current frame is still fresh: no action occurred since
-                // it was captured, so the next waypoint can use it directly.
-                continue;
-            }
-            decide::Tick::Act(step) => {
-                if let Some(plan) = policy.plan.as_mut() {
-                    plan.ticks = plan.ticks.saturating_add(1);
-                    plan.effort = ctx.effort;
-                }
-                return Ok(step);
-            }
-            decide::Tick::Escalate { reason, best } => {
-                if let Some(candidate) = best {
-                    let replace = best_answer
-                        .as_ref()
-                        .is_none_or(|current| candidate.confidence > current.confidence);
-                    if replace {
-                        best_answer = Some(candidate);
+            Ok(response) => {
+                recorder.record(&TraceEvent::DeciderTick {
+                    tick: ctx.tick,
+                    answers: response.answers.clone(),
+                    latency_ms: duration_millis(response.latency),
+                    usage: response.usage,
+                });
+                match decide::interpret(&response, &follow_up, &policy.config) {
+                    Ok(gate_answer) => gate = Some(gate_answer),
+                    Err(_) => {
+                        drop_reason = Some("decider_error".into());
+                        policy.clear_follow_ups();
                     }
                 }
-                pending = Some((reason, None));
+            }
+            Err(_) => {
+                drop_reason = Some("decider_error".into());
+                policy.clear_follow_ups();
             }
         }
     }
+
+    match gate {
+        Some(decide::Gate::Go { point }) => {
+            let follow_up = policy
+                .take_first_follow_up()
+                .ok_or_else(|| ModelError::BadResponse("follow-up vanished".into()))?;
+            return follow_up.step(point);
+        }
+        Some(decide::Gate::Stop { reason }) => {
+            // Drop the remaining follow-ups before the planner call, so a
+            // failed replan can never gate the same follow-up twice.
+            policy.clear_follow_ups();
+            drop_reason = Some(reason.into());
+        }
+        None => {}
+    }
+
+    if let Some(reason) = drop_reason {
+        recorder.record(&TraceEvent::Escalation {
+            tick: ctx.tick,
+            reason,
+        });
+    }
+    plan_call(policy, ctx, recorder).await
 }
 
-fn active_waypoint(policy: &SplitPolicy) -> Option<(Waypoint, usize)> {
-    let plan = policy.plan.as_ref()?;
-    let index = if plan.confirm {
-        plan.waypoints.len().saturating_sub(1)
-    } else {
-        plan.active
-    };
-    plan.waypoints
-        .get(index)
-        .cloned()
-        .map(|waypoint| (waypoint, index))
-}
-
-fn apply_outcome(
+/// One normal planner call on the current screen, replacing any plan. This is
+/// the only place the planner is called, so a step can never replan twice.
+async fn plan_call(
     policy: &mut SplitPolicy,
-    outcome: PlannerOutcome,
-    ctx: &StepContext<'_>,
-) -> Option<Step> {
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+) -> Result<Step, ModelError> {
+    let outcome = planner::request(&policy.planner, &ctx, recorder).await?;
+    policy.updates = user_updates(ctx.ledger);
     match outcome {
-        PlannerOutcome::Plan(waypoints) => {
-            policy.last_updates = user_updates(ctx.ledger);
-            policy.plan = Some(PlanState::new(waypoints, ctx));
-            None
+        PlannerOutcome::Act { step, follow_ups } => {
+            policy.plan = Some(PlanState { follow_ups });
+            Ok(step)
         }
         PlannerOutcome::Done(message) => {
             policy.plan = None;
-            policy.last_updates = user_updates(ctx.ledger);
-            Some(Step::Done { message })
+            Ok(Step::Done { message })
         }
         PlannerOutcome::AskUser(question) => {
             policy.plan = None;
-            policy.last_updates = user_updates(ctx.ledger);
-            Some(Step::AskUser { question })
+            Ok(Step::AskUser { question })
         }
-    }
-}
-
-fn advance(policy: &mut SplitPolicy, effort: Effort) {
-    if let Some(plan) = policy.plan.as_mut() {
-        plan.active = plan.active.saturating_add(1);
-        plan.ticks = 0;
-        plan.effort = effort;
-        if plan.active >= plan.waypoints.len() {
-            plan.confirm = true;
-        }
-    }
-}
-
-fn effort_rank(effort: Effort) -> u8 {
-    match effort {
-        Effort::None => 0,
-        Effort::Low => 1,
-        Effort::Medium => 2,
-        Effort::High => 3,
     }
 }
 

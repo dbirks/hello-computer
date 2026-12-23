@@ -1,9 +1,8 @@
-//! Planner/decider policy with a small, inspectable waypoint plan.
+//! Planner/decider policy: the planner picks the actions, a fast decider
+//! checks each follow-up on a fresh screenshot.
 
-mod action;
 mod decide;
 mod executor;
-mod fallback;
 mod plan;
 mod planner;
 mod policy;
@@ -15,30 +14,33 @@ pub use policy::SplitPolicy;
 /// Alias with an explicit name for callers that host several policies.
 pub const SPLIT_SYSTEM_PROMPT: &str = SYSTEM_PROMPT;
 
-/// Thresholds used by the fast decider.
+/// Thresholds for the follow-up gate. Every value is a probability or a
+/// confidence from the decider, from 0 to 1.
 ///
-/// Valen supplies calibrated probabilities; ChatDecider supplies guesses.
-/// A probability is not a confidence score, so low-confidence escalation uses
-/// only the explicit choice/location confidence fields.
+/// The planner decides what to do; the decider only confirms that the screen
+/// still matches the plan and points at the target. Any answer below a
+/// threshold is doubt: the follow-ups are dropped and the planner looks
+/// again. Valen supplies calibrated probabilities; other deciders supply
+/// guesses, so the same thresholds apply to both.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SplitConfig {
-    /// Minimum probability that the active waypoint is already complete.
-    pub done_threshold: f64,
-    /// Minimum probability that a popup or other control blocks the target.
+    /// Minimum probability that a follow-up's expectation is visible.
+    pub expect_threshold: f64,
+    /// Maximum probability that something covers the follow-up's target.
     pub blocker_threshold: f64,
-    /// Minimum probability that the selected control looks destructive.
+    /// Minimum confidence for a located target point.
+    pub locate_threshold: f64,
+    /// Minimum probability that a clicked control looks destructive.
     pub risk_threshold: f64,
-    /// Minimum confidence for choice and location answers. Lower values escalate.
-    pub confidence_threshold: f64,
 }
 
 impl Default for SplitConfig {
     fn default() -> Self {
         Self {
-            done_threshold: 0.80,
+            expect_threshold: 0.70,
             blocker_threshold: 0.50,
+            locate_threshold: 0.60,
             risk_threshold: 0.50,
-            confidence_threshold: 0.60,
         }
     }
 }

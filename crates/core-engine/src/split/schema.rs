@@ -1,74 +1,90 @@
-//! Flat, strict-mode-friendly planner schema and required-field checks.
+//! The planner schema: the DirectPolicy schema plus the `then` list.
 
 use agent_types::ModelError;
 use serde_json::{Map, Value, json};
 
+use crate::direct;
+
+/// Every key a follow-up item must carry, even when its value is null.
+const THEN_FIELDS: [&str; 6] = ["action", "target", "text", "amount", "expect", "risky"];
+
+/// The DirectPolicy answer plus `then`. Strict servers need every key
+/// present, so the follow-up fields are nullable rather than optional.
+#[must_use]
 pub(crate) fn planner_schema() -> Value {
-    let waypoint = json!({
-        "type": "object",
-        "properties": {
-            "intent": {"type": ["string", "null"]},
-            "target_hint": {"type": ["string", "null"]},
-            "expected_outcome": {"type": ["string", "null"]},
-            "text": {"type": ["string", "null"]},
-            "key": {"type": ["string", "null"]},
-            "max_ticks": {"type": ["integer", "null"], "minimum": 1},
-            "risky": {"type": ["boolean", "null"]}
-        },
-        "required": [
-            "intent",
-            "target_hint",
-            "expected_outcome",
-            "text",
-            "key",
-            "max_ticks",
-            "risky"
-        ],
-        "additionalProperties": false
-    });
+    let mut schema = direct::next_action_schema();
+    let Some(properties) = schema
+        .as_object_mut()
+        .and_then(|object| object.get_mut("properties"))
+        .and_then(Value::as_object_mut)
+    else {
+        // next_action_schema always nests a properties object; keep the
+        // schema unchanged rather than panicking if that stops being true.
+        return schema;
+    };
+    properties.insert("then".into(), then_schema());
+    let Some(required) = schema
+        .as_object_mut()
+        .and_then(|object| object.get_mut("required"))
+        .and_then(Value::as_array_mut)
+    else {
+        return schema;
+    };
+    required.push(json!("then"));
+    schema
+}
+
+fn then_schema() -> Value {
     json!({
-        "type": "object",
-        "properties": {
-            "kind": {
-                "type": ["string", "null"],
-                "enum": ["plan", "done", "ask_user", null]
+        "type": ["array", "null"],
+        "maxItems": 4,
+        "items": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "click",
+                        "double_click",
+                        "right_click",
+                        "hover",
+                        "type",
+                        "key",
+                        "scroll_down",
+                        "scroll_up",
+                        "wait"
+                    ]
+                },
+                "target": { "type": "string" },
+                "text": { "type": "string" },
+                "amount": { "type": "integer" },
+                "expect": { "type": "string" },
+                "risky": { "type": "boolean" }
             },
-            "message": {"type": ["string", "null"]},
-            "waypoints": {
-                "type": ["array", "null"],
-                "maxItems": 6,
-                "items": waypoint
-            }
-        },
-        "required": ["kind", "message", "waypoints"],
-        "additionalProperties": false
+            "required": ["action", "target", "text", "amount", "expect", "risky"],
+            "additionalProperties": false
+        }
     })
 }
 
-/// Strict servers need every key present, even when its value is null. Check
-/// that shape here as well as validating the semantic values in `plan.rs`.
+/// Check the shape strict mode promises: every top-level key and every
+/// follow-up key present. Semantic values are validated in `plan.rs`.
 pub(crate) fn validate_shape(value: &Value) -> Result<(), ModelError> {
     let object = value
         .as_object()
         .ok_or_else(|| ModelError::BadResponse("planner response is not an object".into()))?;
-    require_fields(object, &["kind", "message", "waypoints"])?;
-    if let Some(waypoints) = object.get("waypoints").and_then(Value::as_array) {
-        for waypoint in waypoints {
-            let object = waypoint
+    require_fields(
+        object,
+        &[
+            "seen", "progress", "action", "target", "x", "y", "text", "risky", "then",
+        ],
+    )?;
+    if let Some(items) = object.get("then").and_then(Value::as_array) {
+        for item in items {
+            let object = item
                 .as_object()
-                .ok_or_else(|| ModelError::BadResponse("waypoint is not an object".into()))?;
-            require_fields(
-                object,
-                &[
-                    "intent",
-                    "target_hint",
-                    "expected_outcome",
-                    "text",
-                    "key",
-                    "max_ticks",
-                    "risky",
-                ],
-            )?;
+                .ok_or_else(|| ModelError::BadResponse("follow-up is not an object".into()))?;
+            require_fields(object, &THEN_FIELDS)?;
         }
     }
     Ok(())

@@ -10,7 +10,7 @@ use crate::policy::{Policy, Step, StepContext};
 
 use super::{
     SplitConfig, executor,
-    plan::{PlanState, SYSTEM_PROMPT},
+    plan::{FollowUp, PlanState, SYSTEM_PROMPT},
 };
 
 pub struct SplitPolicy {
@@ -18,7 +18,9 @@ pub struct SplitPolicy {
     pub(crate) decider: Arc<dyn Decider>,
     pub(crate) config: SplitConfig,
     pub(crate) plan: Option<PlanState>,
-    pub(crate) last_updates: Vec<String>,
+    /// The `UserUpdate:` lines seen at the last planner call. A new line
+    /// means the user corrected the run, so the follow-ups are stale.
+    pub(crate) updates: Vec<String>,
 }
 
 impl fmt::Debug for SplitPolicy {
@@ -27,6 +29,10 @@ impl fmt::Debug for SplitPolicy {
             .field("planner", &self.planner.name())
             .field("decider", &self.decider.name())
             .field("config", &self.config)
+            .field(
+                "follow_ups",
+                &self.plan.as_ref().map_or(0, |plan| plan.follow_ups.len()),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -43,8 +49,30 @@ impl SplitPolicy {
             decider,
             config,
             plan: None,
-            last_updates: Vec::new(),
+            updates: Vec::new(),
         }
+    }
+
+    pub(crate) fn follow_ups(&self) -> &[FollowUp] {
+        self.plan
+            .as_ref()
+            .map_or(&[], |plan| plan.follow_ups.as_slice())
+    }
+
+    pub(crate) fn clear_follow_ups(&mut self) {
+        if let Some(plan) = self.plan.as_mut() {
+            plan.follow_ups.clear();
+        }
+    }
+
+    pub(crate) fn take_first_follow_up(&mut self) -> Option<FollowUp> {
+        self.plan.as_mut().and_then(|plan| {
+            if plan.follow_ups.is_empty() {
+                None
+            } else {
+                Some(plan.follow_ups.remove(0))
+            }
+        })
     }
 }
 
