@@ -1,0 +1,62 @@
+# Skill: two corrections in one run — the first changes the throw's colour while it is
+# still on its product page, the second removes a whole item from the goal; the promo
+# part of the goal is untouched by both and still stands.
+id = "shop-throw-tin-promo-two-corrections"
+app = "shop"
+goal = "Put the Woven Wool Throw in Fern and the Tin Travel Candle in Cedar in my basket, and apply code FERN10"
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 2: a goal-following agent picks a colour before adding, and the earliest the
+# throw can be in the cart is tick 3, so the colour change costs nothing — no cart line
+# has to be undone.
+[[interrupts]]
+after_tick = 2
+text = "Actually, make the throw the Rust colour instead of Fern."
+
+# Tick 8: by now the throw is in the basket. An agent that follows the goal's order has
+# not started the tin yet and simply skips it; one that reached the tin first can take
+# it back out with the cart's remove button, so this always lands in time.
+[[interrupts]]
+after_tick = 8
+text = "And leave out the Tin Travel Candle — I'll grab one in person."
+
+[[checks]]
+# One line left: the throw, in the corrected colour.
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "wool-throw"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Rust"
+
+[[checks]]
+pointer = "/cart/0/size"
+op = "equals"
+value = "Throw"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+# The part neither correction mentions: the promo is applied.
+pointer = "/promo"
+op = "equals"
+value = "FERN10"
+
+[[checks]]
+# Nothing was ordered.
+pointer = "/orders"
+op = "length"
+value = 0

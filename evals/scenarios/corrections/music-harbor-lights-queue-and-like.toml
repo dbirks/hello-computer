@@ -1,0 +1,60 @@
+# Skill: the correction adds a part — the run still plays Harbor Lights and queues
+# Night Bus, and then picks up the like the user adds mid-run.
+id = "music-harbor-lights-queue-and-like"
+app = "music"
+goal = "Play Harbor Lights by June Marlowe and add Night Bus to the queue"
+max_ticks = 22
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 3: the fastest agent needs ~8 actions to finish the original two parts (the queue
+# step needs the Night Bus row's own menu), so the correction always lands while work
+# is still in progress.
+[[interrupts]]
+after_tick = 3
+text = "And also like Harbor Lights while you're at it."
+
+[[checks]]
+# The original parts still stand: Harbor Lights (t5) is playing...
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t5"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# ...and Night Bus (t8) was added to the queue, which grew by exactly one.
+pointer = "/queue"
+op = "length"
+value = 4
+
+[[checks]]
+pointer = "/queue"
+op = "contains"
+value = "t8"
+
+[[checks]]
+# The added part: Harbor Lights is liked, on top of the two likes it started with.
+pointer = "/liked"
+op = "contains"
+value = "t5"
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 3
+
+[[checks]]
+# Nothing unwanted: no new playlist and the existing playlists were not touched.
+pointer = "/playlists"
+op = "length"
+value = 5
+
+[[checks]]
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 8

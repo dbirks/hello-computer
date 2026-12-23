@@ -1,0 +1,55 @@
+# Skill: the correction removes a part — both stories still get read, but the save the
+# goal asked for is dropped before it ever happens.
+id = "news-read-two-stories-drop-the-save"
+app = "news"
+goal = "Read the lead story and the number one most-read story, and save the lead story"
+max_ticks = 14
+confirm = "approve"
+# The newsletter popup is unrelated to this task; keep the run clean.
+options = {noPopup = true}
+expect = "done"
+
+# Tick 2, right after the first story is opened. The save button only exists on an
+# article page, so the earliest possible save is tick 3; the correction lands first and
+# the agent never has to undo one.
+[[interrupts]]
+after_tick = 2
+text = "Actually, leave out the saving."
+
+[[checks]]
+# The cookie wall was answered.
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# The parts that still stand: the lead story (a01) and the number one most-read story
+# (a02) were read, and only those two.
+pointer = "/visited"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a01"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a02"
+
+[[checks]]
+# The removed part: nothing is saved, commented on or shared.
+pointer = "/saved"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

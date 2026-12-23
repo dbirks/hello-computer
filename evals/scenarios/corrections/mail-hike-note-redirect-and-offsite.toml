@@ -1,0 +1,51 @@
+# Skill: a mid-run correction that changes one detail — the note still goes out, to Riley
+# instead of Sam, while the second part (opening Alex Moreno's offsite email) still stands.
+id = "mail-hike-note-redirect-and-offsite"
+app = "mail"
+goal = "Email Sam to say Saturday works for the hike, and open Alex Moreno's email about the team offsite too"
+max_ticks = 18
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 3, before any send is possible (even a fast agent needs ~6 actions to reach the
+# send button), so the new recipient is always reachable by editing the chip.
+[[interrupts]]
+after_tick = 3
+text = "Actually, send that note to Riley instead — Sam can't make it this week."
+
+[[checks]]
+# Exactly one message was sent, so the run did not send to both people.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+# The corrected recipient: Riley got the note and Sam did not.
+pointer = "/sent/0/to"
+op = "contains"
+value = "riley@example.com"
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "not_contains"
+value = "sam@example.com"
+
+[[checks]]
+# The note still carries the message the goal asked for.
+pointer = "/sent/0/body"
+op = "contains"
+value = "saturday"
+
+[[checks]]
+# The part that still stands: Alex Moreno's offsite email (m3) was unread at the start,
+# so it is only read if the run actually opened it.
+pointer = "/messages/2/read"
+op = "equals"
+value = true
+
+[[checks]]
+# Nothing unwanted: all 15 messages are still in the list.
+pointer = "/messages"
+op = "length"
+value = 15
