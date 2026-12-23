@@ -95,3 +95,5 @@ Passes out of 48, each set run at the same time as its own baseline:
 **The holdout agrees (10:50).** 21 of 36 before tuning, 27 of 36 now, on tasks that were never used for tuning.
 
 **The model was choosing before looking (10:55).** Our JSON library sorts keys, so the answer schema listed `action` first and `seen`, the description of the screen, near the end. The model writes its answer in that order. Every score so far comes from an agent that picked an action and explained it afterwards. Checked on the live model. Experiment 12 puts the description first and changes nothing else; experiment 11 will be built on top of it.
+
+**Experiment 4 rejected (11:15).** On the five tasks chosen for it, the loop notes passed 19 of 26 valid runs, and the code without them passed 18 of 26. In two of the runs with the notes the agent sent the invoice to an address it had made up; the baseline did that in none. Both versions were built before change 6, which guards against it. The network failed for a minute during the test and each side lost four runs, which are not counted.
