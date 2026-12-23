@@ -105,3 +105,14 @@ Passes out of 48, each set run at the same time as its own baseline:
 **Experiment 9 not kept (12:10).** 21 of 24 against 20 of 24 on the tasks chosen for it. The code is careful and stays on its branch, `hc/9-what-changed`.
 
 **Experiment 12, first set (12:00): worse, 38 against 43 of 48.** The reason shows in the traces. The `progress` note is stored after the action. Written before the choice, it says a step "still needs" doing that the agent is about to do, so the next turn repeats it. Next variant, 12b: describe the screen, choose, then write the note. It gets two fresh full sets against the same baseline.
+
+## 7. The two-model test was not fair, and it is open again (23 December 2026, 12:50)
+
+Section 5 says Valen had its fair test. That was wrong. The user asked whether we had lost track of the idea, and a second look at the traces showed:
+
+- **Valen was unavailable during part of set 2.** 132 checks failed with an error, in 20 of 50 runs, from 09:05 on. The orchestrator missed it and counted those runs. Set 2 is void for this comparison.
+- **Set 1 is valid but does not settle it.** 29 against 33 of 48, which is within the usual swing. On the 12 tasks both can do: 32 s against 30 s, and 7.0 planner calls against 8.9.
+- **The chains break too often.** 203 of 465 planned follow-ups ran without a new planner call. The most common reason in set 1 was `expectation_not_met` (76), then `action_changed_nothing` (34).
+- The schema's key order (section 6) affected the plans as well.
+
+**Reopened as experiment 13:** find out why the checks fail, look again once before giving up, and let the plan hold alternatives for what may appear. It will be tested against the current agent, for speed and passes. Runs in which Valen returned errors do not count. `direct` stays the default until then.
