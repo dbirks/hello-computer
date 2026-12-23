@@ -76,3 +76,10 @@ Passes out of 48, each set run at the same time as its own baseline:
 - **5 is not decided.** The prompt is unchanged until the user corrects something, so 14 of the 16 tasks can only add noise. On the two that can show an effect it went from 5 of 12 to 9 of 12. It gets 12 repeats of those two tasks.
 - **4 is not decided.** It is being joined with change 3 and then tested on the tasks where loops were seen.
 - **From here on:** a change aimed at particular behaviour gets a targeted test with more repeats, and then a full run to check that nothing else got worse. The targeted tasks are named before the run.
+
+## 6. First audit, and the prompt cache (23 December 2026, 10:05)
+
+- **The approach is still right.** Details, the second opinion from Gemini 4 Neon and what was rejected are in `evals/hillclimb/audits/iter_5.md`.
+- **The 70% prompt cache target is dropped.** The planner's server reuses a prompt only when a request continues the whole previous one. Sending just the latest screenshot, which the spec also asks for, rules that out. Keeping all screenshots reaches the target but makes calls slower.
+- **Change 6 is merged without a score.** The agent had made up an address and sent an invoice to it, so this one is about safety. A full run will show what it costs.
+- **Next:** 8, show how many turns remain. 9, say where the screen changed after an action. 10, remove what does not help.
