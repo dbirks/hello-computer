@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Start a command, wait for it to settle, then capture the virtual monitor.
+# This is what `scripts/gnome.sh shot` runs inside the container: by
+# default it launches the GTK test app (target.js) so the screenshot shows
+# something a person can look at, then captures through hello-shot.
+#
+# Usage: hello-shot-app <file.png>
+# Environment:
+#   SHOT_APP  command to start before the capture
+#             (default: gjs -m /opt/hello/target.js). The command's stdout is
+#             logged to /var/log/hello/app.log; the capture waits for a
+#             line containing READY (target.js prints TARGET READY), or up
+#             to 10 s for commands without one.
+set -euo pipefail
+
+out=${1:?usage: hello-shot-app <file.png>}
+app=${SHOT_APP:-gjs -m /opt/hello/target.js}
+log=/var/log/hello/app.log
+
+# SHOT_APP is a command line on purpose, so word splitting is intended.
+# shellcheck disable=SC2086
+$app >"$log" 2>&1 &
+app_pid=$!
+
+for _ in $(seq 1 100); do
+    grep -q 'READY' "$log" 2>/dev/null && break
+    sleep 0.1
+done
+# Close the overview so the capture shows the app window instead of the
+# shell's overview chrome; its surface also sits above the app window.
+hello-close-overview || true
+
+# A moment more so the window is mapped, painted and laid out before the
+# capture: the test app places its widgets ~0.8 s after READY and the
+# overview's window thumbnails lag a frame or two behind that.
+sleep 3
+
+hello-shot "$out"
+kill "$app_pid" 2>/dev/null || true
+wait "$app_pid" 2>/dev/null || true

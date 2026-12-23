@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Capture the headless virtual monitor to a PNG, from inside the container.
+#
+# The entrypoint starts gnome-shell with --unsafe-mode when the binary
+# supports it, which makes org.gnome.Shell.Screenshot answer any session
+# bus caller. Without that flag the method only trusts a few session
+# names, so fall back to owning one of them for the call.
+#
+# Usage: hello-shot <file.png>
+set -euo pipefail
+
+out=${1:?usage: hello-shot <file.png>}
+
+for _ in $(seq 1 100); do
+    if gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+        --method org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; then
+        break
+    fi
+    sleep 0.2
+done
+
+capture() {
+    gdbus call --session --dest org.gnome.Shell \
+        --object-path /org/gnome/Shell/Screenshot \
+        --method org.gnome.Shell.Screenshot false false "$out" >/dev/null 2>&1
+}
+
+if capture && [ -s "$out" ]; then
+    exit 0
+fi
+
+rm -f "$out"
+# Fallback: org.gnome.SettingsDaemon.MediaKeys is one of the session names
+# GNOME Shell trusts for Screenshot (see the opendyv lab ADR 0008).
+if command -v hello-screenshot-trusted >/dev/null 2>&1; then
+    hello-screenshot-trusted "$out" && [ -s "$out" ] && exit 0
+fi
+
+echo "hello-shot: Screenshot failed; see /var/log/hello/gnome-shell.log" >&2
+exit 1
