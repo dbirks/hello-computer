@@ -85,3 +85,7 @@ Passes out of 48, each set run at the same time as its own baseline:
 - **Next:** 8, show how many turns remain. 9, say where the screen changed after an action. 10, remove what does not help.
 
 **Test plan for experiment 8, written before the run.** Tasks: `mail-forward-invoice-needs-user`, `music-build-garden-party`, `shop-wool-throw-fern10`, `news-save-customs-house`, 6 repeats each, against `7d385f9`. These ran out of turns before. The risk is that the agent says "done" too early, so runs that end in a wrong "done" are counted as well. It needs more passes and no more wrong endings, and then a full run.
+
+**Experiment 5 rejected (10:30).** In the targeted test it passed 10 of 23 runs, and the code without it passed 12 of 23. The earlier rise from 5 to 9 of 12 was luck. One of the two tasks passes almost never in either version: after a correction the agent does the new part and forgets the others. Experiment 11 goes after that directly: the agent states what is left before each action.
+
+**Benchmarks run on the workstation for now.** The cluster node used for them ran out of disk at 10:01. The local containers use the same binaries, taken from the published images. Each pair runs side by side.
