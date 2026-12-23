@@ -5,7 +5,7 @@ default:
     @just --list
 
 # Everything CI checks. Run before each commit.
-check: fmt-check lint test deny mocks-test
+check: fmt-check lint test deny js-test
 
 # Fix formatting.
 fmt:
@@ -24,8 +24,8 @@ test:
 deny:
     cargo deny --locked check
 
-mocks-test:
-    node --test "mocks/**/*.test.mjs"
+js-test:
+    node --test "mocks/**/*.test.mjs" "gnome-extension/**/*.test.mjs"
 
 # Quick type check of one crate.
 c crate:

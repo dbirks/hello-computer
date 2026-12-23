@@ -20,7 +20,10 @@ pub use desktop::{
     WindowInfo,
 };
 pub use geometry::{NormBox, NormPoint, ScreenSize};
-pub use session::{SessionCommand, SessionEvent, SessionStatus};
+pub use session::{
+    ClientMessage, ControlMessage, ServerMessage, ServiceState, SessionCommand, SessionEvent,
+    SessionStatus,
+};
 pub use trace::{Action, Annotation, Recorder, RunSummary, TraceEvent};
 pub use voice::{VoiceIntent, VoiceSession};
 

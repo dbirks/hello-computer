@@ -11,5 +11,17 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "hello-computer-ui"
+path = "src/main.rs"
+
 [dependencies]
 agent-types.workspace = true
+anyhow.workspace = true
+gtk4.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -76,6 +76,15 @@ pub trait Policy: Send {
 - `Correct` adds a `UserUpdate:` line to the ledger. The goal is never rewritten.
 - A risky step pauses for `Confirm`. Rejecting it adds a ledger line and the run goes on.
 
+## Service and clients
+`agent serve` runs the engine and listens on the Unix socket `$XDG_RUNTIME_DIR/hello-computer.sock` (mode 0600). Clients send one `ClientMessage` per line as JSON and receive one `ServerMessage` per line. On connecting, a client gets the current status and microphone state at once. The GTK window (`hello-computer-ui`), the GNOME extension and other tools are all ordinary clients, so none of them can crash a run.
+
+```json
+{"type":"start","goal":"Open the music app"}
+{"type":"status","status":{"state":"running"}}
+{"type":"trace","event":{"event":"action_exec","tick":3,"action":{"action":"click","at":{"x":0.42,"y":0.18},"button":"left","count":1},"target":"Compose button","took_ms":52}}
+```
+
 ## Mock sites
 `mocks/server.mjs` is Node with no dependencies. The app port (default 8080) serves the sites. The control port (default 8081) is for tests only, and the agent is never told about it.
 

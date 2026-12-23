@@ -64,3 +64,50 @@ pub enum SessionEvent {
     Status { status: SessionStatus },
     Trace { event: TraceEvent },
 }
+
+/// One line sent to `agent serve` by the UI, the GNOME extension or another client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ClientMessage {
+    Command(SessionCommand),
+    Control(ControlMessage),
+}
+
+/// Requests that concern the service rather than a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ControlMessage {
+    Microphone { on: bool },
+}
+
+/// One line sent by `agent serve` to every client.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ServerMessage {
+    Event(SessionEvent),
+    State(ServiceState),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServiceState {
+    /// `available` is false when no voice server is configured.
+    Microphone { on: bool, available: bool },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_lines_are_flat_json() {
+        let start = ClientMessage::Command(SessionCommand::Start { goal: "hi".into() });
+        let line = serde_json::to_string(&start).unwrap();
+        assert_eq!(line, r#"{"type":"start","goal":"hi"}"#);
+        assert_eq!(serde_json::from_str::<ClientMessage>(&line).unwrap(), start);
+        assert_eq!(
+            serde_json::from_str::<ClientMessage>(r#"{"type":"microphone","on":true}"#).unwrap(),
+            ClientMessage::Control(ControlMessage::Microphone { on: true })
+        );
+    }
+}

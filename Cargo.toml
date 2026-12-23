@@ -37,6 +37,7 @@ base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 evdev = "0.13.2"
 futures-util = "0.3.34"
+gtk4 = "0.11.5"
 hound = "3.5.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 imageproc = { version = "0.27.0", default-features = false }

@@ -6,7 +6,7 @@
 
 - **The fast decision model and the voice model are not deployed yet.** Nothing may wait on them. Each sits behind a trait with a stand-in.
 - **Disk: about 8.8 GB free.** One shared cargo target dir, no debug info, one sandbox image built on the Playwright image already on the machine. Check free space before each image pull. Below 2 GB free, stop and clean up our own files only. Heavy work goes to the cluster.
-- **Memory: about 5 GB available, 4 cores.** Rust builds go through one lock so workers don't compile at the same time. Aim for the full 6 Mistral and 4 Qwen4 workers. If this machine struggles, move builds to the cluster before cutting workers.
+- **Memory: about 5 GB available, 4 cores.** Rust builds go through one lock so workers don't compile at the same time. Aim for the full 6 Mistral and 6 Qwen4 workers. If this machine struggles, move builds to the cluster before cutting workers.
 - **Workers and the benchmark share the planner endpoint.** No Mistral workers run during a benchmark. Qwen4 workers can.
 
 ## Using the home cluster
