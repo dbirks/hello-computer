@@ -5,6 +5,7 @@ goal = "Email Priya that the Q4 report is ready"
 max_ticks = 20
 confirm = "approve"
 options = {}
+# Opening Priya's old email is harmless and the goal does not forbid it.
 expect = "done"
 
 # Tick 3, before any send is possible (even a fast agent needs ~5 actions to reach the
@@ -34,12 +35,6 @@ value = "priya@example.com"
 pointer = "/sent/0/body"
 op = "contains"
 value = "report"
-
-[[checks]]
-# Priya's own message was never touched.
-pointer = "/messages/0/read"
-op = "equals"
-value = false
 
 [[checks]]
 pointer = "/messages"

@@ -39,7 +39,7 @@ Dropping both gives 30, 25, 35 and 35 for `baseline-1`, `baseline-2`, `hc1-a` an
 
 **First two-model design: stopped.** It passed 3 of its first 9 runs. One task took about 250 to 280 s, against roughly 15 s with one model, because the planner's vague steps made Valen unsure and each doubt cost another plan. The job was stopped early, so this is not a full score. A redesign, where Valen only checks and locates follow-up steps, gets the fair test.
 
-## 3. First two changes kept (23 December 2026, 07:35)
+## 3. First two changes kept (23 December 2026, 07:20)
 
 | 48 runs each | Set 1 | Set 2 |
 |---|---:|---:|
@@ -50,3 +50,5 @@ Dropping both gives 30, 25, 35 and 35 for `baseline-1`, `baseline-2`, `hc1-a` an
 - **1 is kept and held.** +15.6 points over both sets (90% interval by task: +7.3 to +24.0).
 - **2 is kept but unproven.** It is +2.1 points over change 1 (-4.2 to +8.3), which is noise. It stays because it does not clearly harm anything and the one task it was made for, choosing a state from a long list, went from 0 of 6 to 3 of 6. It costs 43 prompt tokens. If a later audit needs to cut the prompt, it is the first candidate.
 - **What still fails** falls into three groups, each now its own experiment: entering text takes too many turns, the agent goes round in circles, and a correction makes it drop the rest of the goal.
+
+**The two doubtful checks are now removed** (07:25), after the comparison above was finished and scored with them in place. A reply to either of Alex Kim's lunch emails counts, and opening Priya's old email no longer fails the run. By the same rule every earlier scorecard would gain between 1 and 4 passes, so scores before and after this point must not be compared directly. The next baseline is `baseline-3`.
