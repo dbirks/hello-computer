@@ -302,6 +302,13 @@ pub fn action_words(action: &Action, target: &str) -> String {
         },
         Action::Hover { .. } => format!("Hover over {target}"),
         Action::Type { .. } => format!("Type into {target}"),
+        Action::Fill { submit, .. } => {
+            if *submit {
+                format!("Fill and submit {target}")
+            } else {
+                format!("Fill {target}")
+            }
+        }
         Action::Press { combo } => format!("Press {combo}"),
         Action::Scroll { dy, .. } => {
             let direction = if *dy >= 0 { "down" } else { "up" };

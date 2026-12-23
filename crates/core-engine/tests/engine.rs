@@ -826,3 +826,301 @@ async fn ledger_names_what_was_typed_and_pressed() {
     assert!(calls[2].ledger.starts_with(&calls[1].ledger));
     assert!(calls[4].ledger.starts_with(&calls[3].ledger));
 }
+
+fn fill_step(text: &str, replace: bool, submit: bool) -> Step {
+    fill_step_at(text, replace, submit, "Search field", false)
+}
+
+fn fill_step_at(text: &str, replace: bool, submit: bool, target: &str, risk: bool) -> Step {
+    Step::Act {
+        action: Action::Fill {
+            at: point(),
+            text: text.into(),
+            replace,
+            submit,
+        },
+        target: target.into(),
+        note: None,
+        risk,
+    }
+}
+
+fn left_click() -> Action {
+    Action::Click {
+        at: point(),
+        button: agent_types::MouseButton::Left,
+        count: 1,
+    }
+}
+
+fn pressed(combo: &str) -> Action {
+    Action::Press {
+        combo: combo.parse().unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn each_fill_flag_combination_runs_the_exact_backend_calls() {
+    let cases = [
+        (
+            false,
+            false,
+            "hello",
+            vec![
+                left_click(),
+                Action::Type {
+                    text: "hello".into(),
+                },
+            ],
+        ),
+        (
+            true,
+            false,
+            "hello",
+            vec![
+                left_click(),
+                pressed("ctrl+a"),
+                Action::Type {
+                    text: "hello".into(),
+                },
+            ],
+        ),
+        (
+            false,
+            true,
+            "hello",
+            vec![
+                left_click(),
+                Action::Type {
+                    text: "hello".into(),
+                },
+                pressed("enter"),
+            ],
+        ),
+        (
+            true,
+            true,
+            "hello",
+            vec![
+                left_click(),
+                pressed("ctrl+a"),
+                Action::Type {
+                    text: "hello".into(),
+                },
+                pressed("enter"),
+            ],
+        ),
+        // An empty text with replace clears the field; submit still presses
+        // Enter, and nothing is typed.
+        (
+            true,
+            true,
+            "",
+            vec![left_click(), pressed("ctrl+a"), pressed("enter")],
+        ),
+    ];
+    for (replace, submit, text, expected) in cases {
+        let backend = Arc::new(FakeBackend::new(0));
+        let policy = ScriptedPolicy::new(vec![Ok(fill_step(text, replace, submit)), Ok(done())]);
+        let (handle, _commands, _events, _) = spawn_run(
+            backend.clone(),
+            policy,
+            Arc::new(FakeRecorder::default()),
+            config(),
+        );
+        assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+        assert_eq!(
+            backend.actions(),
+            expected,
+            "flags replace={replace} submit={submit}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn cancel_between_click_and_typing_types_nothing() {
+    let backend = Arc::new(FakeBackend::new(0));
+    // The click stays in flight long enough for the cancel to arrive before
+    // the engine checks for commands after it.
+    backend.set_click_delay(Duration::from_millis(200));
+    let policy = ScriptedPolicy::new(vec![Ok(fill_step("hello world", true, true)), Ok(done())]);
+    let (handle, commands, _events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while backend.actions().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    commands.send(SessionCommand::Cancel).await.unwrap();
+    assert_eq!(finish(handle).await, SessionStatus::Cancelled);
+    // Only the click ran: no select-all, no typing, no Enter.
+    assert_eq!(backend.actions(), vec![left_click()]);
+}
+
+#[tokio::test]
+async fn correction_stops_a_fill_part_way_and_the_ledger_says_what_happened() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_type_delay(Duration::from_millis(150), 0);
+    let recorder = Arc::new(FakeRecorder::default());
+    // 44 characters: chunks of 20, 20 and 4.
+    let text = "abcdefghijklmnopqrstuvwxyz0123456789abcdefgh";
+    let policy = ScriptedPolicy::new(vec![Ok(fill_step(text, true, true)), Ok(done())]);
+    let (handle, commands, _events, _policy_handle) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    tokio::time::timeout(Duration::from_secs(2), async {
+        // The click, ctrl+a and two typed chunks are on the backend; the
+        // third chunk is slow, so the correction lands while it runs.
+        while backend.actions().len() < 4 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    commands
+        .send(SessionCommand::Correct {
+            text: "stop".into(),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    let actions = backend.actions();
+    // The third chunk and the Enter never ran.
+    assert_eq!(actions.len(), 4);
+    assert!(matches!(actions[0], Action::Click { .. }));
+    assert!(matches!(actions[1], Action::Press { .. }));
+    assert!(recorder.events().iter().any(|event| matches!(
+        event,
+        TraceEvent::Ledger { line, .. }
+            if line == "Fill interrupted: clicked the field and selected the old text; typed 40 of 44 characters."
+    )));
+}
+
+#[tokio::test]
+async fn a_failed_click_types_nothing() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_click_error();
+    let policy = ScriptedPolicy::new(vec![Ok(fill_step("hello", true, true)), Ok(done())]);
+    let (handle, _commands, _events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    let SessionStatus::Failed { reason } = finish(handle).await else {
+        panic!("expected a failure when the click fails");
+    };
+    assert!(reason.contains("desktop action failed"), "{reason}");
+    // Only the failed click is on the backend: nothing typed, nothing pressed.
+    let actions = backend.actions();
+    assert_eq!(actions.len(), 1);
+    assert!(matches!(actions[0], Action::Click { .. }));
+}
+
+#[tokio::test]
+async fn a_risky_fill_submit_asks_before_the_click_and_does_nothing_when_refused() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![
+        Ok(fill_step_at(
+            "Copper Hymn",
+            true,
+            true,
+            "Search field",
+            true,
+        )),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    let status = wait_for_status(&mut events, |status| {
+        matches!(status, SessionStatus::AwaitingConfirmation { .. })
+    })
+    .await;
+    let SessionStatus::AwaitingConfirmation { question } = &status else {
+        panic!("expected a confirmation");
+    };
+    // The question shows the whole action, text included, before any click.
+    assert!(question.contains("Copper Hymn"), "{question}");
+    assert!(question.contains("Search field"), "{question}");
+    assert!(backend.actions().is_empty());
+    commands
+        .send(SessionCommand::Confirm { approved: false })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    // Refused: the fill never ran, not even the click.
+    assert!(backend.actions().is_empty());
+    assert!(recorder.events().iter().any(|event| matches!(
+        event,
+        TraceEvent::Ledger { line, .. }
+            if line == "The user refused: fill \"Search field\". Do not do this again."
+    )));
+}
+
+#[tokio::test]
+async fn risky_target_words_gate_a_submitting_fill_without_a_policy_flag() {
+    let backend = Arc::new(FakeBackend::new(0));
+    // The policy did not mark the step risky, but "Send button" plus submit
+    // uses the same words that gate a click.
+    let policy = ScriptedPolicy::new(vec![
+        Ok(fill_step_at("hello", false, true, "Send button", false)),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    wait_for_status(&mut events, |status| {
+        matches!(status, SessionStatus::AwaitingConfirmation { .. })
+    })
+    .await;
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    // Approved: the whole fill ran.
+    assert_eq!(
+        backend.actions(),
+        vec![
+            left_click(),
+            Action::Type {
+                text: "hello".into()
+            },
+            pressed("enter")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_fill_that_does_not_submit_is_never_gated() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![
+        Ok(fill_step_at("hello", false, false, "Send button", false)),
+        Ok(done()),
+    ]);
+    let (handle, _commands, _events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(
+        backend.actions(),
+        vec![
+            left_click(),
+            Action::Type {
+                text: "hello".into()
+            }
+        ]
+    );
+}

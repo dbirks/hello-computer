@@ -109,6 +109,7 @@ fn describe_action(action: &Action) -> String {
         },
         Action::Hover { .. } => "hover".to_string(),
         Action::Type { .. } => "type".to_string(),
+        Action::Fill { .. } => "fill".to_string(),
         Action::Press { combo } => format!("key {combo}"),
         Action::Scroll { dy, .. } => {
             if *dy < 0 {

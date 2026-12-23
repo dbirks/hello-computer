@@ -30,15 +30,19 @@ const DESTRUCTIVE_FIRST_WORDS: &[&str] = &[
 const ALWAYS_EXEMPT_DESCRIPTORS: &[&str] =
     &["field", "fields", "box", "boxes", "search", "searches"];
 
-/// Returns whether a click or Enter press needs a confirmation gate.
+/// Returns whether a click, Enter press or submitting fill needs a
+/// confirmation gate.
 ///
 /// A descriptor exempts only a trailing noun such as "Order history link".
-/// Destructive verbs still gate "Delete folder button" and "Send link".
+/// Destructive verbs still gate "Delete folder button" and "Send link". A
+/// fill only needs the gate when it submits: submitting can send or buy
+/// something, exactly like pressing Enter.
 #[must_use]
 pub fn is_risky(target: &str, action: &Action) -> bool {
     let is_click_or_enter = match action {
         Action::Click { count, .. } => *count > 0,
         Action::Press { combo } => matches!(combo.key, Key::Enter),
+        Action::Fill { submit, .. } => *submit,
         Action::Hover { .. }
         | Action::Type { .. }
         | Action::Scroll { .. }
@@ -141,5 +145,29 @@ mod tests {
                 at: NormPoint::new(0.5, 0.5)
             }
         ));
+    }
+
+    fn fill(submit: bool) -> Action {
+        Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: "hello".into(),
+            replace: true,
+            submit,
+        }
+    }
+
+    #[test]
+    fn a_submitting_fill_is_gated_by_the_same_words_as_a_click() {
+        // The words that make a click risky also gate a fill that submits.
+        assert!(is_risky("Send button", &fill(true)));
+        assert!(is_risky("PLACE ORDER", &fill(true)));
+        assert!(is_risky("Delete folder button", &fill(true)));
+        // The old rules still hold: descriptor exemptions and safe targets.
+        assert!(!is_risky("Order history link", &fill(true)));
+        assert!(!is_risky("Search field", &fill(true)));
+        assert!(!is_risky("Send field", &fill(true)));
+        // A fill that does not submit only types text: never gated.
+        assert!(!is_risky("Send button", &fill(false)));
+        assert!(!is_risky("Submit form", &fill(false)));
     }
 }

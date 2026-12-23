@@ -191,7 +191,7 @@ pub(crate) async fn confirm_risky(
     takeover: &mut broadcast::Receiver<TakeoverEvent>,
     state: &mut RunState,
 ) -> Result<ConfirmOutcome, SessionStatus> {
-    let question = format!("Confirm {} \"{}\"?", super::action_label(action), target);
+    let question = super::confirm_question(action, target);
     io.status(SessionStatus::AwaitingConfirmation {
         question: question.clone(),
     });

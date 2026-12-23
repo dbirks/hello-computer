@@ -84,6 +84,8 @@ struct BackendState {
     capture_delay: Duration,
     type_delay: Duration,
     type_delay_after: usize,
+    click_delay: Duration,
+    click_error: bool,
 }
 
 impl FakeBackend {
@@ -100,6 +102,8 @@ impl FakeBackend {
                 capture_delay: Duration::ZERO,
                 type_delay: Duration::ZERO,
                 type_delay_after: 0,
+                click_delay: Duration::ZERO,
+                click_error: false,
             }),
             takeover,
         }
@@ -132,6 +136,17 @@ impl FakeBackend {
         let mut state = self.state.lock().unwrap();
         state.type_delay = delay;
         state.type_delay_after = after;
+    }
+
+    /// Makes every click slow, so a command can be delivered while the click
+    /// is still running.
+    pub fn set_click_delay(&self, delay: Duration) {
+        self.state.lock().unwrap().click_delay = delay;
+    }
+
+    /// Makes every click fail, so the test can check that nothing later ran.
+    pub fn set_click_error(&self) {
+        self.state.lock().unwrap().click_error = true;
     }
 
     pub fn actions(&self) -> Vec<Action> {
@@ -187,7 +202,17 @@ impl DesktopBackend for FakeBackend {
         button: MouseButton,
         count: u8,
     ) -> Result<(), BackendError> {
+        let (delay, error) = {
+            let state = self.state.lock().unwrap();
+            (state.click_delay, state.click_error)
+        };
         self.record(Action::Click { at, button, count });
+        if error {
+            return Err(BackendError::Input("the click failed".into()));
+        }
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
         Ok(())
     }
 

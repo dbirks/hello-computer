@@ -130,6 +130,15 @@ fn action_text(action: &Action) -> String {
         }
         Action::Hover { at } => format!("hover at ({}, {})", at.x, at.y),
         Action::Type { text } => format!("type {text:?}"),
+        Action::Fill {
+            at,
+            text,
+            replace,
+            submit,
+        } => format!(
+            "fill at ({}, {}) with {text:?} (replace={replace}, submit={submit})",
+            at.x, at.y
+        ),
         Action::Press { combo } => format!("press {combo}"),
         Action::Scroll { at, dx, dy } => {
             format!("scroll at ({}, {}) by ({dx}, {dy})", at.x, at.y)

@@ -27,6 +27,15 @@ pub enum Action {
     Type {
         text: String,
     },
+    /// Clicks `at`, optionally selects the old text first (`replace`), types
+    /// `text`, and optionally presses Enter (`submit`). The engine runs it as
+    /// smaller steps through the backend calls.
+    Fill {
+        at: NormPoint,
+        text: String,
+        replace: bool,
+        submit: bool,
+    },
     Press {
         combo: KeyCombo,
     },
