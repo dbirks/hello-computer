@@ -157,3 +157,9 @@ Another project was load-testing a model server on the same cluster at 14:10. Bo
 Experiment 8 passed 43 and 47 of 48 against 41 and 41, side by side on the same main: +8.3 points (+2.1 to +15.6). It also won its targeted test, 21 against 16 of 24. An earlier pair of full sets was level (80 against 81 of 96), but those were not run at the same time as their baseline and came before experiment 12b was merged. All sets are logged.
 
 The cost is time: 27 s and 35 s per passed task against 24 s and 32 s. Part of that is that it now finishes longer tasks. One of them, forwarding an invoice, needs a question to the user; without the turn count the agent never asked and ran out of turns in all 6 runs, with it 4 of 6 passed.
+
+## 11. Saying what is left does not help by itself: not kept (23 December 2026, 15:05)
+
+Experiment 11 passed 24 of 32 on the four tasks chosen for it, and so did main. The rule that refuses "done" while something is left never fired in 32 runs.
+
+The traces show why. After a correction the model first writes the right list ("read the three stories, save the first one"). A few turns later the list has shrunk to "save the first one". It writes the list from scratch each turn, and nothing carries it over. **Experiment 14** therefore restates the whole goal once, right after the correction, and keeps that text in the prompt.
