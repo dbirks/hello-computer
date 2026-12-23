@@ -288,7 +288,20 @@ viewport {
 }
 
 /* A failed run's reason in red while the entry is empty: the placeholder
-   is the only surface the pill has left for it. */
+   is the only surface the pill has left for it. A finished run's result
+   gets the same treatment in the body text colour. Both draw over the
+   theme's placeholder opacity (~55%), which is a hint, not information:
+   the result text gets full opacity and a colour that clears 4.5:1 on
+   the pill background in both themes (#cf222e on #fbfbfc = 5.2,
+   #f85149 on #1c1d21 = 5.0, #1b1c20 on #fbfbfc = 16.5,
+   #ececf0 on #1c1d21 = 14.3). */
+.pill-entry.result-failed > text > placeholder,
+.pill-entry.result-finished > text > placeholder,
+.pill-entry.result-failed placeholder,
+.pill-entry.result-finished placeholder {
+  opacity: 1;
+}
+
 .pill-entry.result-failed > text > placeholder,
 .pill-entry.result-failed > text,
 .pill-entry.result-failed placeholder {
@@ -299,4 +312,16 @@ viewport {
 .hc-dark .pill-entry.result-failed > text,
 .hc-dark .pill-entry.result-failed placeholder {
   color: #f85149;
+}
+
+.pill-entry.result-finished > text > placeholder,
+.pill-entry.result-finished > text,
+.pill-entry.result-finished placeholder {
+  color: #1b1c20;
+}
+
+.hc-dark .pill-entry.result-finished > text > placeholder,
+.hc-dark .pill-entry.result-finished > text,
+.hc-dark .pill-entry.result-finished placeholder {
+  color: #ececf0;
 }

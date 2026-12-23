@@ -292,6 +292,8 @@ impl Ui {
         let mut classes = vec!["pill-entry"];
         if state.dot() == model::Dot::Failed {
             classes.push("result-failed");
+        } else if state.dot() == model::Dot::Done {
+            classes.push("result-finished");
         }
         self.pill.entry.set_css_classes(&classes);
 
