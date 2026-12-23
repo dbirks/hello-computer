@@ -25,6 +25,10 @@ pub fn frame(color: u8) -> Frame {
     for pixel in image.pixels_mut() {
         *pixel = Rgb([color, color, color]);
     }
+    frame_from_image(image)
+}
+
+pub fn frame_from_image(image: RgbImage) -> Frame {
     Frame {
         image: Arc::new(image),
         capture_time: Duration::ZERO,
@@ -48,6 +52,15 @@ pub fn click(target: &str) -> Step {
     }
 }
 
+pub fn type_step(text: &str) -> Step {
+    Step::Act {
+        action: Action::Type { text: text.into() },
+        target: "text field".into(),
+        note: None,
+        risk: false,
+    }
+}
+
 pub fn done() -> Step {
     Step::Done {
         message: "finished".into(),
@@ -66,7 +79,10 @@ struct BackendState {
     color: u8,
     actions: Vec<Action>,
     change_on_action: bool,
+    action_frame: Option<Frame>,
     capture_delay: Duration,
+    type_delay: Duration,
+    type_delay_after: usize,
 }
 
 impl FakeBackend {
@@ -78,7 +94,10 @@ impl FakeBackend {
                 color,
                 actions: Vec::new(),
                 change_on_action: true,
+                action_frame: None,
                 capture_delay: Duration::ZERO,
+                type_delay: Duration::ZERO,
+                type_delay_after: 0,
             }),
             takeover,
         }
@@ -92,6 +111,20 @@ impl FakeBackend {
         self.state.lock().unwrap().capture_delay = delay;
     }
 
+    pub fn set_frame(&self, frame: Frame) {
+        self.state.lock().unwrap().frame = frame;
+    }
+
+    pub fn set_action_frame(&self, frame: Frame) {
+        self.state.lock().unwrap().action_frame = Some(frame);
+    }
+
+    pub fn set_type_delay(&self, delay: Duration, after: usize) {
+        let mut state = self.state.lock().unwrap();
+        state.type_delay = delay;
+        state.type_delay_after = after;
+    }
+
     pub fn actions(&self) -> Vec<Action> {
         self.state.lock().unwrap().actions.clone()
     }
@@ -103,7 +136,9 @@ impl FakeBackend {
     fn record(&self, action: Action) {
         let mut state = self.state.lock().unwrap();
         state.actions.push(action);
-        if state.change_on_action {
+        if let Some(frame) = state.action_frame.clone() {
+            state.frame = frame;
+        } else if state.change_on_action {
             state.color = 255 - state.color;
             state.frame = frame(state.color);
         }
@@ -147,7 +182,19 @@ impl DesktopBackend for FakeBackend {
     }
 
     async fn type_text(&self, text: &str) -> Result<(), BackendError> {
+        let (delay, call_index, delay_after) = {
+            let state = self.state.lock().unwrap();
+            let call_index = state
+                .actions
+                .iter()
+                .filter(|action| matches!(action, Action::Type { .. }))
+                .count();
+            (state.type_delay, call_index, state.type_delay_after)
+        };
         self.record(Action::Type { text: text.into() });
+        if call_index >= delay_after && !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
         Ok(())
     }
 
@@ -202,13 +249,22 @@ pub struct PolicyCall {
 
 #[derive(Debug, Clone)]
 pub struct ScriptedPolicy {
-    responses: Arc<Mutex<VecDeque<Result<Step, String>>>>,
+    responses: Arc<Mutex<VecDeque<Result<Step, ModelError>>>>,
     calls: Arc<Mutex<Vec<PolicyCall>>>,
     delay: Duration,
 }
 
 impl ScriptedPolicy {
     pub fn new(responses: Vec<Result<Step, String>>) -> Self {
+        Self::with_errors(
+            responses
+                .into_iter()
+                .map(|result| result.map_err(ModelError::BadResponse))
+                .collect(),
+        )
+    }
+
+    pub fn with_errors(responses: Vec<Result<Step, ModelError>>) -> Self {
         Self {
             responses: Arc::new(Mutex::new(responses.into())),
             calls: Arc::new(Mutex::new(Vec::new())),
@@ -251,8 +307,7 @@ impl Policy for ScriptedPolicy {
             tokio::time::sleep(self.delay).await;
         }
         match response {
-            Some(Ok(step)) => Ok(step),
-            Some(Err(message)) => Err(ModelError::BadResponse(message)),
+            Some(result) => result,
             None => Ok(done()),
         }
     }

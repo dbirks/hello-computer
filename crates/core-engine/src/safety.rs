@@ -23,10 +23,17 @@ const DESCRIPTORS: &[&str] = &[
     "checkbox", "search", "searches",
 ];
 
+const DESTRUCTIVE_FIRST_WORDS: &[&str] = &[
+    "delete", "remove", "erase", "discard", "send", "pay", "buy", "purchase",
+];
+
+const ALWAYS_EXEMPT_DESCRIPTORS: &[&str] =
+    &["field", "fields", "box", "boxes", "search", "searches"];
+
 /// Returns whether a click or Enter press needs a confirmation gate.
 ///
-/// The descriptor exception is intentional: "Order history link" is not an
-/// order placement action, and "Delete search field" is not deleting a message.
+/// A descriptor exempts only a trailing noun such as "Order history link".
+/// Destructive verbs still gate "Delete folder button" and "Send link".
 #[must_use]
 pub fn is_risky(target: &str, action: &Action) -> bool {
     let is_click_or_enter = match action {
@@ -42,16 +49,26 @@ pub fn is_risky(target: &str, action: &Action) -> bool {
 
 fn risky_target(target: &str) -> bool {
     let words = words(target);
-    if words
-        .iter()
-        .any(|word| DESCRIPTORS.contains(&word.as_str()))
-    {
-        return false;
-    }
-    RISKY_WORDS.iter().any(|phrase| {
+    let has_risky_word = RISKY_WORDS.iter().any(|phrase| {
         let phrase_words = words_of(phrase);
         contains_phrase(&words, &phrase_words)
-    })
+    });
+    if !has_risky_word {
+        return false;
+    }
+
+    let (Some(first), Some(last)) = (words.first(), words.last()) else {
+        return false;
+    };
+    if DESCRIPTORS.contains(&last.as_str()) {
+        if ALWAYS_EXEMPT_DESCRIPTORS.contains(&last.as_str()) {
+            return false;
+        }
+        if !DESTRUCTIVE_FIRST_WORDS.contains(&first.as_str()) {
+            return false;
+        }
+    }
+    true
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -94,6 +111,17 @@ mod tests {
         assert!(!is_risky("Sent folder", &click()));
         assert!(!is_risky("Sender button", &click()));
         assert!(!is_risky("Delete search field", &click()));
+        assert!(is_risky("Delete folder button", &click()));
+        assert!(is_risky("Send link", &click()));
+        assert!(is_risky("Delete folder", &click()));
+        assert!(is_risky("Pay tab", &click()));
+        assert!(is_risky("Buy link", &click()));
+        assert!(is_risky("Purchase folder", &click()));
+        assert!(is_risky("Discard tab", &click()));
+        assert!(!is_risky("Send field", &click()));
+        assert!(!is_risky("Remove box", &click()));
+        assert!(!is_risky("Erase search", &click()));
+        assert!(!is_risky("Order history link", &click()));
     }
 
     #[test]

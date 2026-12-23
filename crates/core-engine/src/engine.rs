@@ -1,5 +1,8 @@
 //! The shared desktop execution loop.
 
+mod action;
+mod control;
+
 use std::{
     fmt,
     sync::Arc,
@@ -8,8 +11,8 @@ use std::{
 
 pub use agent_types::config::EngineConfig;
 use agent_types::{
-    Action, Annotation, DesktopBackend, Effort, Frame, NormPoint, Recorder, SessionCommand,
-    SessionEvent, SessionStatus, TakeoverEvent, TraceEvent, WindowInfo,
+    Action, Annotation, DesktopBackend, Effort, Frame, ModelError, NormPoint, Recorder,
+    SessionCommand, SessionEvent, SessionStatus, TakeoverEvent, TraceEvent, WindowInfo,
 };
 use tokio::sync::{broadcast, mpsc};
 
@@ -17,7 +20,12 @@ use crate::{
     ledger::Ledger,
     policy::{LastAction, Policy, Step, StepContext, action_label, action_point},
     safety::is_risky,
-    screen_diff::changed_fraction,
+    screen_diff::{changed_fraction, changed_near},
+};
+use action::{ActionOutcome, perform_action, same_action};
+use control::{
+    ConfirmOutcome, apply_command, apply_takeover, capture_with_controls, confirm_risky,
+    push_ledger, settle, wait_until_resumed,
 };
 
 pub struct Engine {
@@ -99,7 +107,7 @@ impl Engine {
                 return status;
             }
 
-            let frame = match capture_with_controls(
+            let mut frame = match capture_with_controls(
                 &self.backend,
                 commands,
                 io,
@@ -144,8 +152,18 @@ impl Engine {
             };
 
             let (action, target, note, risk) = match step {
-                Step::Done { message } => return SessionStatus::Done { message },
+                Step::Done { message } => {
+                    record_frame(io, state.tick, &frame, format!("done: {message}"), None);
+                    return SessionStatus::Done { message };
+                }
                 Step::AskUser { question } => {
+                    record_frame(
+                        io,
+                        state.tick,
+                        &frame,
+                        format!("ask_user: {question}"),
+                        None,
+                    );
                     return SessionStatus::NeedsUser { question };
                 }
                 Step::Act {
@@ -157,43 +175,113 @@ impl Engine {
             };
 
             if risk || is_risky(&target, &action) {
+                let confirmation_revision = state.revision;
                 match confirm_risky(
                     state.tick, &action, &target, commands, io, takeover, &mut state,
                 )
                 .await
                 {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        let line = format!("Rejected: {} \"{}\".", action_label(&action), target);
+                    Ok(ConfirmOutcome::Retry) => continue,
+                    Ok(ConfirmOutcome::Refused) => {
+                        record_frame(
+                            io,
+                            state.tick,
+                            &frame,
+                            format!("refused {} \"{}\"", action_label(&action), target),
+                            action_point(&action),
+                        );
+                        let line = format!(
+                            "The user refused: {} \"{}\". Do not do this again.",
+                            action_label(&action),
+                            target
+                        );
                         push_ledger(&mut state, line, io);
+                        let repeated = state
+                            .refusals
+                            .iter()
+                            .any(|previous| previous.matches(&action, &target));
+                        if repeated {
+                            return SessionStatus::NeedsUser {
+                                question: "What should I do instead?".into(),
+                            };
+                        }
+                        state.refusals.push(Refusal {
+                            action: action.clone(),
+                            target: target.clone(),
+                        });
                         state.tick = state.tick.saturating_add(1);
                         continue;
+                    }
+                    Ok(ConfirmOutcome::Approved) => {
+                        let fresh = match capture_with_controls(
+                            &self.backend,
+                            commands,
+                            io,
+                            takeover,
+                            &mut state,
+                        )
+                        .await
+                        {
+                            Ok(frame) => frame,
+                            Err(status) => return status,
+                        };
+                        if state.revision != confirmation_revision {
+                            let line = format!(
+                                "Skipped {} \"{}\" because the instructions or screen changed.",
+                                action_label(&action),
+                                target
+                            );
+                            push_ledger(&mut state, line, io);
+                            continue;
+                        }
+                        let (changed, stale) = confirmation_change(&frame, &fresh, &action);
+                        io.trace(TraceEvent::ScreenDiff {
+                            tick: state.tick,
+                            changed,
+                        });
+                        if stale {
+                            let line = format!(
+                                "Screen changed while awaiting confirmation; skipped {} \"{}\".",
+                                action_label(&action),
+                                target
+                            );
+                            push_ledger(&mut state, line, io);
+                            record_frame(
+                                io,
+                                state.tick,
+                                &fresh,
+                                format!("skipped {} \"{}\"", action_label(&action), target),
+                                action_point(&action),
+                            );
+                            continue;
+                        }
+                        frame = fresh;
                     }
                     Err(status) => return status,
                 }
             }
 
-            // A confirmation can be answered while paused. Do not act until the
-            // user explicitly resumes.
             if state.paused
                 && let Err(status) = wait_until_resumed(commands, io, takeover, &mut state).await
             {
                 return status;
             }
 
-            let annotation = Annotation {
-                banner: format!("{} {}", action_label(&action), target),
-                bbox: None,
-                point: action_point(&action),
-            };
-            io.recorder.frame(state.tick, &frame, Some(&annotation));
-
+            record_frame(
+                io,
+                state.tick,
+                &frame,
+                format!("{} {}", action_label(&action), target),
+                action_point(&action),
+            );
             let started = StdInstant::now();
-            if let Err(status) =
-                perform_action(&self.backend, &action, commands, io, takeover, &mut state).await
-            {
-                return status;
-            }
+            let outcome =
+                match perform_action(&self.backend, &action, commands, io, takeover, &mut state)
+                    .await
+                {
+                    Ok(outcome) => outcome,
+                    Err(status) => return status,
+                };
             let took_ms = duration_millis(started.elapsed());
             io.trace(TraceEvent::ActionExec {
                 tick: state.tick,
@@ -201,8 +289,14 @@ impl Engine {
                 target: target.clone(),
                 took_ms,
             });
+            if let ActionOutcome::Interrupted { typed, total } = outcome {
+                let line = format!("Typing interrupted after {typed} of {total} characters.");
+                push_ledger(&mut state, line, io);
+                state.tick = state.tick.saturating_add(1);
+                continue;
+            }
 
-            let (_after, changed) = match settle(
+            let (after, changed) = match settle(
                 &self.backend,
                 &frame,
                 self.config.settle_ms,
@@ -220,7 +314,8 @@ impl Engine {
                 tick: state.tick,
                 changed,
             });
-            if let Some(status) = self.finish_action(action, target, note, changed, &mut state, io)
+            let progress = action_progress(&action, &frame, &after, changed);
+            if let Some(status) = self.finish_action(action, target, note, progress, &mut state, io)
             {
                 return status;
             }
@@ -322,10 +417,16 @@ impl Engine {
                             }
                             Err(error) => {
                                 if retries == 0 {
-                                    let line = format!(
-                                        "MISTAKE: model response failed: {error}. Retrying once."
-                                    );
-                                    push_ledger(state, line, io);
+                                    if matches!(&error, ModelError::BadResponse(_)) {
+                                        let line = format!(
+                                            "MISTAKE: model response failed: {error}. Retrying once."
+                                        );
+                                        push_ledger(state, line, io);
+                                    } else {
+                                        io.trace(TraceEvent::Error {
+                                            message: format!("model request failed: {error}"),
+                                        });
+                                    }
                                     retries += 1;
                                     continue 'call;
                                 }
@@ -419,15 +520,14 @@ impl Engine {
         action: Action,
         target: String,
         note: Option<String>,
-        changed: f64,
+        progress: ActionProgress,
         state: &mut RunState,
         io: &mut RunIo<'_>,
     ) -> Option<SessionStatus> {
-        let visually_changed = changed >= 0.001;
         let counts_for_progress = !matches!(action, Action::Hover { .. } | Action::Wait { .. });
         let mut failure = None;
 
-        if visually_changed {
+        if progress.visually_changed {
             state.no_progress = 0;
             state.escalations = 0;
             state.previous_mistake = None;
@@ -469,8 +569,12 @@ impl Engine {
             }
         }
 
-        state.last = Some(LastAction::new(action.clone(), target.clone(), changed));
-        let screen = if visually_changed {
+        state.last = Some(LastAction::new(
+            action.clone(),
+            target.clone(),
+            progress.changed,
+        ));
+        let screen = if progress.visually_changed {
             "Screen changed."
         } else {
             "Screen unchanged."
@@ -492,6 +596,67 @@ impl Engine {
         push_ledger(state, line, io);
         failure
     }
+}
+
+const POINT_RADIUS: f64 = 0.05;
+const TEXT_CHANGE_BLOCKS: f64 = 3.0;
+const WHOLE_SCREEN_CHANGE_FRACTION: f64 = 0.01;
+
+fn confirmation_change(before: &Frame, after: &Frame, action: &Action) -> (f64, bool) {
+    if let Some(point) = action_point(action) {
+        let changed = changed_near(&before.image, &after.image, point, POINT_RADIUS);
+        (changed, changed > 0.0)
+    } else {
+        let changed = changed_fraction(&before.image, &after.image);
+        let threshold = whole_screen_change_threshold(before.image.width(), before.image.height());
+        (changed, changed > threshold)
+    }
+}
+
+struct ActionProgress {
+    changed: f64,
+    visually_changed: bool,
+}
+
+fn action_progress(
+    action: &Action,
+    before: &Frame,
+    after: &Frame,
+    global_changed: f64,
+) -> ActionProgress {
+    match action {
+        Action::Click { at, .. } => {
+            let near = changed_near(&before.image, &after.image, *at, POINT_RADIUS);
+            ActionProgress {
+                changed: near.max(global_changed),
+                visually_changed: near > 0.0 || global_changed >= 0.001,
+            }
+        }
+        Action::Type { .. } | Action::Press { .. } => {
+            let threshold = text_change_threshold(before.image.width(), before.image.height());
+            ActionProgress {
+                changed: global_changed,
+                visually_changed: global_changed > threshold,
+            }
+        }
+        _ => ActionProgress {
+            changed: global_changed,
+            visually_changed: global_changed >= 0.001,
+        },
+    }
+}
+
+fn text_change_threshold(width: u32, height: u32) -> f64 {
+    TEXT_CHANGE_BLOCKS / block_count(width, height)
+}
+
+fn whole_screen_change_threshold(width: u32, height: u32) -> f64 {
+    WHOLE_SCREEN_CHANGE_FRACTION.max(text_change_threshold(width, height))
+}
+
+fn block_count(width: u32, height: u32) -> f64 {
+    let blocks = u64::from(width.div_ceil(8)) * u64::from(height.div_ceil(8));
+    blocks.max(1) as f64
 }
 
 #[derive(Clone)]
@@ -542,6 +707,24 @@ impl<'a> RunIo<'a> {
     }
 }
 
+fn record_frame(
+    io: &RunIo<'_>,
+    tick: u32,
+    frame: &Frame,
+    banner: String,
+    point: Option<NormPoint>,
+) {
+    io.recorder.frame(
+        tick,
+        frame,
+        Some(&Annotation {
+            banner,
+            bbox: None,
+            point,
+        }),
+    );
+}
+
 struct StepInput<'a> {
     goal: &'a str,
     frame: &'a Frame,
@@ -557,6 +740,8 @@ struct RunState {
     escalations: u32,
     last_note: Option<String>,
     previous_mistake: Option<Mistake>,
+    refusals: Vec<Refusal>,
+    revision: u64,
     paused: bool,
     commands_open: bool,
     takeover_open: bool,
@@ -578,6 +763,8 @@ impl RunState {
             escalations: 0,
             last_note: None,
             previous_mistake: None,
+            refusals: Vec::new(),
+            revision: 0,
             paused: false,
             commands_open: true,
             takeover_open: true,
@@ -588,6 +775,17 @@ impl RunState {
 
 struct Mistake {
     action: Action,
+}
+
+struct Refusal {
+    action: Action,
+    target: String,
+}
+
+impl Refusal {
+    fn matches(&self, action: &Action, target: &str) -> bool {
+        same_action(&self.action, action) && self.target == target
+    }
 }
 
 enum PolicyOutcome {
@@ -604,396 +802,6 @@ enum CommandEffect {
     Paused,
     Resumed,
     Cancelled,
-}
-
-fn apply_command(
-    command: SessionCommand,
-    state: &mut RunState,
-    io: &mut RunIo<'_>,
-) -> CommandEffect {
-    match command {
-        SessionCommand::Cancel => CommandEffect::Cancelled,
-        SessionCommand::Correct { text } => {
-            add_user_update(state, text, io);
-            CommandEffect::Corrected
-        }
-        SessionCommand::Pause => {
-            state.paused = true;
-            CommandEffect::Paused
-        }
-        SessionCommand::Resume => {
-            state.paused = false;
-            CommandEffect::Resumed
-        }
-        SessionCommand::Confirm { .. } | SessionCommand::Start { .. } => CommandEffect::Continue,
-    }
-}
-
-fn apply_takeover(
-    event: TakeoverEvent,
-    io: &mut RunIo<'_>,
-    state: &mut RunState,
-) -> Option<SessionStatus> {
-    io.trace(TraceEvent::Takeover { kind: event });
-    match event {
-        TakeoverEvent::DoubleEscape => Some(SessionStatus::Cancelled),
-        TakeoverEvent::PointerMoved => {
-            state.paused = true;
-            None
-        }
-    }
-}
-
-fn add_user_update(state: &mut RunState, text: String, io: &mut RunIo<'_>) {
-    let line = format!("UserUpdate: {text}");
-    state.ledger.push(line.clone());
-    io.trace(TraceEvent::UserUpdate { text });
-    io.trace(TraceEvent::Ledger {
-        tick: state.tick,
-        line,
-    });
-}
-
-fn push_ledger(state: &mut RunState, line: String, io: &mut RunIo<'_>) {
-    state.ledger.push(line.clone());
-    io.trace(TraceEvent::Ledger {
-        tick: state.tick,
-        line,
-    });
-}
-
-async fn wait_until_resumed(
-    commands: &mut mpsc::Receiver<SessionCommand>,
-    io: &mut RunIo<'_>,
-    takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    state: &mut RunState,
-) -> Result<(), SessionStatus> {
-    loop {
-        if !state.paused {
-            io.status(SessionStatus::Running);
-            return Ok(());
-        }
-        tokio::select! {
-            biased;
-            command = commands.recv(), if state.commands_open => {
-                match command {
-                    Some(command) => {
-                        if apply_command(command, state, io) == CommandEffect::Cancelled {
-                            return Err(SessionStatus::Cancelled);
-                        }
-                        if !state.paused {
-                            io.status(SessionStatus::Running);
-                            return Ok(());
-                        }
-                        io.status(SessionStatus::Paused);
-                    }
-                    None => state.commands_open = false,
-                }
-            }
-            event = takeover.recv(), if state.takeover_open => {
-                match event {
-                    Ok(event) => {
-                        if let Some(status) = apply_takeover(event, io, state) {
-                            return Err(status);
-                        }
-                        io.status(SessionStatus::Paused);
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => {
-                        state.takeover_open = false;
-                    }
-                }
-            }
-            _ = tokio::time::sleep_until(state.deadline) => {
-                return Err(failed(io, "maximum run time reached".into()));
-            }
-        }
-    }
-}
-
-async fn wait_for_duration(
-    duration: Duration,
-    commands: &mut mpsc::Receiver<SessionCommand>,
-    io: &mut RunIo<'_>,
-    takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    state: &mut RunState,
-) -> Result<(), SessionStatus> {
-    if duration.is_zero() {
-        return Ok(());
-    }
-    let until = tokio::time::Instant::now() + duration;
-    loop {
-        tokio::select! {
-            biased;
-            command = commands.recv(), if state.commands_open => {
-                match command {
-                    Some(command) => {
-                        if apply_command(command, state, io) == CommandEffect::Cancelled {
-                            return Err(SessionStatus::Cancelled);
-                        }
-                        if state.paused {
-                            io.status(SessionStatus::Paused);
-                            wait_until_resumed(commands, io, takeover, state).await?;
-                        } else {
-                            io.status(SessionStatus::Running);
-                        }
-                    }
-                    None => state.commands_open = false,
-                }
-            }
-            event = takeover.recv(), if state.takeover_open => {
-                match event {
-                    Ok(event) => {
-                        if let Some(status) = apply_takeover(event, io, state) {
-                            return Err(status);
-                        }
-                        if state.paused {
-                            io.status(SessionStatus::Paused);
-                            wait_until_resumed(commands, io, takeover, state).await?;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => {
-                        state.takeover_open = false;
-                    }
-                }
-            }
-            _ = tokio::time::sleep_until(state.deadline) => {
-                return Err(failed(io, "maximum run time reached".into()));
-            }
-            _ = tokio::time::sleep_until(until) => return Ok(()),
-        }
-    }
-}
-
-async fn confirm_risky(
-    tick: u32,
-    action: &Action,
-    target: &str,
-    commands: &mut mpsc::Receiver<SessionCommand>,
-    io: &mut RunIo<'_>,
-    takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    state: &mut RunState,
-) -> Result<bool, SessionStatus> {
-    let question = format!("Confirm {} \"{}\"?", action_label(action), target);
-    io.status(SessionStatus::AwaitingConfirmation {
-        question: question.clone(),
-    });
-    loop {
-        tokio::select! {
-            biased;
-            command = commands.recv(), if state.commands_open => {
-                match command {
-                    Some(SessionCommand::Confirm { approved }) => {
-                        io.trace(TraceEvent::Confirmation {
-                            tick,
-                            question: question.clone(),
-                            approved,
-                        });
-                        if !state.paused {
-                            io.status(SessionStatus::Running);
-                        }
-                        return Ok(approved);
-                    }
-                    Some(command) => {
-                        let effect = apply_command(command, state, io);
-                        if effect == CommandEffect::Cancelled {
-                            return Err(SessionStatus::Cancelled);
-                        }
-                        match effect {
-                            CommandEffect::Paused => io.status(SessionStatus::Paused),
-                            CommandEffect::Resumed => {
-                                io.status(SessionStatus::AwaitingConfirmation {
-                                    question: question.clone(),
-                                });
-                            }
-                            _ => {}
-                        }
-                    }
-                    None => state.commands_open = false,
-                }
-            }
-            event = takeover.recv(), if state.takeover_open => {
-                match event {
-                    Ok(event) => {
-                        if let Some(status) = apply_takeover(event, io, state) {
-                            return Err(status);
-                        }
-                        io.status(SessionStatus::Paused);
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => {
-                        state.takeover_open = false;
-                    }
-                }
-            }
-            _ = tokio::time::sleep_until(state.deadline) => {
-                return Err(failed(io, "maximum run time reached".into()));
-            }
-        }
-    }
-}
-
-async fn capture_with_controls(
-    backend: &Arc<dyn DesktopBackend>,
-    commands: &mut mpsc::Receiver<SessionCommand>,
-    io: &mut RunIo<'_>,
-    takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    state: &mut RunState,
-) -> Result<Frame, SessionStatus> {
-    loop {
-        tokio::select! {
-            biased;
-            command = commands.recv(), if state.commands_open => {
-                match command {
-                    Some(command) => {
-                        if apply_command(command, state, io) == CommandEffect::Cancelled {
-                            return Err(SessionStatus::Cancelled);
-                        }
-                        if state.paused {
-                            wait_until_resumed(commands, io, takeover, state).await?;
-                        }
-                    }
-                    None => state.commands_open = false,
-                }
-            }
-            event = takeover.recv(), if state.takeover_open => {
-                match event {
-                    Ok(event) => {
-                        if let Some(status) = apply_takeover(event, io, state) {
-                            return Err(status);
-                        }
-                        if state.paused {
-                            wait_until_resumed(commands, io, takeover, state).await?;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => {
-                        state.takeover_open = false;
-                    }
-                }
-            }
-            _ = tokio::time::sleep_until(state.deadline) => {
-                return Err(failed(io, "maximum run time reached".into()));
-            }
-            result = backend.capture() => {
-                return result.map_err(|error| {
-                    failed(io, format!("screen capture failed: {error}"))
-                });
-            }
-        }
-    }
-}
-
-async fn perform_action(
-    backend: &Arc<dyn DesktopBackend>,
-    action: &Action,
-    commands: &mut mpsc::Receiver<SessionCommand>,
-    io: &mut RunIo<'_>,
-    takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    state: &mut RunState,
-) -> Result<(), SessionStatus> {
-    let result = match action {
-        Action::Click { at, button, count } => backend.click(*at, *button, *count).await,
-        Action::Hover { at } => backend.move_pointer(*at).await,
-        Action::Type { text } => backend.type_text(text).await,
-        Action::Press { combo } => backend.press(combo).await,
-        Action::Scroll { at, dx, dy } => backend.scroll(*at, *dx, *dy).await,
-        Action::Wait { ms } => {
-            return wait_for_duration(Duration::from_millis(*ms), commands, io, takeover, state)
-                .await;
-        }
-    };
-    result.map_err(|error| failed(io, format!("desktop action failed: {error}")))
-}
-
-async fn settle(
-    backend: &Arc<dyn DesktopBackend>,
-    before: &Frame,
-    settle_ms: u64,
-    commands: &mut mpsc::Receiver<SessionCommand>,
-    io: &mut RunIo<'_>,
-    takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    state: &mut RunState,
-) -> Result<(Frame, f64), SessionStatus> {
-    wait_for_duration(
-        Duration::from_millis(settle_ms),
-        commands,
-        io,
-        takeover,
-        state,
-    )
-    .await?;
-    let mut previous = capture_with_controls(backend, commands, io, takeover, state).await?;
-    let poll_deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
-    loop {
-        let now = tokio::time::Instant::now();
-        if now >= poll_deadline {
-            break;
-        }
-        let delay = (poll_deadline - now).min(Duration::from_millis(100));
-        wait_for_duration(delay, commands, io, takeover, state).await?;
-        let current = capture_with_controls(backend, commands, io, takeover, state).await?;
-        let between = changed_fraction(&previous.image, &current.image);
-        previous = current;
-        if between < 0.002 {
-            break;
-        }
-    }
-    let changed = changed_fraction(&before.image, &previous.image);
-    Ok((previous, changed))
-}
-
-fn same_action(previous: &Action, current: &Action) -> bool {
-    match (previous, current) {
-        (
-            Action::Click {
-                at: previous_at,
-                button: previous_button,
-                count: previous_count,
-            },
-            Action::Click {
-                at: current_at,
-                button: current_button,
-                count: current_count,
-            },
-        ) => {
-            previous_button == current_button
-                && previous_count == current_count
-                && points_close(*previous_at, *current_at)
-        }
-        (Action::Hover { at: previous }, Action::Hover { at: current }) => {
-            points_close(*previous, *current)
-        }
-        (
-            Action::Scroll {
-                at: previous_at,
-                dx: previous_dx,
-                dy: previous_dy,
-            },
-            Action::Scroll {
-                at: current_at,
-                dx: current_dx,
-                dy: current_dy,
-            },
-        ) => {
-            previous_dx == current_dx
-                && previous_dy == current_dy
-                && points_close(*previous_at, *current_at)
-        }
-        (Action::Type { text: previous }, Action::Type { text: current }) => previous == current,
-        (Action::Press { combo: previous }, Action::Press { combo: current }) => {
-            previous == current
-        }
-        (Action::Wait { .. }, Action::Wait { .. }) => true,
-        _ => false,
-    }
-}
-
-fn points_close(a: NormPoint, b: NormPoint) -> bool {
-    let dx = a.x - b.x;
-    let dy = a.y - b.y;
-    (dx * dx + dy * dy).sqrt() <= 0.01
 }
 
 fn duration_millis(duration: Duration) -> u64 {
@@ -1030,5 +838,94 @@ fn status_message(status: &SessionStatus) -> String {
         | SessionStatus::Running
         | SessionStatus::Paused
         | SessionStatus::AwaitingConfirmation { .. } => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use std::{sync::Arc, time::Duration};
+
+    use agent_types::{Action, Frame, MouseButton, NormPoint};
+    use image::{Rgb, RgbImage};
+
+    use super::{action_progress, confirmation_change};
+    use crate::screen_diff::changed_fraction;
+
+    fn frame(image: RgbImage) -> Frame {
+        Frame {
+            image: Arc::new(image),
+            capture_time: Duration::ZERO,
+        }
+    }
+
+    fn paint(image: &mut RgbImage, x1: u32, y1: u32, x2: u32, y2: u32) {
+        for y in y1..y2 {
+            for x in x1..x2 {
+                image.put_pixel(x, y, Rgb([255, 255, 255]));
+            }
+        }
+    }
+
+    fn click() -> Action {
+        Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: MouseButton::Left,
+            count: 1,
+        }
+    }
+
+    #[test]
+    fn a_small_checkbox_change_counts_near_a_click() {
+        let before = frame(RgbImage::from_pixel(1280, 800, Rgb([0, 0, 0])));
+        let mut pixels = before.image.as_ref().clone();
+        paint(&mut pixels, 640, 400, 656, 416);
+        let after = frame(pixels);
+        let global = changed_fraction(&before.image, &after.image);
+        assert!(global < 0.001);
+        let progress = action_progress(&click(), &before, &after, global);
+        assert!(progress.visually_changed);
+        assert!(progress.changed > 0.0);
+    }
+
+    #[test]
+    fn no_point_confirmation_ignores_a_small_window_but_drops_a_large_change() {
+        let before = frame(RgbImage::from_pixel(1280, 800, Rgb([0, 0, 0])));
+        let action = Action::Type { text: "x".into() };
+        let mut small_pixels = before.image.as_ref().clone();
+        paint(&mut small_pixels, 0, 0, 16, 16);
+        let small = frame(small_pixels);
+        let (_, stale) = confirmation_change(&before, &small, &action);
+        assert!(!stale);
+
+        let mut large_pixels = before.image.as_ref().clone();
+        paint(&mut large_pixels, 0, 0, 640, 800);
+        let large = frame(large_pixels);
+        let (_, stale) = confirmation_change(&before, &large, &action);
+        assert!(stale);
+    }
+
+    #[test]
+    fn a_digit_counts_but_a_blinking_caret_does_not() {
+        let before = frame(RgbImage::from_pixel(64, 64, Rgb([0, 0, 0])));
+        let mut digit_pixels = before.image.as_ref().clone();
+        paint(&mut digit_pixels, 8, 8, 18, 24);
+        let digit = frame(digit_pixels);
+        let global = changed_fraction(&before.image, &digit.image);
+        let progress = action_progress(&Action::Type { text: "7".into() }, &before, &digit, global);
+        assert!(progress.visually_changed);
+
+        let mut caret_pixels = before.image.as_ref().clone();
+        paint(&mut caret_pixels, 8, 8, 10, 26);
+        let caret = frame(caret_pixels);
+        let global = changed_fraction(&before.image, &caret.image);
+        let progress = action_progress(
+            &Action::Press {
+                combo: "enter".parse().unwrap(),
+            },
+            &before,
+            &caret,
+            global,
+        );
+        assert!(!progress.visually_changed);
     }
 }
