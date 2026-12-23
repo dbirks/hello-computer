@@ -154,7 +154,9 @@ async fn sends_all_question_kinds_and_parses_a_real_response() {
     assert_eq!(body["questions"]["target"]["image"], json!(0));
     let raw = String::from_utf8(requests[0].body.clone()).unwrap();
     // Choice candidate order is part of the model's prompt, so it must be
-    // written in input order even though serde_json sorts objects otherwise.
+    // written in input order. The Valen wire types do that explicitly, and
+    // serde_json's preserve_order feature now keeps every other object in
+    // written order too.
     assert!(raw.contains(
         "\"criteria\":{\"click_compose\":\"Click the Compose button\",\"click_row\":\"Click the message row\",\"none\":\"No action opens a message\"}"
     ));

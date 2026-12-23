@@ -1138,10 +1138,6 @@ fn direct_schema() -> Value {
                 "type": "string",
                 "description": "Text to type, a key combination, a final message, or a question."
             },
-            "amount": {
-                "type": "integer",
-                "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
-            },
             "replace": {
                 "type": "boolean",
                 "description": "For type only: select and clear the field's old text before typing. False for every other action."
@@ -1150,13 +1146,17 @@ fn direct_schema() -> Value {
                 "type": "boolean",
                 "description": "For type only: press Enter after the text is typed. False for every other action."
             },
-            "risky": { "type": "boolean" },
+            "amount": {
+                "type": "integer",
+                "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+            },
             "why_risky": {
                 "type": "string",
                 "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
-            }
+            },
+            "risky": { "type": "boolean" }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky", "why_risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky"],
         "additionalProperties": false
     })
 }
@@ -1164,7 +1164,7 @@ fn direct_schema() -> Value {
 /// The exact split schema: the pinned direct schema plus `then`. The
 /// follow-up items carry the direct answer's action fields, minus the
 /// planner's own coordinates, progress note and risk sentence, plus
-/// `expect`.
+/// `expect`, which leads the item before the action it gates.
 fn split_schema_expected() -> Value {
     let mut schema = direct_schema();
     schema["properties"]["then"] = json!({
@@ -1173,6 +1173,10 @@ fn split_schema_expected() -> Value {
         "items": {
             "type": "object",
             "properties": {
+                "expect": {
+                    "type": "string",
+                    "description": "What must be visible on the screen before this follow-up runs."
+                },
                 "action": {
                     "type": "string",
                     "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up", "wait"]
@@ -1182,10 +1186,6 @@ fn split_schema_expected() -> Value {
                     "type": "string",
                     "description": "Text to type, a key combination, a final message, or a question."
                 },
-                "amount": {
-                    "type": "integer",
-                    "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
-                },
                 "replace": {
                     "type": "boolean",
                     "description": "For type only: select and clear the field's old text before typing. False for every other action."
@@ -1194,13 +1194,13 @@ fn split_schema_expected() -> Value {
                     "type": "boolean",
                     "description": "For type only: press Enter after the text is typed. False for every other action."
                 },
-                "risky": { "type": "boolean" },
-                "expect": {
-                    "type": "string",
-                    "description": "What must be visible on the screen before this follow-up runs."
-                }
+                "amount": {
+                    "type": "integer",
+                    "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+                },
+                "risky": { "type": "boolean" }
             },
-            "required": ["action", "target", "text", "amount", "replace", "submit", "risky", "expect"],
+            "required": ["expect", "action", "target", "text", "replace", "submit", "amount", "risky"],
             "additionalProperties": false
         }
     });
@@ -1396,4 +1396,93 @@ fn trace_prompt(recorder: &FakeRecorder) -> String {
             _ => None,
         })
         .unwrap()
+}
+
+/// The order the split request body writes its top-level fields: the
+/// observation fields first, then the action fields, `then` last.
+const TOP_LEVEL_ORDER: [&str; 13] = [
+    "seen",
+    "progress",
+    "action",
+    "target",
+    "x",
+    "y",
+    "text",
+    "replace",
+    "submit",
+    "amount",
+    "why_risky",
+    "risky",
+    "then",
+];
+
+/// The order each follow-up item writes its fields: `expect`, the visible
+/// state that gates the action, first, then the action and its fields.
+const FOLLOW_UP_ORDER: [&str; 8] = [
+    "expect", "action", "target", "text", "replace", "submit", "amount", "risky",
+];
+
+/// The split request body's order, checked in the serialised text rather
+/// than the `Value`: observation before action, `then` last, and inside
+/// each follow-up item `expect` before the action it gates.
+#[tokio::test]
+async fn the_split_request_body_writes_observation_before_action() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![click_answer(json!([]))]));
+    let mut policy = SplitPolicy::new(
+        planner.clone(),
+        Arc::new(ScriptedDecider::new(vec![])),
+        SplitConfig::default(),
+    );
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let body = serde_json::to_string(&planner.requests()[0].schema.as_ref().unwrap().1).unwrap();
+
+    // Every key is searched as `"key":` so the entries of the `required`
+    // arrays, which carry the same names without a colon, cannot match.
+    let mut written_at = 0;
+    for field in TOP_LEVEL_ORDER {
+        let at = body
+            .find(&format!("\"{field}\":"))
+            .unwrap_or_else(|| panic!("the body does not write {field}"));
+        assert!(
+            at > written_at,
+            "{field} is written at byte {at}, out of order"
+        );
+        written_at = at;
+    }
+    // Inside the follow-up item schema every item key appears once, after
+    // the `items` marker; `expect` must lead it.
+    let items = body.find("\"items\":").unwrap();
+    let mut written_at = items;
+    for field in FOLLOW_UP_ORDER {
+        let at = items
+            + body[items..]
+                .find(&format!("\"{field}\":"))
+                .unwrap_or_else(|| panic!("the follow-up does not write {field}"));
+        assert!(
+            at > written_at,
+            "{field} is written at byte {at}, out of order"
+        );
+        written_at = at;
+    }
+    // Each level's `required` list matches its property order: the
+    // follow-up's is the first list in the text, inside `then`, and the
+    // top-level one the last, after every nested object.
+    assert_eq!(
+        required_fields_from(&body, items),
+        FOLLOW_UP_ORDER,
+        "the follow-up required list"
+    );
+    let last_list = body.rfind("\"required\":[").unwrap();
+    assert_eq!(
+        required_fields_from(&body, last_list),
+        TOP_LEVEL_ORDER,
+        "the top-level required list"
+    );
 }
