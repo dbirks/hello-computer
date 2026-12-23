@@ -146,3 +146,24 @@ What review caught this time, all in work whose tests passed:
 | fill | Replacing text with nothing selected it but did not delete it | Clearing a field did nothing |
 
 Also: one Qwen4 worker used up its output limit on planning and wrote no code in 20 minutes. A list of small steps got it going.
+
+## First audit, a full disk, and a wrong order (11:00, 23 December)
+
+- **Holdout:** 21 of 36 before tuning, 27 of 36 now. First run of those tasks, totals only.
+- **Experiment 5 rejected.** It had looked like 5 to 9 of 12. With 12 repeats a task it was 12 against 10 of 23. Small counts fooled us, and the targeted test did its job.
+- **Biggest find of the day, by a Qwen4 worker's side note.** It mentioned that our JSON library sorts keys. A check on the live model showed what that means: the model wrote its action first and its description of the screen last. Neither the orchestrator nor Gemini had noticed, and comments in our code claimed the opposite.
+- **Prompt cache explained.** The orchestrator suspected server load and Gemini suspected load or a changing ledger. Both were wrong. The server only reuses a prompt that the new request continues in full.
+- **AmphionLive answered for the first time.** First live replay: requests 3 of 3, "don't stop" traps 5 of 5, corrections 0 of 3, cancels 1 of 3. The last two failed because our test told the model about the running task as typed text, which it receives as "[paste #1]".
+- **The benchmark node ran out of disk** at 10:01 (86% of 472 GB used, 9 GB of it images). That stopped our jobs and both model servers for a while. Benchmarks moved to local containers with the published binaries.
+
+| Task | Model | Rounds | Notes |
+|---|---|---|---|
+| wayland-paste | Qwen4 | gave up twice | hit its output limit while planning; most of the code was good |
+| wayland-paste-2 | Qwen4 | 1 fix | a fresh start with five small steps finished it; it still reported success when the app ignored the paste |
+| hc4-loops, hc6-no-guessing | Qwen4 | 1 merge round each | clean merges; removed a duplicated question builder unasked |
+| hc8-turns-left | Qwen4 | 1 fix | the brief was ambiguous, not the worker's fault |
+| hc9-what-changed | Qwen4 | 1 fix | wording only; touched one file outside its list, said so and why |
+| hc11-whats-left | Qwen4 | none | reported the key order problem |
+| voice-live | Qwen4 | none | found that the spec's audio frame size is wrong |
+
+**Orchestrator's mistakes:** wiped its own list of reviewed workers by reading and writing one file at once; ran two `docker prune` commands that are not limited to this project (they removed 453 kB of build cache, no images, and will not be used again); stamped the audit five minutes early.
