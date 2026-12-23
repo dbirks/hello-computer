@@ -92,7 +92,15 @@ pub enum ServerMessage {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServiceState {
     /// `available` is false when no voice server is configured.
-    Microphone { on: bool, available: bool },
+    /// `connecting` is true while the microphone is on but the voice
+    /// session has not opened yet. It defaults to false, so a message
+    /// without the field — an older service or client — still parses.
+    Microphone {
+        on: bool,
+        available: bool,
+        #[serde(default)]
+        connecting: bool,
+    },
 }
 
 #[cfg(test)]
@@ -109,5 +117,30 @@ mod tests {
             serde_json::from_str::<ClientMessage>(r#"{"type":"microphone","on":true}"#).unwrap(),
             ClientMessage::Control(ControlMessage::Microphone { on: true })
         );
+    }
+
+    /// A microphone state without `connecting` — sent by an older service
+    /// or read by an older client — still parses, as not connecting.
+    #[test]
+    fn an_older_microphone_state_without_connecting_still_parses() {
+        let state: ServiceState =
+            serde_json::from_str(r#"{"type":"microphone","on":true,"available":true}"#).unwrap();
+        assert_eq!(
+            state,
+            ServiceState::Microphone {
+                on: true,
+                available: true,
+                connecting: false,
+            }
+        );
+        // And the field round-trips when present.
+        let state = ServiceState::Microphone {
+            on: true,
+            available: true,
+            connecting: true,
+        };
+        let line = serde_json::to_string(&state).unwrap();
+        assert!(line.contains(r#""connecting":true"#), "{line}");
+        assert_eq!(serde_json::from_str::<ServiceState>(&line).unwrap(), state);
     }
 }

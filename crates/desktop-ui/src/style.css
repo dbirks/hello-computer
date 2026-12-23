@@ -133,6 +133,12 @@ window.background {
   background-color: rgba(236, 236, 240, 0.1);
 }
 
+/* The microphone while the voice session opens: dimmed, so it is not the
+   plain "on" button. A click still cancels the attempt. */
+.pill button.mic-connecting {
+  opacity: 0.45;
+}
+
 /* The entry fills the width and keeps no frame of its own. The outline is
    killed in every state: a square ring inside the round pill looked wrong,
    and the pill's own focus-within ring already says where the keyboard is. */

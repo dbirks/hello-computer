@@ -47,17 +47,19 @@ use tokio::{
     task::JoinHandle,
 };
 
-/// Compares one message against the microphone state it should carry.
-fn assert_microphone_state(message: &ServerMessage, on: bool, available: bool) {
+/// Compares one message against the microphone state it should carry:
+/// on, connecting, available.
+fn assert_microphone_state(message: &ServerMessage, on: bool, connecting: bool, available: bool) {
     assert!(
         matches!(
             message,
             ServerMessage::State(ServiceState::Microphone {
                 on: state_on,
-                available: state_available
-            }) if *state_on == on && *state_available == available
+                available: state_available,
+                connecting: state_connecting
+            }) if *state_on == on && *state_connecting == connecting && *state_available == available
         ),
-        "expected the microphone state {{on: {on}, available: {available}}}, got {message:?}"
+        "expected the microphone state {{on: {on}, connecting: {connecting}, available: {available}}}, got {message:?}"
     );
 }
 
@@ -931,6 +933,32 @@ impl TestClient {
         panic!("no matching status arrived");
     }
 
+    /// Waits until at least `count` messages match, counting in place so a
+    /// long feed does not clone on every poll.
+    async fn wait_for_count(&self, count: usize, matches: impl Fn(&ServerMessage) -> bool) {
+        for _ in 0..5000 {
+            let found = self
+                .received
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|message| matches(message))
+                .count();
+            if found >= count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let found = self
+            .received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|message| matches(message))
+            .count();
+        panic!("fewer than {count} matching messages arrived (got {found})");
+    }
+
     /// True once the socket reports end of file: the hub disconnected it.
     /// Buffered messages come first, so read until EOF rather than once.
     async fn disconnected(&mut self) -> bool {
@@ -1016,7 +1044,7 @@ async fn a_new_client_gets_the_status_and_microphone_state() {
             status: SessionStatus::Idle
         })
     ));
-    assert_microphone_state(&messages[1], false, false);
+    assert_microphone_state(&messages[1], false, false, false);
     service.stop().await;
 }
 
@@ -1044,7 +1072,7 @@ async fn a_late_joiner_sees_the_runs_trace_once_and_in_order() {
             status: SessionStatus::Done { .. }
         })
     ));
-    assert_microphone_state(&messages[1], false, false);
+    assert_microphone_state(&messages[1], false, false, false);
     // The history matches, event for event, what the early client saw live.
     let late_trace: Vec<TraceEvent> = messages[2..]
         .iter()
@@ -1216,8 +1244,17 @@ async fn a_client_that_never_reads_does_not_block_the_others() {
     // 208 KiB, roughly 4400 lines) fills, its writer stops, its queue
     // overflows, and the hub drops it. The reader drains between batches,
     // so its queue never overflows and it sees every state.
+    //
+    // Each on/off pair now sends three microphone states: on while the voice
+    // session opens (connecting), on once it is open, and off. A batch of 500
+    // commands is 250 pairs, so 750 states. The wait must target the state
+    // count, not the command count: waiting for `sent` returns while half a
+    // batch's states are still unread, and the unread remainder piles up in
+    // the reader's queue until the hub disconnects it.
     const TOTAL: usize = 12_000;
+    const STATES_PER_BATCH: usize = 750; // 250 pairs x 3 states.
     let mut sent = 0;
+    let mut expected_states = 1; // the snapshot microphone state
     while sent < TOTAL {
         for _ in 0..250 {
             reader
@@ -1232,7 +1269,8 @@ async fn a_client_that_never_reads_does_not_block_the_others() {
                 .await;
         }
         sent += 500;
-        reader.wait_for_states(sent).await;
+        expected_states += STATES_PER_BATCH;
+        reader.wait_for_states(expected_states).await;
     }
 
     assert!(silent.disconnected().await, "the silent client was dropped");
@@ -1243,7 +1281,7 @@ async fn a_client_that_never_reads_does_not_block_the_others() {
         .iter()
         .filter(|message| matches!(message, ServerMessage::State(_)))
         .count();
-    assert_eq!(states, TOTAL + 1, "the reader saw every state");
+    assert_eq!(states, expected_states, "the reader saw every state");
     service.stop().await;
 }
 
@@ -1411,19 +1449,23 @@ async fn the_microphone_starts_off_and_only_a_client_turns_it_on() {
     let service = Service::start(&test_config(true), Arc::clone(&factory));
     let mut client = TestClient::connect(&service.path).await;
     client.wait_for(2).await;
-    assert_microphone_state(&client.messages()[1], false, true);
+    assert_microphone_state(&client.messages()[1], false, false, true);
 
     client
         .send(&ClientMessage::Control(ControlMessage::Microphone {
             on: true,
         }))
         .await;
+    // The state goes to on and connecting while the session opens.
     client.wait_for(3).await;
-    assert_microphone_state(&client.messages()[2], true, true);
+    assert_microphone_state(&client.messages()[2], true, true, true);
     assert!(!factory.voice.stopped.load(Ordering::Relaxed));
 
-    // The state goes to on while the session opens; wait for the session
-    // before feeding it audio.
+    // The session opens: on, and no longer connecting.
+    client.wait_for(4).await;
+    assert_microphone_state(&client.messages()[3], true, false, true);
+
+    // Wait for the session before feeding it audio.
     for _ in 0..200 {
         if factory.voice.mic_sender.lock().unwrap().is_some() {
             break;
@@ -1446,8 +1488,8 @@ async fn the_microphone_starts_off_and_only_a_client_turns_it_on() {
             on: false,
         }))
         .await;
-    client.wait_for(4).await;
-    assert_microphone_state(&client.messages()[3], false, true);
+    client.wait_for(5).await;
+    assert_microphone_state(&client.messages()[4], false, false, true);
     // The recorder was killed and the connection closed at once.
     assert!(factory.voice.stopped.load(Ordering::Relaxed));
     service.stop().await;
@@ -1513,8 +1555,8 @@ async fn a_dropped_voice_server_turns_the_microphone_off() {
     // The session sees the connection end, so the microphone turns off and
     // clients are told.
     factory.voice.close_server();
-    client.wait_for(4).await;
-    assert_microphone_state(&client.messages()[3], false, true);
+    client.wait_for(5).await;
+    assert_microphone_state(&client.messages()[4], false, false, true);
     assert!(factory.voice.stopped.load(Ordering::Relaxed));
     service.stop().await;
 }
@@ -1915,6 +1957,150 @@ async fn two_spoken_tasks_get_exactly_one_report_each() {
     service.stop().await;
 }
 
+/// Blocks the microphone task on the voice session's audio send, so it
+/// stops reading the event feed while the test works behind its back.
+async fn stall_mic_on_audio(factory: &FakeFactory) {
+    factory.voice.hold_audio.store(true, Ordering::Relaxed);
+    factory.voice.push_audio(vec![1, 0]).await;
+    for _ in 0..200 {
+        if factory.voice.audio_started.load(Ordering::Relaxed) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the microphone task never reached the stalled audio send");
+}
+
+/// A run's terminal status can be lost behind a flood of events. When the
+/// microphone task wakes up lagging, with no run active and the spoken
+/// task's call still open, it reports that call done.
+#[tokio::test]
+async fn a_lagged_feed_reports_the_open_task_done() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    // A spoken task starts a run that holds on a click, so its call is open.
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+
+    // Freeze the microphone task on the audio send; it stops reading events.
+    stall_mic_on_audio(&factory).await;
+
+    // The run ends behind the frozen task, so its terminal status is queued
+    // but never read.
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+
+    // Flood the feed: every failed start adds two events. The backend is
+    // already cached from the first run, so the starts are made to fail at
+    // the policy, the next step of a start. One run is ended before the next
+    // starts, so none is queued as a pending goal; the backlog past the
+    // frozen task's buffer loses the run's status.
+    factory.fail_policy.store(true, Ordering::Relaxed);
+    let failed = |message: &ServerMessage| {
+        matches!(
+            message,
+            ServerMessage::Event(SessionEvent::Status {
+                status: SessionStatus::Failed { .. }
+            })
+        )
+    };
+    for seen in 1..=600 {
+        client
+            .send(&ClientMessage::Command(SessionCommand::Start {
+                goal: "flood".into(),
+            }))
+            .await;
+        client.wait_for_count(seen, failed).await;
+    }
+
+    // The task wakes lagging: no run is active and the call is still open,
+    // so it is reported done.
+    factory.voice.audio_gate.notify_one();
+    let reports = wait_for_reports(&factory, 1).await;
+    assert_eq!(
+        reports,
+        vec![(
+            "call-0".to_string(),
+            TaskEnd::Done,
+            "the task ended".to_string()
+        )]
+    );
+    service.stop().await;
+}
+
+/// The end of an earlier run must not close the call of a run voice has
+/// just started: each open call is closed once, oldest first.
+#[tokio::test]
+async fn an_earlier_run_end_does_not_close_a_new_spoken_task() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    // The first spoken task clicks and finishes; the second only finishes.
+    factory.script(vec![click_step(), done_step("done"), done_step("done")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    // The first spoken task starts a run that holds on a click.
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "first".into(),
+    });
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunStarted { goal, .. } if goal == "first"),
+        )
+        .await;
+
+    // Freeze the microphone task on the audio send.
+    stall_mic_on_audio(&factory).await;
+
+    // Behind the frozen task the first run ends, and a second spoken task
+    // arrives. Neither is read yet.
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "second".into(),
+    });
+
+    // The task wakes with the first run's end and the second task waiting.
+    // Whichever it reads first, the first run's end must close the first
+    // call, not the second.
+    factory.voice.audio_gate.notify_one();
+    let reports = wait_for_reports(&factory, 2).await;
+    assert_eq!(
+        reports,
+        vec![
+            (
+                "call-0".to_string(),
+                TaskEnd::Done,
+                "the task finished".to_string()
+            ),
+            (
+                "call-1".to_string(),
+                TaskEnd::Done,
+                "the task finished".to_string()
+            ),
+        ]
+    );
+    service.stop().await;
+}
+
 /// The microphone off while a run goes on: the run continues, the open
 /// calls are closed by the client, and nothing panics when the run ends
 /// later.
@@ -1939,7 +2125,8 @@ async fn the_run_goes_on_when_the_microphone_turns_off() {
             on: false,
         }))
         .await;
-    client.wait_for_states(3).await;
+    // States: off, on-connecting, on-open, off.
+    client.wait_for_states(4).await;
     assert!(factory.voice.stopped.load(Ordering::Relaxed));
 
     // The run finishes later; the session is gone, so nothing is reported
@@ -1974,7 +2161,8 @@ async fn the_run_goes_on_when_the_voice_server_drops() {
         .await;
 
     factory.voice.close_server();
-    client.wait_for_states(3).await;
+    // States: off, on-connecting, on-open, off.
+    client.wait_for_states(4).await;
 
     factory.click_gate.notify_one();
     client
@@ -2003,7 +2191,7 @@ async fn the_microphone_keeps_reconnecting_until_the_server_answers() {
             on: true,
         }))
         .await;
-    client.wait_for_states(2).await;
+    client.wait_for_states(3).await;
     for _ in 0..500 {
         if factory.voice.connect_attempts() >= 3 {
             break;
@@ -2016,8 +2204,8 @@ async fn the_microphone_keeps_reconnecting_until_the_server_answers() {
     );
     assert_eq!(
         client.microphone_states(),
-        vec![false, true],
-        "the state must stay on while the attempt reconnects"
+        vec![false, true, true],
+        "the state must stay on while the attempt reconnects, then stay on once open"
     );
     service.stop().await;
 }
@@ -2027,7 +2215,7 @@ async fn without_voice_configuration_the_microphone_is_refused() {
     let service = Service::start(&test_config(false), Arc::new(FakeFactory::new()));
     let mut client = TestClient::connect(&service.path).await;
     client.wait_for(2).await;
-    assert_microphone_state(&client.messages()[1], false, false);
+    assert_microphone_state(&client.messages()[1], false, false, false);
 
     client
         .send(&ClientMessage::Control(ControlMessage::Microphone {
@@ -2449,7 +2637,8 @@ async fn off_wins_over_a_slow_connect() {
             on: false,
         }))
         .await;
-    client.wait_for_states(2).await;
+    // States: off, on-connecting, off again; the connect never opened.
+    client.wait_for_states(3).await;
     assert_eq!(
         client.microphone_states(),
         vec![false, true, false],
@@ -2469,7 +2658,7 @@ async fn off_wins_over_a_stalled_send() {
             on: true,
         }))
         .await;
-    client.wait_for_states(2).await; // The snapshot off, then on.
+    client.wait_for_states(3).await; // Off, on-connecting, on-open.
     // The audio reaches the session, which never takes it.
     factory.voice.push_audio(vec![1, 0, 2, 0]).await;
     for _ in 0..100 {
@@ -2487,10 +2676,10 @@ async fn off_wins_over_a_stalled_send() {
             on: false,
         }))
         .await;
-    client.wait_for_states(3).await;
+    client.wait_for_states(4).await;
     assert_eq!(
         client.microphone_states(),
-        vec![false, true, false],
+        vec![false, true, true, false],
         "an Off during a stalled send must be seen at once"
     );
     service.stop().await;
@@ -2523,10 +2712,11 @@ async fn a_failed_microphone_start_is_announced() {
             on: true,
         }))
         .await;
-    client.wait_for_states(4).await;
+    // States: off, on-connecting, off, on-connecting, on-open.
+    client.wait_for_states(5).await;
     assert_eq!(
         client.microphone_states(),
-        vec![false, true, false, true],
+        vec![false, true, false, true, true],
         "the microphone must come back up after a failed start"
     );
     service.stop().await;

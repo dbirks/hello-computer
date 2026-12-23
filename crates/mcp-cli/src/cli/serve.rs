@@ -15,6 +15,8 @@
 pub(crate) mod factory;
 #[path = "serve/hub.rs"]
 pub mod hub;
+#[path = "serve/receipts.rs"]
+pub mod receipts;
 #[path = "serve/reconnect.rs"]
 pub mod reconnect;
 #[path = "serve/supervisor.rs"]
@@ -283,6 +285,7 @@ pub async fn serve_inner(
     let initial_microphone = ServiceState::Microphone {
         on: false,
         available: config.voice.enabled,
+        connecting: false,
     };
 
     let hub = tokio::spawn(hub::run(

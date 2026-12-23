@@ -43,6 +43,9 @@ pub struct UiState {
     pub status: SessionStatus,
     pub mic_available: bool,
     pub mic_on: bool,
+    /// True while the microphone is on but the voice session has not opened
+    /// yet; the button shows a connecting state and a click cancels.
+    pub mic_connecting: bool,
     /// The most recent goal, needed to answer a `needs_user` as a new run.
     pub goal: Option<String>,
     pub steps: Vec<Step>,
@@ -60,6 +63,7 @@ impl Default for UiState {
             status: SessionStatus::Idle,
             mic_available: false,
             mic_on: false,
+            mic_connecting: false,
             goal: None,
             steps: Vec::new(),
             selected: None,
@@ -205,9 +209,14 @@ impl UiState {
                 }
             }
             ServerMessage::Event(SessionEvent::Trace { event }) => self.apply_trace(event),
-            ServerMessage::State(ServiceState::Microphone { on, available }) => {
+            ServerMessage::State(ServiceState::Microphone {
+                on,
+                available,
+                connecting,
+            }) => {
                 self.mic_on = *on;
                 self.mic_available = *available;
+                self.mic_connecting = *connecting;
             }
         }
     }
@@ -545,11 +554,26 @@ mod tests {
     fn microphone_state_is_applied() -> Result<(), serde_json::Error> {
         let mut state = UiState::new();
         assert!(!state.mic_available);
+        // An older message without `connecting` still parses, as not
+        // connecting.
         state.apply(&serde_json::from_str(
             r#"{"type":"microphone","on":true,"available":true}"#,
         )?);
         assert!(state.mic_available);
         assert!(state.mic_on);
+        assert!(!state.mic_connecting);
+        // While the session opens the button is on and connecting.
+        state.apply(&serde_json::from_str(
+            r#"{"type":"microphone","on":true,"available":true,"connecting":true}"#,
+        )?);
+        assert!(state.mic_on);
+        assert!(state.mic_connecting);
+        // Once the session is open it is on and no longer connecting.
+        state.apply(&serde_json::from_str(
+            r#"{"type":"microphone","on":true,"available":true,"connecting":false}"#,
+        )?);
+        assert!(state.mic_on);
+        assert!(!state.mic_connecting);
         Ok::<_, serde_json::Error>(())
     }
 

@@ -285,9 +285,17 @@ impl Ui {
         self.pill
             .stop
             .update_property(&[gtk::accessible::Property::Label("Stop the run")]);
+        // While the voice session opens the button says it is connecting, so
+        // the state is never shown as a plain "on" microphone.
+        let mic_label = if state.mic_connecting {
+            "Connecting to voice…"
+        } else {
+            "Microphone"
+        };
+        self.pill.mic.set_tooltip_text(Some(mic_label));
         self.pill
             .mic
-            .update_property(&[gtk::accessible::Property::Label("Microphone")]);
+            .update_property(&[gtk::accessible::Property::Label(mic_label)]);
 
         let mut classes = vec!["pill-entry"];
         if state.dot() == model::Dot::Failed {
@@ -307,7 +315,15 @@ impl Ui {
         self.pill.entry.set_placeholder_text(Some(&placeholder));
 
         self.pill.mic.set_visible(state.mic_available);
+        // The button stays active while connecting, so a click toggles it off
+        // and cancels the attempt; the dimmed class keeps it from looking like
+        // the plain "on" microphone.
         self.pill.mic.set_active(state.mic_on);
+        let mut mic_classes: Vec<&str> = vec![];
+        if state.mic_connecting {
+            mic_classes.push("mic-connecting");
+        }
+        self.pill.mic.set_css_classes(&mic_classes);
         self.pill.stop.set_visible(state.run_active());
 
         match state.question() {

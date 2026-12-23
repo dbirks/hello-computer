@@ -8,8 +8,8 @@
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use agent_types::{
-    ClientMessage, Recorder, ServerMessage, ServiceState, SessionCommand, SessionEvent,
-    SessionStatus, TraceEvent, VoiceIntent, config::VoiceConfig,
+    ClientMessage, Recorder, ServerMessage, ServiceState, SessionCommand, SessionEvent, TraceEvent,
+    VoiceIntent, config::VoiceConfig,
 };
 use anyhow::{Context, Result};
 use model_clients::voice::TaskEnd;
@@ -20,7 +20,11 @@ use tokio::{
     sync::{broadcast, mpsc},
 };
 
-use super::{BoxFuture, ServiceFactory, VoiceParts, VoiceTaskSession, reconnect};
+use super::{
+    BoxFuture, ServiceFactory, VoiceParts,
+    receipts::{report_end, task_end_for},
+    reconnect,
+};
 
 /// What the supervisor asks the microphone to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,31 +151,36 @@ pub async fn run<F: ServiceFactory>(
             if open.is_none() {
                 // The session ended, whether by request, by the voice server
                 // dropping or by the capture dying; clients are told.
-                announce(&states, false).await;
+                announce(&states, false, false).await;
             }
             continue;
         }
         // The microphone is off: wait for a client to turn it on.
         match commands.recv().await {
             Some(MicCommand::On) => {
-                // The state goes to on while the session opens, so a click
-                // during a slow or retried connect turns the microphone off
-                // instead of sticking. The live server closes a session
-                // started too soon after the last one ended, so a failed
-                // connect is retried inside the budget.
-                announce(&states, true).await;
+                // The state goes to on and connecting while the session
+                // opens, so the user knows nobody listens yet and a click
+                // turns the microphone off instead of sticking. The live
+                // server closes a session started too soon after the last
+                // one ended, so a failed connect is retried inside the
+                // budget.
+                announce(&states, true, true).await;
                 let timing = factory.voice_retry();
                 match reconnect::connect(&config, &factory, &mut commands, timing).await {
-                    Some(Ok(parts)) => open = Some(parts),
+                    Some(Ok(parts)) => {
+                        // The session is open: on, and no longer connecting.
+                        open = Some(parts);
+                        announce(&states, true, false).await;
+                    }
                     // The budget ran out: tell the clients so a toggle
                     // goes back instead of sticking.
                     Some(Err(error)) => {
                         tracing::warn!("the microphone did not start: {error}");
-                        announce(&states, false).await;
+                        announce(&states, false, false).await;
                     }
                     // Off beat the connect, so nothing opened; the clients
                     // still see on: false.
-                    None => announce(&states, false).await,
+                    None => announce(&states, false, false).await,
                 }
             }
             Some(MicCommand::Off) => {}
@@ -191,9 +200,12 @@ async fn session(
     running: &AtomicBool,
     recorders: &Arc<Mutex<Option<Arc<dyn Recorder>>>>,
 ) -> Option<VoiceParts> {
-    // The call of the task this session started: the voice server keeps it
-    // pending until the run ends. Client-started runs have no call.
-    let mut task_call: Option<String> = None;
+    // The calls of the tasks this session started, oldest first: the
+    // voice server keeps each pending until its run ends. Client-started
+    // runs have no call. Runs end in the order they started, so a
+    // terminal status pairs with the oldest open call and the end of an
+    // earlier run cannot close a newer one.
+    let mut open_task_calls: Vec<String> = Vec::new();
     // Run statuses arrive on the event feed; a terminal one ends the task.
     let mut statuses = events.subscribe();
     loop {
@@ -266,7 +278,7 @@ async fn session(
                         // engine took it; idle, there is nothing to act on.
                         match (&call.intent, running_now) {
                             (VoiceIntent::Delegate { .. }, false) => {
-                                task_call = Some(call.call_id);
+                                open_task_calls.push(call.call_id);
                             }
                             (
                                 VoiceIntent::Delegate { .. } | VoiceIntent::Interrupt { .. },
@@ -319,14 +331,25 @@ async fn session(
                         // A run waiting for a confirmation or an answer is
                         // still running; only a terminal status ends it.
                         if let Some((end, detail)) = task_end_for(&status)
-                            && let Some(call_id) = task_call.take()
+                            && !open_task_calls.is_empty()
                         {
+                            let call_id = open_task_calls.remove(0);
                             report_end(open.session.as_mut(), &call_id, end, detail).await;
                         }
                     }
                     Ok(SessionEvent::Trace { .. }) => {}
                     Err(broadcast::error::RecvError::Lagged(missed)) => {
+                        // A run's terminal status can be lost behind the
+                        // flood, which would leave its call open for
+                        // ever. With no run active, every open call has
+                        // ended anyway.
                         tracing::warn!("the voice task fell {missed} behind the run events");
+                        if !running.load(std::sync::atomic::Ordering::Relaxed) {
+                            for call_id in open_task_calls.drain(..) {
+                                report_end(open.session.as_mut(), &call_id, TaskEnd::Done, "the task ended")
+                                    .await;
+                            }
+                        }
                     }
                     Err(broadcast::error::RecvError::Closed) => {
                         // The service is gone; the session ends with it.
@@ -339,39 +362,14 @@ async fn session(
     }
 }
 
-/// Sends one receipt; a failure is logged, the run goes on either way.
-async fn report_end(session: &mut dyn VoiceTaskSession, call_id: &str, end: TaskEnd, detail: &str) {
-    if let Err(error) = session.report_task_end(call_id, end, detail).await {
-        tracing::warn!("could not report the end of a voice task: {error}");
-    }
-}
-
-/// Maps a finished run onto the receipt: the task end and one short
-/// factual sentence, fixed per outcome so it never leaks paths or private
-/// text.
-fn task_end_for(status: &SessionStatus) -> Option<(TaskEnd, &'static str)> {
-    match status {
-        SessionStatus::Done { .. } => Some((TaskEnd::Done, "the task finished")),
-        SessionStatus::NeedsUser { .. } => {
-            Some((TaskEnd::Done, "the task ended and needs the user"))
-        }
-        SessionStatus::Failed { .. } => Some((TaskEnd::Failed, "the task failed")),
-        SessionStatus::Cancelled => Some((TaskEnd::Stopped, "the task was stopped")),
-        // Not terminal: the run is still going, including while it waits
-        // for a confirmation or an answer.
-        SessionStatus::Idle
-        | SessionStatus::Running
-        | SessionStatus::Paused
-        | SessionStatus::AwaitingConfirmation { .. } => None,
-    }
-}
-
-/// Tells every client the microphone state changed.
-async fn announce(states: &mpsc::Sender<ServerMessage>, on: bool) {
+/// Tells every client the microphone state changed. `connecting` is true
+/// while the microphone is on but the voice session has not opened yet.
+async fn announce(states: &mpsc::Sender<ServerMessage>, on: bool, connecting: bool) {
     let state = ServerMessage::State(ServiceState::Microphone {
         on,
         // This task only runs when voice is configured.
         available: true,
+        connecting,
     });
     if states.send(state).await.is_err() {
         tracing::warn!("the client hub is gone; microphone state will not be announced");
