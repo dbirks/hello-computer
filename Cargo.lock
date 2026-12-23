@@ -679,7 +679,6 @@ name = "desktop-ui"
 version = "0.1.0"
 dependencies = [
  "agent-types",
- "anyhow",
  "gtk4",
  "serde_json",
  "tempfile",

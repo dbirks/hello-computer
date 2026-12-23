@@ -1,0 +1,288 @@
+/* The pill and drawer sheet. The window itself stays transparent so the
+   rounded corners show the desktop through them. Light and dark palettes are
+   both in this file, scoped under a class on the root box.
+
+   Contrast checks (4.5:1 minimum for dim text):
+   light: #1b1c20 on #fbfbfc = 16.5, #55565e on #fbfbfc = 7.1
+   dark:  #ececf0 on #1c1d21 = 14.3, #9a9ba4 on #1c1d21 = 6.1 */
+
+window,
+window.background {
+  background-color: transparent;
+}
+
+.pill {
+  border-radius: 26px; /* fully round: half of the 52 px height */
+  /* Side padding lives in CSS so it counts inside the 560 px request. */
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.drawer {
+  border-radius: 16px;
+}
+
+.confirm,
+.question {
+  border-radius: 12px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+* {
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.hc-light .pill,
+.hc-light .drawer,
+.hc-light .confirm,
+.hc-light .question {
+  background-color: rgba(251, 251, 252, 0.97);
+  border: 1px solid rgba(27, 28, 32, 0.18);
+  color: #1b1c20;
+}
+
+.hc-dark .pill,
+.hc-dark .drawer,
+.hc-dark .confirm,
+.hc-dark .question {
+  background-color: rgba(28, 29, 33, 0.97);
+  border: 1px solid rgba(236, 236, 240, 0.18);
+  color: #ececf0;
+}
+
+.hc-light .dim {
+  color: #55565e;
+}
+
+.hc-dark .dim {
+  color: #9a9ba4;
+}
+
+/* Status dot. Every colour has a text form beside it; colour alone is never
+   the only signal. */
+.dot {
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 5px;
+}
+
+.dot-idle {
+  background-color: #74757d;
+}
+
+.dot-running {
+  background-color: #1f6feb;
+}
+
+.hc-dark .dot-running {
+  background-color: #4c8dff;
+}
+
+.dot-paused,
+.dot-waiting {
+  background-color: #9a6700;
+}
+
+.hc-dark .dot-paused,
+.hc-dark .dot-waiting {
+  background-color: #d9a130;
+}
+
+.dot-done {
+  background-color: #1a7f37;
+}
+
+.hc-dark .dot-done {
+  background-color: #4ac26b;
+}
+
+.dot-failed,
+.dot-cancelled {
+  background-color: #cf222e;
+}
+
+.hc-dark .dot-failed,
+.hc-dark .dot-cancelled {
+  background-color: #f85149;
+}
+
+/* Buttons inside the pill and drawer: flat, symbolic icons only. The
+   background-image none clears the theme's opaque button gradient. */
+.pill button,
+.drawer button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 4px;
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 13px;
+  color: inherit;
+}
+
+.hc-light .pill button:hover,
+.hc-light .drawer button:hover {
+  background-color: rgba(27, 28, 32, 0.08);
+}
+
+.hc-dark .pill button:hover,
+.hc-dark .drawer button:hover {
+  background-color: rgba(236, 236, 240, 0.1);
+}
+
+/* The entry fills the width and keeps no frame of its own. The outline is
+   killed in every state: a square ring inside the round pill looked wrong,
+   and the pill's own focus-within ring already says where the keyboard is. */
+.pill-entry {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  padding: 0 2px;
+  min-height: 26px;
+  color: inherit;
+}
+
+/* Visible focus ring for everything reachable by Tab. */
+*:focus-visible {
+  outline-style: solid;
+  outline-width: 2px;
+  outline-offset: 2px;
+}
+
+.hc-light *:focus-visible {
+  outline-color: #1f6feb;
+}
+
+.hc-dark *:focus-visible {
+  outline-color: #4c8dff;
+}
+
+/* The confirm buttons keep a ring even when focus arrives programmatically,
+   because the bar opens with focus on "Don't do it" and the user must see
+   where the keyboard starts. */
+.confirm button:focus,
+.confirm button:focus-visible {
+  outline-style: solid;
+  outline-width: 2px;
+  outline-offset: 2px;
+}
+
+.hc-light .confirm button:focus {
+  outline-color: #1f6feb;
+}
+
+.hc-dark .confirm button:focus {
+  outline-color: #4c8dff;
+}
+
+/* The entry draws no ring of its own: a square box inside the round pill
+   looked wrong and touched the pill's edge. While anything inside the pill
+   has focus the pill itself carries the ring, drawn inside the edge so the
+   undecorated window never clips it. */
+.pill-entry:focus-visible {
+  outline: none;
+}
+
+.hc-light .pill:focus-within {
+  box-shadow: inset 0 0 0 2px #1f6feb;
+}
+
+.hc-dark .pill:focus-within {
+  box-shadow: inset 0 0 0 2px #4c8dff;
+}
+
+/* Step rows. */
+.step-row {
+  border-radius: 8px;
+}
+
+.hc-light .step-row:hover,
+.hc-light .step-selected {
+  background-color: rgba(27, 28, 32, 0.07);
+}
+
+.hc-dark .step-row:hover,
+.hc-dark .step-selected {
+  background-color: rgba(236, 236, 240, 0.09);
+}
+
+/* Escalations and mistakes get an amber left bar. The selector needs two
+   classes because the flat-button rule above also sets border: none. Every
+   row reserves the same 3 px so the tick number and the action text line up
+   with and without the bar. The left corners stay nearly square so the bar
+   reads as a bar, not an arc. */
+.drawer button.step-row {
+  border-left: 3px solid transparent;
+}
+
+.drawer button.step-warn {
+  border-left-color: #9a6700;
+  border-top-left-radius: 3px;
+  border-bottom-left-radius: 3px;
+}
+
+.hc-dark .drawer button.step-warn {
+  border-left-color: #d9a130;
+}
+
+/* The drawer's top row: the goal while the run goes, the result after. */
+.summary {
+  padding: 8px 14px 6px;
+}
+
+.hc-light .summary {
+  border-bottom: 1px solid rgba(27, 28, 32, 0.12);
+}
+
+.hc-dark .summary {
+  border-bottom: 1px solid rgba(236, 236, 240, 0.12);
+}
+
+.mono {
+  font-family: monospace;
+}
+
+/* Confirm bar buttons. Flat like the others; "Go ahead" gets the accent
+   below, and the flat rule clears the theme's opaque gradient. */
+.confirm button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+  padding: 4px 14px;
+  border-radius: 9px;
+  min-height: 28px;
+}
+
+.hc-light .confirm-yes {
+  background-color: #1f6feb;
+  background-image: none;
+  color: #ffffff;
+}
+
+.hc-dark .confirm-yes {
+  background-color: #4c8dff;
+  background-image: none;
+  color: #10131a;
+}
+
+.hc-light .confirm-yes:hover {
+  background-color: #1a5fd0;
+}
+
+.hc-dark .confirm-yes:hover {
+  background-color: #3d7de8;
+}
+
+/* The scrolling list itself stays transparent inside the drawer. */
+scrolledwindow,
+viewport {
+  background: none;
+  border: none;
+}
