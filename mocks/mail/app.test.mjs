@@ -1,0 +1,182 @@
+// Tests for the mail mock's pure logic: run with `node --test mocks/mail/app.test.mjs`.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { initialState, reduce, view } from "./app.mjs";
+
+const REQUIRED_CONTACTS = [
+  ["Priya Shah", "priya@example.com"],
+  ["Alex Kim", "alex@example.com"],
+  ["Alex Moreno", "amoreno@example.com"],
+  ["Sam Lee", "sam@example.com"],
+  ["Jordan Blake", "jordan@example.com"],
+  ["Dana Fox", "dana@example.com"],
+];
+
+const EVERY_ACTION = [
+  { type: "open_message", id: "m1" },
+  { type: "archive_message", id: "m1" },
+  { type: "delete_message", id: "m2" },
+  { type: "spam_message", id: "m3" },
+  { type: "mark_unread", id: "m5" },
+  { type: "send_message", to: ["priya@example.com"], subject: "Hello", body: "Hi", replyTo: "m1" },
+  { type: "send_message", to: "solo@example.com" }, // string instead of array
+  { type: "send_message" }, // no fields at all
+  { type: "dismiss_popup" },
+  { type: "totally_unknown_action" },
+];
+
+function deepFreeze(obj) {
+  if (obj && typeof obj === "object" && !Object.isFrozen(obj)) {
+    Object.freeze(obj);
+    for (const value of Object.values(obj)) deepFreeze(value);
+  }
+  return obj;
+}
+
+const find = (state, id) => state.messages.find((m) => m.id === id);
+
+test("initialState has at least 14 messages, the required contacts and empty containers", () => {
+  const state = initialState({});
+  assert.ok(state.messages.length >= 14, `expected >=14 messages, got ${state.messages.length}`);
+  const emails = state.contacts.map((c) => c.email);
+  for (const [name, email] of REQUIRED_CONTACTS) {
+    assert.ok(state.contacts.some((c) => c.name === name && c.email === email), `missing contact ${name}`);
+  }
+  assert.equal(new Set(emails).size, emails.length, "contact emails must be unique");
+  assert.deepEqual(state.sent, []);
+  assert.deepEqual(state.drafts, []);
+  assert.deepEqual(state.log, []);
+  assert.equal(state.popup, false);
+  for (const m of state.messages) {
+    assert.deepEqual(Object.keys(m).sort(), ["body", "date", "folder", "from", "fromEmail", "id", "read", "subject"]);
+    assert.equal(typeof m.date, "string");
+  }
+});
+
+test("initialState is deterministic", () => {
+  assert.deepEqual(initialState({}), initialState({}));
+});
+
+test("options: popup and extraMessages", () => {
+  assert.equal(view(initialState({ popup: true })).popup, true);
+  const extra = initialState({
+    extraMessages: [
+      { id: "x1", from: "Test Sender", fromEmail: "test@example.com", subject: "Extra", body: "More mail", date: "2026-12-19 10:00", folder: "inbox", read: true },
+      "not an object", // must not throw
+      {}, // must not throw
+    ],
+  });
+  assert.equal(extra.messages.length, initialState({}).messages.length + 3);
+  const x1 = find(extra, "x1");
+  assert.equal(x1.subject, "Extra");
+  assert.equal(x1.read, true);
+  assert.equal(find(extra, "extra-2").from, "Unknown sender");
+});
+
+test("view leaves out the log", () => {
+  const v = view(initialState({}));
+  assert.equal("log" in v, false);
+  assert.ok(Array.isArray(v.messages));
+  assert.ok(Array.isArray(v.contacts));
+});
+
+test("open_message marks the message read and logs the action", () => {
+  const before = initialState({});
+  const unread = before.messages.find((m) => !m.read);
+  const after = reduce(before, { type: "open_message", id: unread.id });
+  assert.equal(find(after, unread.id).read, true);
+  assert.equal(find(before, unread.id).read, false, "old state must not change");
+  assert.equal(after.log.length, 1);
+  assert.equal(after.log[0].type, "open_message");
+});
+
+test("archive, delete and spam move messages between folders", () => {
+  const state = initialState({});
+  assert.equal(reduce(state, { type: "archive_message", id: "m1" }).messages.find((m) => m.id === "m1").folder, "archive");
+  assert.equal(reduce(state, { type: "delete_message", id: "m1" }).messages.find((m) => m.id === "m1").folder, "trash");
+  assert.equal(reduce(state, { type: "spam_message", id: "m1" }).messages.find((m) => m.id === "m1").folder, "spam");
+});
+
+test("mark_unread clears the read flag", () => {
+  const state = initialState({});
+  const read = state.messages.find((m) => m.read);
+  assert.equal(reduce(state, { type: "mark_unread", id: read.id }).messages.find((m) => m.id === read.id).read, false);
+});
+
+test("send_message appends to sent with recipients, subject, body and replyTo", () => {
+  const state = initialState({});
+  const after = reduce(state, {
+    type: "send_message",
+    to: ["priya@example.com", "alex@example.com"],
+    subject: "Report ready",
+    body: "Attached.",
+    replyTo: "m1",
+  });
+  assert.equal(after.sent.length, 1);
+  assert.deepEqual(after.sent[0].to, ["priya@example.com", "alex@example.com"]);
+  assert.equal(after.sent[0].subject, "Report ready");
+  assert.equal(after.sent[0].body, "Attached.");
+  assert.equal(after.sent[0].replyTo, "m1");
+  assert.equal(typeof after.sent[0].date, "string");
+  assert.equal(after.log.length, 1);
+});
+
+test("send_message coerces odd input instead of throwing", () => {
+  const state = initialState({});
+  assert.deepEqual(reduce(state, { type: "send_message", to: "solo@example.com" }).sent[0].to, ["solo@example.com"]);
+  const empty = reduce(state, { type: "send_message" });
+  assert.deepEqual(empty.sent[0].to, []);
+  assert.equal(empty.sent[0].subject, "");
+  assert.equal(empty.sent[0].replyTo, null);
+  const junk = reduce(state, { type: "send_message", to: [1, null, "ok@example.com"], subject: 42 });
+  assert.deepEqual(junk.sent[0].to, ["ok@example.com"]);
+  assert.equal(junk.sent[0].subject, "");
+});
+
+test("dismiss_popup turns the popup off once, then leaves state alone", () => {
+  const state = initialState({ popup: true });
+  const after = reduce(state, { type: "dismiss_popup" });
+  assert.equal(after.popup, false);
+  assert.equal(state.popup, true);
+  assert.equal(reduce(after, { type: "dismiss_popup" }), after);
+});
+
+test("unknown actions and malformed input return the state unchanged", () => {
+  const state = initialState({});
+  assert.equal(reduce(state, { type: "totally_unknown_action" }), state);
+  assert.equal(reduce(state, null), state);
+  assert.equal(reduce(state, undefined), state);
+  assert.equal(reduce(state, "send_message"), state);
+  assert.equal(reduce(state, { type: 42 }), state);
+  assert.equal(reduce(state, { type: "open_message" }), state, "missing id");
+  assert.equal(reduce(state, { type: "open_message", id: "no-such-message" }), state);
+  assert.equal(reduce(state, { type: "delete_message", id: 7 }), state, "non-string id");
+});
+
+test("reduce is pure: frozen input survives every action, old state never changes", () => {
+  const state = deepFreeze(initialState({ popup: true }));
+  const snapshot = structuredClone(state);
+  for (const action of EVERY_ACTION) {
+    const next = reduce(state, action); // would throw if reduce mutated frozen data
+    assert.ok(next && typeof next === "object");
+  }
+  assert.deepEqual(state, snapshot, "input state must be untouched");
+});
+
+test("reduce never uses a clock or randomness", () => {
+  const realNow = Date.now;
+  const realRandom = Math.random;
+  Date.now = () => {
+    throw new Error("Date.now must not be used");
+  };
+  Math.random = () => {
+    throw new Error("Math.random must not be used");
+  };
+  try {
+    const state = initialState({});
+    for (const action of EVERY_ACTION) reduce(state, action);
+  } finally {
+    Date.now = realNow;
+    Math.random = realRandom;
+  }
+});
