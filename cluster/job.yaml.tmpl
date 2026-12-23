@@ -39,16 +39,16 @@ spec:
         runAsGroup: 1002
         fsGroup: 1002
       affinity:
-        nodeAffinity:
+        # Keep benchmark load off the node running the planner model, so results
+        # are not skewed. Matching the pod rather than a node follows the model
+        # if it moves. Nodes reserved by a taint are avoided by default.
+        podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  # Keep benchmark load off the node that serves the models
-                  # (labelled by the nvidia feature discovery), so results
-                  # are not skewed.
-                  - key: feature.node.kubernetes.io/pci-10de.present
-                    operator: NotIn
-                    values: ["true"]
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: nemochonk-nano-basalt
+              namespaces: ["default"]
+              topologyKey: kubernetes.io/hostname
         podAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
