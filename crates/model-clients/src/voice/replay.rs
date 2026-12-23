@@ -4,10 +4,19 @@
 //! shows when the answer actually arrived rather than when a fixed tail
 //! finished.
 //!
-//! Interrupt and cancel clips first send the running task as `input.text`
-//! (role `user`). The native protocol has no task-state message; typed user
-//! text is the only way to put a task in the model's prompt, and the server
-//! treats it as fresh user activity it may answer.
+//! Interrupt and cancel clips set the running task up the way real use does:
+//! the first request clip is spoken in the same session, at real speed, with
+//! about 1.5 s of silence after it; the replay takes the model's delegate for
+//! that task, then streams the correction clip. The typed `input.text` route
+//! is gone: the native runtime inserts typed text as `[USER TEXT #n]` and the
+//! model only ever names it `[paste #n]` (runtime.py, AmphionLive docs), so
+//! it never knew a task was running and answered "stop" with a new task.
+//!
+//! Whether the first task's receipt goes out at once
+//! (`ReceiptMode::ImmediateDone`, what the client used to do) or stays open
+//! until after the correction clip (`ReceiptMode::Deferred`) is the
+//! experiment this engine runs against the live model; the measured table is
+//! in docs/voice.md.
 
 use std::{
     path::Path,
@@ -19,8 +28,8 @@ use hound::{SampleFormat, WavReader};
 use serde::Deserialize;
 
 use super::{
-    client::VoiceClient,
-    record::ToolCallRecord,
+    client::{TaskEnd, VoiceClient},
+    record::{ToolCallOutcome, ToolCallRecord},
     replay_judge::{delivered_intents, judge},
 };
 
@@ -28,9 +37,13 @@ const SAMPLE_RATE: u32 = 16_000;
 const CHUNK_SAMPLES: usize = 1_280; // 80 ms; the client splits into 640-byte packets.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_WINDOW: Duration = Duration::from_millis(15);
-const SETUP_GRACE: Duration = Duration::from_millis(2_500);
-/// After the first answer to the setup text, wait only this long for
-/// follow-ups instead of the whole grace period.
+/// The quiet after the spoken setup clip, before the correction is streamed.
+const SETUP_SILENCE: Duration = Duration::from_millis(1_500);
+/// How long to wait for the setup delegate. The live model answers a request
+/// in about a second; the fake answers mid-clip.
+const SETUP_ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+/// After the first setup decision, wait only this long for follow-ups
+/// instead of the whole answer timeout.
 const SETUP_TAIL: Duration = Duration::from_millis(250);
 const EXTRA_DRAIN: Duration = Duration::from_millis(1_000);
 const CONNECT_ATTEMPTS: u32 = 4;
@@ -48,8 +61,42 @@ pub struct ReplayClip {
     pub expected: String,
 }
 
+/// When the receipt for the spoken setup task goes out in interrupt and
+/// cancel sessions. The live experiment measured which one the model
+/// handles: with `done` at once the task is over before the correction
+/// arrives and "stop" becomes a new task; left open, the model still has the
+/// task in hand when the correction is spoken. See docs/voice.md.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReceiptMode {
+    /// Report `done` for the setup task as soon as its delegate arrives.
+    ImmediateDone,
+    /// Leave the setup task open until the correction clip has been answered.
+    #[default]
+    Deferred,
+}
+
+impl ReceiptMode {
+    /// The stable name the CLI and the JSON report use.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReceiptMode::ImmediateDone => "done",
+            ReceiptMode::Deferred => "deferred",
+        }
+    }
+
+    /// Parses the CLI's `--receipt-mode` values.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "done" => Some(ReceiptMode::ImmediateDone),
+            "deferred" => Some(ReceiptMode::Deferred),
+            _ => None,
+        }
+    }
+}
+
 /// What one replay run covers.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ReplaySettings {
     /// Directory holding the manifest and the WAV files.
     pub clips_dir: std::path::PathBuf,
@@ -57,10 +104,22 @@ pub struct ReplaySettings {
     /// Pace the audio at recording speed; without it the clip replays as
     /// fast as the socket allows, which tests routing but not latency.
     pub realtime: bool,
+    /// When the setup task's receipt goes out (the live experiment).
+    pub receipt_mode: ReceiptMode,
+    /// Pause between clips. The live server needs about 20 s between
+    /// sessions; the fake needs none, so this defaults to zero.
+    pub session_gap: Duration,
 }
 
 /// A decided tool call with the wall-clock moment it arrived.
 pub type TimedRecord = (Instant, ToolCallRecord);
+
+/// The spoken task the interrupt and cancel clips correct.
+#[derive(Debug, Clone)]
+struct SetupClip {
+    file: String,
+    text: String,
+}
 
 /// Everything the table and the JSON report need about one clip run.
 #[derive(Debug, Clone)]
@@ -70,9 +129,9 @@ pub struct ClipOutcome {
     pub category: String,
     pub expected: String,
     pub repeat: u32,
-    /// The task text sent as `input.text` before interrupt/cancel clips.
+    /// The spoken task setup before an interrupt or cancel clip, if any.
     pub setup_text: Option<String>,
-    /// Decisions the model made about the setup text, if any.
+    /// Decisions the model made about the setup clip, if any.
     pub setup_decisions: Vec<ToolCallRecord>,
     /// Decisions about the clip itself, in arrival order.
     pub decisions: Vec<TimedRecord>,
@@ -91,57 +150,69 @@ pub async fn replay_all(
     settings: &ReplaySettings,
 ) -> Result<Vec<ClipOutcome>, ModelError> {
     // The task the interrupt and cancel clips correct: the first request
-    // clip's text. Without one, those clips stream without setup.
-    let setup_text = clips
+    // clip, spoken in the same session before the correction.
+    let setup = clips
         .iter()
         .find(|clip| clip.category == "request")
-        .map(|clip| clip.text.clone());
+        .map(|clip| SetupClip {
+            file: clip.file.clone(),
+            text: clip.text.clone(),
+        });
 
     let mut outcomes = Vec::new();
     // Repeat-major: every pass covers all clips in manifest order, so clip
     // `i` keeps the same session slot in every pass. The fake server in
     // replay mode cycles its script this way.
+    let mut first = true;
     for repeat in 1..=settings.repeats {
         for clip in clips {
-            outcomes
-                .push(replay_clip(config, settings, clip, repeat, setup_text.as_deref()).await?);
+            if !first {
+                // The live server needs about 20 s between sessions; the gap
+                // keeps that wait out of the connect retries.
+                tokio::time::sleep(settings.session_gap).await;
+            }
+            first = false;
+            outcomes.push(replay_clip(config, settings, clip, repeat, setup.as_ref()).await?);
         }
     }
     Ok(outcomes)
 }
-
 async fn replay_clip(
     config: &VoiceConfig,
     settings: &ReplaySettings,
     clip: &ReplayClip,
     repeat: u32,
-    setup_text: Option<&str>,
+    setup: Option<&SetupClip>,
 ) -> Result<ClipOutcome, ModelError> {
     let mut client = connect(config).await?;
     let mut setup_decisions = Vec::new();
-    if setup_text.is_some() && matches!(clip.expected.as_str(), "interrupt" | "cancel") {
-        // Put the running task in the model's prompt before the correction.
-        if let Some(text) = setup_text {
-            client.send_input_text(text).await?;
-            // The model answers the typed text with decisions of its own;
-            // consume them so they are not attributed to the clip. A short
-            // tail after the first answer catches follow-ups without
-            // waiting out the whole grace period every time.
-            let deadline = Instant::now() + SETUP_GRACE;
-            let mut tail = None;
-            loop {
-                let stop = tail.unwrap_or(deadline);
-                let remaining = stop.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    break;
-                }
-                match tokio::time::timeout(remaining, client.next_tool_call()).await {
-                    Ok(Ok(Some(record))) => {
-                        setup_decisions.push(record);
-                        tail = Some(Instant::now() + SETUP_TAIL);
-                    }
-                    _ => break,
-                }
+    let mut setup_call: Option<String> = None;
+    let needs_setup = matches!(clip.expected.as_str(), "interrupt" | "cancel");
+    if needs_setup && let Some(setup) = setup {
+        // Speak the request clip first, in the same session, the way a
+        // real caller's task starts; the model delegates it like any
+        // other request. Typed setup cannot do this: the model would
+        // only ever see `[paste #1]`.
+        let path = settings.clips_dir.join(&setup.file);
+        stream_clip(&mut client, &path, settings.realtime).await?;
+        // About 1.5 s of silence after it, so the task is clearly
+        // running — and clearly not finished — when the correction
+        // arrives.
+        stream_silence(&mut client, SETUP_SILENCE, settings.realtime).await?;
+        setup_decisions = await_setup_answer(&mut client).await?;
+        setup_call = setup_decisions
+            .iter()
+            .find_map(|record| match &record.outcome {
+                ToolCallOutcome::Delivered(_) => Some(record.call_id.clone()),
+                ToolCallOutcome::Dropped { .. } => None,
+            });
+        if settings.receipt_mode == ReceiptMode::ImmediateDone {
+            // Experiment arm (a): the receipt at once, as the client
+            // used to send it. The task is over before the correction.
+            if let Some(call_id) = &setup_call {
+                client
+                    .report_task_end(call_id, TaskEnd::Done, "replay: receipt at once")
+                    .await?;
             }
         }
     }
@@ -149,6 +220,27 @@ async fn replay_clip(
     let path = settings.clips_dir.join(&clip.file);
     let end_of_speech = stream_clip(&mut client, &path, settings.realtime).await?;
     let decisions = await_answer(&mut client, settings.realtime).await?;
+
+    if needs_setup && settings.receipt_mode == ReceiptMode::Deferred {
+        // Experiment arm (b): the task was still open while the correction
+        // was spoken; report it stopped now that the correction is answered.
+        if let Some(call_id) = &setup_call {
+            client
+                .report_task_end(
+                    call_id,
+                    TaskEnd::Stopped,
+                    "replay: task open during the correction",
+                )
+                .await?;
+        }
+    }
+    // Whatever is still open — the correction's own call — gets reported
+    // too, so no session ends with calls the server still waits on.
+    for call_id in client.open_call_ids() {
+        client
+            .report_task_end(&call_id, TaskEnd::Done, "replay: session finished")
+            .await?;
+    }
     drop(client);
 
     let delay_ms = match (end_of_speech, decisions.first()) {
@@ -168,7 +260,11 @@ async fn replay_clip(
         category: clip.category.clone(),
         expected: clip.expected.clone(),
         repeat,
-        setup_text: setup_text.map(str::to_owned),
+        setup_text: if needs_setup {
+            setup.map(|setup| setup.text.clone())
+        } else {
+            None
+        },
         setup_decisions,
         decisions,
         delay_ms,
@@ -210,32 +306,7 @@ async fn stream_clip(
     path: &Path,
     realtime: bool,
 ) -> Result<Option<Instant>, ModelError> {
-    let mut reader = WavReader::open(path).map_err(|error| {
-        ModelError::BadResponse(format!("could not read {}: {error}", path.display()))
-    })?;
-    let spec = reader.spec();
-    if spec.sample_rate != SAMPLE_RATE
-        || spec.channels != 1
-        || spec.bits_per_sample != 16
-        || spec.sample_format != SampleFormat::Int
-    {
-        return Err(ModelError::BadResponse(format!(
-            "{} must be 16 kHz mono signed PCM16 (got {} Hz, {} channels, {} bits, {:?})",
-            path.display(),
-            spec.sample_rate,
-            spec.channels,
-            spec.bits_per_sample,
-            spec.sample_format
-        )));
-    }
-    let samples: Vec<i16> = reader
-        .samples::<i16>()
-        .map(|sample| {
-            sample.map_err(|error| {
-                ModelError::BadResponse(format!("could not decode {}: {error}", path.display()))
-            })
-        })
-        .collect::<Result<_, _>>()?;
+    let samples = read_wav(path)?;
     let voiced_end = speech_end(&samples);
 
     let mut end_of_speech = None;
@@ -254,6 +325,57 @@ async fn stream_clip(
     // by `await_answer`, which polls for the answer between packets.
     client.finish_with_silence(0).await?;
     Ok(end_of_speech)
+}
+
+/// Streams paced silence, the quiet after the spoken setup clip. The
+/// client's keepalive would also hold the clock, but the setup needs a real
+/// gap before the correction, and silence keeps the model's speech detector
+/// from seeing a new utterance.
+async fn stream_silence(
+    client: &mut VoiceClient,
+    duration: Duration,
+    realtime: bool,
+) -> Result<(), ModelError> {
+    let silence = vec![0i16; CHUNK_SAMPLES];
+    let mut elapsed = Duration::ZERO;
+    while elapsed < duration {
+        client.send_audio(&silence).await?;
+        elapsed += chunk_duration(CHUNK_SAMPLES);
+        if realtime {
+            tokio::time::sleep(chunk_duration(CHUNK_SAMPLES)).await;
+        }
+    }
+    Ok(())
+}
+
+/// Reads a 16 kHz mono signed PCM16 WAV into samples.
+fn read_wav(path: &Path) -> Result<Vec<i16>, ModelError> {
+    let mut reader = WavReader::open(path).map_err(|error| {
+        ModelError::BadResponse(format!("could not read {}: {error}", path.display()))
+    })?;
+    let spec = reader.spec();
+    if spec.sample_rate != SAMPLE_RATE
+        || spec.channels != 1
+        || spec.bits_per_sample != 16
+        || spec.sample_format != SampleFormat::Int
+    {
+        return Err(ModelError::BadResponse(format!(
+            "{} must be 16 kHz mono signed PCM16 (got {} Hz, {} channels, {} bits, {:?})",
+            path.display(),
+            spec.sample_rate,
+            spec.channels,
+            spec.bits_per_sample,
+            spec.sample_format
+        )));
+    }
+    reader
+        .samples::<i16>()
+        .map(|sample| {
+            sample.map_err(|error| {
+                ModelError::BadResponse(format!("could not decode {}: {error}", path.display()))
+            })
+        })
+        .collect()
 }
 
 fn chunk_duration(samples: usize) -> Duration {
@@ -276,6 +398,41 @@ fn speech_end(samples: &[i16]) -> Option<usize> {
         start += WINDOW;
     }
     end
+}
+
+/// Waits for the model's answer to the spoken setup clip and returns every
+/// decision it makes about it, in arrival order. The replay needs the
+/// delivered delegate's call id to report the task's end later; decisions
+/// that are not delivered (dropped by a safety rule) are kept for the
+/// report but do not end the wait.
+async fn await_setup_answer(client: &mut VoiceClient) -> Result<Vec<ToolCallRecord>, ModelError> {
+    let mut collected: Vec<ToolCallRecord> = Vec::new();
+    let deadline = Instant::now() + SETUP_ANSWER_TIMEOUT;
+    while Instant::now() < deadline {
+        // Once a delivered delegate has arrived, a short tail catches
+        // follow-ups instead of waiting out the whole timeout.
+        let delivered = collected
+            .iter()
+            .any(|record| matches!(record.outcome, ToolCallOutcome::Delivered(_)));
+        let stop = if delivered {
+            Instant::now() + SETUP_TAIL
+        } else {
+            deadline
+        };
+        let remaining = stop.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(remaining, client.next_tool_call()).await {
+            Ok(Ok(Some(record))) => collected.push(record),
+            // The session ended without an answer to the setup.
+            Ok(Ok(None)) => break,
+            Ok(Err(error)) => return Err(error),
+            // Nothing yet; the client's keepalive holds the server's clock.
+            Err(_) => {}
+        }
+    }
+    Ok(collected)
 }
 
 /// Keeps the server's clock alive with paced silence while polling for the

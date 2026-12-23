@@ -139,6 +139,8 @@ pub fn json_report(
     json!({
         "repeats": settings.repeats,
         "realtime": settings.realtime,
+        "receipt_mode": settings.receipt_mode.as_str(),
+        "session_gap_ms": settings.session_gap.as_millis(),
         "clip_dir": settings.clips_dir.display().to_string(),
         "epoch_seconds": epoch,
         "clips": clips,

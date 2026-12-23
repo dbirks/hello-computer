@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use tokio::{
     net::TcpStream,
     sync::mpsc,
-    task::JoinHandle,
     time::{MissedTickBehavior, interval},
 };
 use tokio_tungstenite::{
@@ -29,7 +28,7 @@ use tokio_tungstenite::{
 use super::{
     dedup::IntentDedup,
     handshake::{connect_error, wait_ready},
-    protocol::{decide_tool_call, session_start},
+    protocol::{decide_tool_call, session_start, tool_result},
     record::{ToolCallRecord, tool_call_record},
 };
 
@@ -41,10 +40,51 @@ type VoiceSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type VoiceWriter = SplitSink<VoiceSocket, Message>;
 pub(crate) type VoiceReader = SplitStream<VoiceSocket>;
 
+/// How a delivered delegate task ended, as the caller reports it. The native
+/// server feeds the status back to the model as `result <status>`, which is
+/// how the model learns the task is over; the desktop prompt tells it to wait
+/// for the result before a brief acknowledgment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskEnd {
+    /// The task finished and produced its result.
+    Done,
+    /// The task could not be completed.
+    Failed,
+    /// The task was stopped, by a cancel or an interrupt.
+    Stopped,
+}
+
+impl TaskEnd {
+    fn as_str(self) -> &'static str {
+        match self {
+            TaskEnd::Done => "done",
+            TaskEnd::Failed => "failed",
+            TaskEnd::Stopped => "stopped",
+        }
+    }
+}
+
 #[derive(Debug)]
 enum Outbound {
     Audio(Vec<u8>),
     Text(Value),
+    /// A receipt for a delivered call, sent when the caller reports the end
+    /// of the task.
+    Receipt {
+        call_id: String,
+        status: String,
+        detail: String,
+    },
+}
+
+/// State the socket task shares with the client.
+#[derive(Debug)]
+struct SocketShared {
+    transcript: Arc<Mutex<String>>,
+    last_instruction: Arc<Mutex<Option<String>>>,
+    /// Call ids of delivered calls the server still waits a receipt for.
+    /// The client reports them; this task flushes them when the session ends.
+    open_calls: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Debug)]
@@ -54,15 +94,20 @@ enum Incoming {
     Error(String),
 }
 
-/// An open native VoiceControl session.
+/// An open native VoiceControl session. Dropping it closes the outgoing
+/// channel, which makes the socket task flush a `stopped` receipt for every
+/// call still open before the connection ends, so a session never ends with
+/// calls the server still waits on.
 pub struct VoiceClient {
     outgoing: mpsc::Sender<Outbound>,
     incoming: mpsc::Receiver<Incoming>,
     audio_remainder: Vec<u8>,
     transcript: Arc<Mutex<String>>,
     last_instruction: Arc<Mutex<Option<String>>>,
+    /// Call ids of delivered calls the server still waits a receipt for.
+    /// Shared with the socket task, which flushes them when the session ends.
+    open_calls: Arc<Mutex<Vec<String>>>,
     closed: bool,
-    task: JoinHandle<()>,
 }
 
 impl fmt::Debug for VoiceClient {
@@ -106,16 +151,20 @@ impl VoiceClient {
         let transcript = Arc::new(Mutex::new(String::new()));
         let last_instruction = Arc::new(Mutex::new(None));
         let dedup = IntentDedup::with_window_secs(config.dedup_secs);
-        let task_transcript = Arc::clone(&transcript);
-        let task_instruction = Arc::clone(&last_instruction);
-        let task = tokio::spawn(run_socket(
+        let shared = Arc::new(SocketShared {
+            transcript: Arc::clone(&transcript),
+            last_instruction: Arc::clone(&last_instruction),
+            open_calls: Arc::new(Mutex::new(Vec::new())),
+        });
+        // Detached on purpose: the task flushes receipts for open calls when
+        // this client drops, then exits by itself.
+        tokio::spawn(run_socket(
             reader,
             writer,
             outgoing_rx,
             incoming_tx,
             dedup,
-            task_transcript,
-            task_instruction,
+            Arc::clone(&shared),
         ));
 
         Ok(Self {
@@ -124,8 +173,8 @@ impl VoiceClient {
             audio_remainder: Vec::new(),
             transcript,
             last_instruction,
+            open_calls: Arc::clone(&shared.open_calls),
             closed: false,
-            task,
         })
     }
 
@@ -233,6 +282,57 @@ impl VoiceClient {
             .unwrap_or_default()
     }
 
+    /// The call ids of delivered calls the server still waits a receipt for.
+    /// Every delivered call needs exactly one `report_task_end` before the
+    /// session ends; a session that ends anyway gets `stopped` receipts.
+    #[must_use]
+    pub fn open_call_ids(&self) -> Vec<String> {
+        self.open_calls
+            .lock()
+            .map(|open| open.clone())
+            .unwrap_or_default()
+    }
+
+    /// Reports how a delivered task ended and sends its receipt now.
+    ///
+    /// The native server feeds every `tool.result` back to the model as
+    /// `result <status>`; that feedback is how the model learns the task is
+    /// over and can give its brief acknowledgment. Delivered calls therefore
+    /// stay open until the caller reports them: a task the server never hears
+    /// the end of looks to the model like a task still running, and a spoken
+    /// "stop" then corrects the open task instead of starting a new one.
+    ///
+    /// `call_id` is the one on the `ToolCallRecord` that delivered the
+    /// intent; reporting an id that is not open is an error and sends nothing.
+    /// `detail` must be at most 2048 characters and is never printed.
+    pub async fn report_task_end(
+        &mut self,
+        call_id: &str,
+        end: TaskEnd,
+        detail: &str,
+    ) -> Result<(), ModelError> {
+        {
+            let mut open = self
+                .open_calls
+                .lock()
+                .map_err(|_| ModelError::Transport("voice call state lock was poisoned".into()))?;
+            if !open.iter().any(|id| id == call_id) {
+                return Err(ModelError::BadResponse(
+                    "no open voice call with this id".into(),
+                ));
+            }
+            open.retain(|id| id != call_id);
+        }
+        self.outgoing
+            .send(Outbound::Receipt {
+                call_id: call_id.to_owned(),
+                status: end.as_str().to_owned(),
+                detail: detail.to_owned(),
+            })
+            .await
+            .map_err(|_| ModelError::Transport("voice session is closed".into()))
+    }
+
     /// The most recent verbatim delegate text, including negated instructions.
     #[must_use]
     pub fn last_instruction(&self) -> Option<String> {
@@ -247,12 +347,6 @@ impl VoiceClient {
             .send(Outbound::Audio(packet))
             .await
             .map_err(|_| ModelError::Transport("voice session is closed".into()))
-    }
-}
-
-impl Drop for VoiceClient {
-    fn drop(&mut self) {
-        self.task.abort();
     }
 }
 
@@ -273,8 +367,7 @@ async fn run_socket(
     mut outgoing: mpsc::Receiver<Outbound>,
     incoming: mpsc::Sender<Incoming>,
     mut dedup: IntentDedup,
-    transcript: Arc<Mutex<String>>,
-    last_instruction: Arc<Mutex<Option<String>>>,
+    shared: Arc<SocketShared>,
 ) {
     let mut last_audio_sent = Instant::now();
     let mut keepalive = interval(PACKET_DURATION);
@@ -298,7 +391,15 @@ async fn run_socket(
                                 let decision = decide_tool_call(&event, &mut dedup, Instant::now());
                                 let record = tool_call_record(&event, &decision);
                                 if let Some(text) = decision.verbatim {
-                                    set_last_instruction(&last_instruction, text);
+                                    set_last_instruction(&shared.last_instruction, text);
+                                }
+                                // A delivered call stays open until the caller
+                                // reports the end of the task; dropped calls
+                                // receipt below and never enter this list.
+                                if decision.intent.is_some()
+                                    && let Ok(mut open) = shared.open_calls.lock()
+                                {
+                                    open.push(record.call_id.clone());
                                 }
                                 if let Some(receipt) = decision.receipt
                                     && writer.send(Message::text(receipt.to_string())).await.is_err()
@@ -317,7 +418,7 @@ async fn run_socket(
                             }
                             Some("reply.text") => {
                                 if let Some(delta) = event.get("delta").and_then(Value::as_str) {
-                                    push_transcript(&transcript, delta);
+                                    push_transcript(&shared.transcript, delta);
                                 }
                             }
                             Some("tool_call.rejected") => {
@@ -352,7 +453,19 @@ async fn run_socket(
                             return;
                         }
                     }
-                    None => return,
+                    Some(Outbound::Receipt { call_id, status, detail }) => {
+                        let receipt = tool_result(&call_id, &status, &detail);
+                        if writer.send(Message::text(receipt.to_string())).await.is_err() {
+                            let _ = incoming.send(Incoming::Error("voice WebSocket write failed".into())).await;
+                            return;
+                        }
+                    }
+                    None => {
+                        // The client is gone: receipt every call still open so
+                        // the server never waits on a call from a dead session.
+                        flush_open_receipts(&mut writer, &shared.open_calls).await;
+                        return;
+                    }
                 }
             }
             _ = keepalive.tick() => {
@@ -371,6 +484,32 @@ fn push_transcript(transcript: &Arc<Mutex<String>>, delta: &str) {
     match transcript.lock() {
         Ok(mut text) => text.push_str(delta),
         Err(_) => tracing::warn!("voice transcript lock was poisoned"),
+    }
+}
+
+/// Sends a `stopped` receipt for every call still open when the session ends.
+/// The server closes a session on a stale call id, but an unreceipted call is
+/// worse: the model never learns the task ended. A dead peer must not hold the
+/// shutdown hostage; the session is over either way, so each write is bounded.
+async fn flush_open_receipts(writer: &mut VoiceWriter, open_calls: &Arc<Mutex<Vec<String>>>) {
+    let ids: Vec<String> = open_calls
+        .lock()
+        .map(|mut open| std::mem::take(&mut *open))
+        .unwrap_or_default();
+    for call_id in ids {
+        let receipt = tool_result(
+            &call_id,
+            "stopped",
+            "the voice session ended before the task was reported",
+        );
+        let sent = tokio::time::timeout(
+            Duration::from_secs(2),
+            writer.send(Message::text(receipt.to_string())),
+        )
+        .await;
+        if !matches!(sent, Ok(Ok(()))) {
+            return;
+        }
     }
 }
 

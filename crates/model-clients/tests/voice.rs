@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
-use agent_types::{VoiceIntent, config::VoiceConfig};
+use agent_types::{ModelError, VoiceIntent, config::VoiceConfig};
 use futures_util::{SinkExt, StreamExt};
-use model_clients::voice::{IntentDedup, VoiceClient, is_negated_cancel, stream_wav};
+use model_clients::voice::{
+    IntentDedup, TaskEnd, ToolCallOutcome, VoiceClient, is_negated_cancel, stream_wav,
+};
 use serde_json::{Value, json};
 use tokio_tungstenite::{
     connect_async,
@@ -43,6 +45,14 @@ async fn connected(server: &FakeVoiceServer) -> VoiceClient {
 async fn next_intent(client: &mut VoiceClient) -> Option<VoiceIntent> {
     tokio::time::timeout(Duration::from_secs(2), client.next_intent())
         .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn next_record(client: &mut VoiceClient) -> model_clients::voice::ToolCallRecord {
+    tokio::time::timeout(Duration::from_secs(2), client.next_tool_call())
+        .await
+        .unwrap()
         .unwrap()
         .unwrap()
 }
@@ -102,7 +112,7 @@ async fn audio_is_packetized_and_partial_packet_is_padded() {
 }
 
 #[tokio::test]
-async fn maps_all_delegate_kinds_and_sends_receipts() {
+async fn maps_all_delegate_kinds_and_reports_task_ends() {
     let server = fake(json!([
         {"after_ms": 0, "tool": tool("delegate", "open the editor", "task")},
         {"after_ms": 20, "tool": tool("delegate", "use dark mode", "interrupt")},
@@ -111,35 +121,174 @@ async fn maps_all_delegate_kinds_and_sends_receipts() {
     .await;
     let mut client = connected(&server).await;
     client.send_audio(&[0; 960]).await.unwrap();
-    assert_eq!(
-        next_intent(&mut client).await,
-        Some(VoiceIntent::Delegate {
-            instruction: "open the editor".into()
-        })
+    let first = next_record(&mut client).await;
+    let second = next_record(&mut client).await;
+    let third = next_record(&mut client).await;
+    assert!(matches!(
+        first.outcome,
+        ToolCallOutcome::Delivered(VoiceIntent::Delegate { .. })
+    ));
+    assert!(matches!(
+        second.outcome,
+        ToolCallOutcome::Delivered(VoiceIntent::Interrupt { .. })
+    ));
+    assert!(matches!(
+        third.outcome,
+        ToolCallOutcome::Delivered(VoiceIntent::Cancel)
+    ));
+
+    // Delivered calls stay open: no receipt goes out until the caller
+    // reports the end of each task.
+    let early_receipts = server
+        .text_messages()
+        .into_iter()
+        .filter(|message| message["type"] == "tool.result")
+        .collect::<Vec<_>>();
+    assert!(
+        early_receipts.is_empty(),
+        "delivered calls must not auto-receipt"
     );
-    assert_eq!(
-        next_intent(&mut client).await,
-        Some(VoiceIntent::Interrupt {
-            correction: "use dark mode".into()
-        })
-    );
-    assert_eq!(next_intent(&mut client).await, Some(VoiceIntent::Cancel));
-    let receipts = tokio::time::timeout(Duration::from_secs(2), async {
+    assert_eq!(client.open_call_ids().len(), 3);
+
+    client
+        .report_task_end(&first.call_id, TaskEnd::Done, "finished")
+        .await
+        .unwrap();
+    client
+        .report_task_end(&second.call_id, TaskEnd::Failed, "could not")
+        .await
+        .unwrap();
+    client
+        .report_task_end(&third.call_id, TaskEnd::Stopped, "cancelled")
+        .await
+        .unwrap();
+    assert!(client.open_call_ids().is_empty());
+
+    let found = receipts(&server, 3).await;
+    assert_eq!(found[0]["status"], "done");
+    assert_eq!(found[0]["detail"], "finished");
+    assert_eq!(found[1]["status"], "failed");
+    assert_eq!(found[2]["status"], "stopped");
+    for (receipt, record) in found.iter().zip([&first, &second, &third]) {
+        assert_eq!(receipt["call_id"], record.call_id);
+    }
+}
+
+async fn receipts(server: &FakeVoiceServer, count: usize) -> Vec<Value> {
+    tokio::time::timeout(Duration::from_secs(2), async {
         loop {
-            let receipts: Vec<Value> = server
+            let found: Vec<Value> = server
                 .text_messages()
                 .into_iter()
                 .filter(|message| message["type"] == "tool.result")
                 .collect();
-            if receipts.len() == 3 {
-                break receipts;
+            if found.len() >= count {
+                return found;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .unwrap();
-    assert!(receipts.iter().all(|receipt| receipt["status"] == "done"));
+    .unwrap()
+}
+
+/// The safety net at the client boundary: a plain stop command the model
+/// mislabels as a task is delivered as Cancel; a stop command with anything
+/// else in it stays a task delegate.
+#[tokio::test]
+async fn plain_stop_command_task_is_delivered_as_cancel() {
+    let server = fake(json!([
+        {"after_ms": 0, "tool": tool("delegate", "stop", "task")},
+        {"after_ms": 20, "tool": tool("delegate", "stop the music", "task")},
+        {"after_ms": 40, "tool": tool("delegate", "cancel that please", "task")}
+    ]))
+    .await;
+    let mut client = connected(&server).await;
+    client.send_audio(&[0; 1280]).await.unwrap();
+
+    let first = next_record(&mut client).await;
+    assert_eq!(first.kind.as_deref(), Some("task"));
+    assert_eq!(first.text.as_deref(), Some("stop"));
+    assert!(
+        matches!(
+            first.outcome,
+            ToolCallOutcome::Delivered(VoiceIntent::Cancel)
+        ),
+        "a plain stop sent as a task must be delivered as Cancel"
+    );
+
+    let second = next_record(&mut client).await;
+    assert!(
+        matches!(
+            second.outcome,
+            ToolCallOutcome::Delivered(VoiceIntent::Delegate { instruction })
+                if instruction == "stop the music"
+        ),
+        "stop the music must stay a task"
+    );
+
+    let third = next_record(&mut client).await;
+    assert!(
+        matches!(
+            third.outcome,
+            ToolCallOutcome::Delivered(VoiceIntent::Cancel)
+        ),
+        "cancel that please sent as a task must be delivered as Cancel"
+    );
+}
+
+/// A session that ends with calls still open must not leave them without a
+/// receipt: dropping the client flushes a `stopped` receipt for each.
+#[tokio::test]
+async fn dropping_the_client_receipts_open_calls() {
+    let server = fake(json!([
+        {"after_ms": 0, "tool": tool("delegate", "open the editor", "task")}
+    ]))
+    .await;
+    let mut client = connected(&server).await;
+    client.send_audio(&[0; 640]).await.unwrap();
+    let record = next_record(&mut client).await;
+    assert!(matches!(
+        record.outcome,
+        ToolCallOutcome::Delivered(VoiceIntent::Delegate { .. })
+    ));
+    drop(client);
+    let found = receipts(&server, 1).await;
+    assert_eq!(found[0]["call_id"], record.call_id);
+    assert_eq!(found[0]["status"], "stopped");
+}
+
+/// Reporting an id that is not open is an error and sends nothing: the
+/// server closes a session on a stale call id, so the client must not
+/// forward one.
+#[tokio::test]
+async fn report_task_end_rejects_unknown_ids() {
+    let server = fake(json!([
+        {"after_ms": 0, "tool": tool("delegate", "open the editor", "task")}
+    ]))
+    .await;
+    let mut client = connected(&server).await;
+    client.send_audio(&[0; 640]).await.unwrap();
+    let record = next_record(&mut client).await;
+
+    let error = client
+        .report_task_end("not-an-open-call", TaskEnd::Done, "x")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ModelError::BadResponse(_)));
+    client
+        .report_task_end(&record.call_id, TaskEnd::Done, "x")
+        .await
+        .unwrap();
+    // The call is closed now; a second report is the stale case the server
+    // would punish with a session close.
+    let error = client
+        .report_task_end(&record.call_id, TaskEnd::Done, "x")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ModelError::BadResponse(_)));
+    let found = receipts(&server, 1).await;
+    assert_eq!(found.len(), 1);
 }
 
 #[tokio::test]
@@ -151,25 +300,28 @@ async fn unknown_tool_is_dropped_but_gets_a_failure_receipt() {
     .await;
     let mut client = connected(&server).await;
     client.send_audio(&[0; 640]).await.unwrap();
-    assert_eq!(
-        next_intent(&mut client).await,
-        Some(VoiceIntent::Delegate {
-            instruction: "open editor".into()
-        })
-    );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(150), client.next_intent())
-            .await
-            .is_err()
-    );
-    let receipts: Vec<Value> = server
-        .text_messages()
-        .into_iter()
-        .filter(|message| message["type"] == "tool.result")
-        .collect();
-    assert_eq!(receipts.len(), 2);
-    assert_eq!(receipts[0]["status"], "failed");
-    assert_eq!(receipts[1]["status"], "done");
+    // The dropped close_window record arrives first; the delivered task is
+    // the record to report.
+    let record = loop {
+        let record = next_record(&mut client).await;
+        if matches!(record.outcome, ToolCallOutcome::Delivered(_)) {
+            break record;
+        }
+    };
+    assert!(matches!(
+        record.outcome,
+        ToolCallOutcome::Delivered(VoiceIntent::Delegate { .. })
+    ));
+    // The dropped call receipted at once; the delivered call stays open.
+    let found = receipts(&server, 1).await;
+    assert_eq!(found[0]["status"], "failed");
+    client
+        .report_task_end(&record.call_id, TaskEnd::Done, "x")
+        .await
+        .unwrap();
+    let found = receipts(&server, 2).await;
+    assert_eq!(found[1]["status"], "done");
+    assert_eq!(found[1]["call_id"], record.call_id);
 }
 
 #[tokio::test]

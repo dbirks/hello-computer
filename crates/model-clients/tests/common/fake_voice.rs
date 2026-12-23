@@ -32,7 +32,7 @@ use tokio::{
 
 pub const VOICE_PATH: &str = "/v1/voice-control";
 pub const TEST_TOKEN: &str = "voice-test-token-123456789";
-/// How long the fake "thinks" before answering typed task state.
+/// How long the fake "thinks" before answering a typed paste reference.
 const SETUP_THINK: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Clone, Deserialize)]
@@ -105,6 +105,12 @@ impl FakeVoiceServer {
     /// clip counts can shift answers. A negation trap is scripted with a
     /// *wrong* `cancel` carrying the spoken text, the failure mode the
     /// client's safety rule exists for.
+    ///
+    /// Interrupt and cancel sessions get the two-burst setup the replay
+    /// engine performs against the real model: the first request clip is
+    /// spoken first and answered with a `task` delegate, then the correction
+    /// clip is answered with the clip's expected intent. Both answers fire
+    /// from the voiced-audio clock, inside their own burst.
     pub async fn start_replay(manifest_path: &Path, token: &str) -> Result<Self, String> {
         let raw = std::fs::read_to_string(manifest_path).map_err(|error| error.to_string())?;
         let manifest: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
@@ -112,6 +118,11 @@ impl FakeVoiceServer {
             .get("clips")
             .and_then(Value::as_array)
             .ok_or_else(|| "manifest has no clips array".to_owned())?;
+        // The spoken task the interrupt and cancel clips correct: the first
+        // request clip, the same one the replay engine speaks.
+        let setup = clips
+            .iter()
+            .find(|clip| clip.get("category").and_then(Value::as_str) == Some("request"));
         let mut entries = Vec::new();
         for (index, clip) in clips.iter().enumerate() {
             let text = clip
@@ -130,15 +141,50 @@ impl FakeVoiceServer {
                 "none" => "cancel",
                 other => return Err(format!("unknown expected_intent {other:?}")),
             };
-            let after_ms = clip_response_ms(manifest_path.parent(), clip)?;
-            entries.push(ScriptEntry {
-                after_ms,
-                session: Some(index as u32 + 1),
+            let category = clip
+                .get("category")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let correction_ms = clip_response_ms(manifest_path.parent(), clip)?;
+            let session = Some(index as u32 + 1);
+            let correction = ScriptEntry {
+                after_ms: correction_ms,
+                session,
                 tool: json!({
                     "name": "delegate",
                     "arguments": {"text": text, "kind": kind}
                 }),
-            });
+            };
+            if matches!(category, "interrupt" | "cancel")
+                && let Some(setup) = setup
+            {
+                let setup_text = setup
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "setup clip without text".to_owned())?;
+                let setup_ms = clip_response_ms(manifest_path.parent(), setup)?;
+                // The clocks count voiced milliseconds (20 per voiced
+                // 320-sample packet, so samples/16). The setup answer
+                // fires inside the first burst; the correction answer
+                // fires a quarter of the way into the second burst,
+                // which is setup_voiced/16 + correction_speech/64.
+                let correction_after = 4 * setup_ms + correction_ms;
+                entries.push(ScriptEntry {
+                    after_ms: setup_ms,
+                    session,
+                    tool: json!({
+                        "name": "delegate",
+                        "arguments": {"text": setup_text, "kind": "task"}
+                    }),
+                });
+                entries.push(ScriptEntry {
+                    after_ms: correction_after,
+                    session,
+                    tool: correction.tool,
+                });
+                continue;
+            }
+            entries.push(correction);
         }
         if entries.is_empty() {
             return Err("manifest has no clips".to_owned());
@@ -319,6 +365,9 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<ServerState>) {
     }
 
     let mut audio_ms = 0_u64;
+    // Typed messages per session, so the fake can name each paste the way
+    // the native runtime numbers them ([USER TEXT #n] -> [paste #n]).
+    let mut typed = 0_u32;
     loop {
         match socket.recv().await {
             Some(Ok(Message::Binary(bytes))) => {
@@ -366,18 +415,24 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<ServerState>) {
                     close_socket(&mut socket, "invalid client event").await;
                     return;
                 }
-                // In replay mode the model answers typed task state with a
-                // `task` delegate after a brief think, the way the native
-                // server answers `input.text`. Explicit scripts never do, so
-                // their sessions keep their exact behaviour.
+                // In replay mode the model only ever sees typed text as a
+                // paste reference: the native runtime inserts it as
+                // "[USER TEXT #n]" and the model names it "[paste #n]"
+                // (AmphionLive runtime.py and docs/user-guide/voice.md), so
+                // it never knows the typed content. Answering with the
+                // reference, never the text, keeps the fake honest about
+                // why input.text cannot set a running task up. Explicit
+                // scripts never do, so their sessions keep their exact
+                // behaviour.
                 if state.clip_count.is_some()
                     && message.get("type").and_then(Value::as_str) == Some("input.text")
-                    && let Some(text) = message.get("text").and_then(Value::as_str)
+                    && message.get("text").is_some_and(Value::is_string)
                 {
                     sleep(SETUP_THINK).await;
+                    typed += 1;
                     let tool = json!({
                         "name": "delegate",
-                        "arguments": {"text": text, "kind": "task"}
+                        "arguments": {"text": format!("[paste #{typed}]"), "kind": "task"}
                     });
                     if let Some(event) = make_tool_event(&state, tool, 0)
                         && socket.send(Message::text(event.to_string())).await.is_err()
