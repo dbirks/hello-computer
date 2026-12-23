@@ -32,9 +32,15 @@ pub struct StepContext<'a> {
     pub ledger: &'a Ledger,
     pub frame: &'a Frame,
     pub window: Option<&'a WindowInfo>,
+    /// The turns already taken in this run; the decision being made is the
+    /// next turn. The policies show it in the volatile tail as the turn
+    /// line, never in the system prompt or the ledger.
     pub tick: u32,
     pub last: Option<&'a LastAction>,
     pub effort: Effort,
+    /// The run's turn limit, when one is set. Without a limit the policies
+    /// show no turn line.
+    pub turn_limit: Option<u32>,
 }
 
 /// A decision made by a policy.
@@ -258,9 +264,122 @@ pub fn last_action_line(last: Option<&LastAction>) -> String {
     )
 }
 
+/// The warning the turn line carries once a run is close to its turn
+/// limit. One shared wording on every turn it appears: it tells the agent
+/// to finish or to ask the user for what is missing, and nothing else.
+const FEW_TURNS_WARNING: &str = "Few turns remain: finish, or ask the user for what is missing.";
+
+/// The one turn line both policies add to the volatile tail: which turn of
+/// the run it is, plus the warning once few turns remain. `turns_used` is
+/// the number of turns already taken, so the decision being made is turn
+/// `turns_used + 1`. Returns `None` when the run has no usable turn
+/// limit, and then the line must not appear.
+///
+/// The warning covers the last max(3, limit / 4 rounded up) turns, so a
+/// short run warns on every turn and a long run warns over its whole last
+/// quarter, leaving the agent turns to act on it. For a 14-turn run that
+/// is turn 11 onward; for a 26-turn run, turn 20 onward; a one-turn run
+/// warns on its only turn.
+#[must_use]
+pub fn turns_line(turns_used: u32, limit: Option<u32>) -> Option<String> {
+    let limit = limit.filter(|limit| *limit > 0)?;
+    // The engine never calls a policy at or past the limit; the clamp keeps
+    // the line sane for any other host that does.
+    let turn = turns_used.saturating_add(1).min(limit);
+    let mut line = format!("Turn {turn} of {limit}.");
+    if few_turns_remain(turn, limit) {
+        line.push(' ');
+        line.push_str(FEW_TURNS_WARNING);
+    }
+    Some(line)
+}
+
+/// Whether the turn falls in the warning window: the last
+/// max(3, limit / 4 rounded up) turns of the run. The `saturating_sub`
+/// keeps a limit of one to three turns warning on every turn.
+fn few_turns_remain(turn: u32, limit: u32) -> bool {
+    let warn_window = limit.div_ceil(4).max(3);
+    turn > limit.saturating_sub(warn_window)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_turn_line_is_exact_at_the_start_threshold_and_the_end() {
+        // The start of a run: the plain count, no warning.
+        assert_eq!(turns_line(0, Some(14)).as_deref(), Some("Turn 1 of 14."));
+        // Mid-run stays plain until the threshold.
+        assert_eq!(turns_line(4, Some(14)).as_deref(), Some("Turn 5 of 14."));
+        assert_eq!(turns_line(9, Some(14)).as_deref(), Some("Turn 10 of 14."));
+        // The threshold, and every turn from it on, carries the warning.
+        assert_eq!(
+            turns_line(10, Some(14)).as_deref(),
+            Some("Turn 11 of 14. Few turns remain: finish, or ask the user for what is missing.")
+        );
+        assert_eq!(
+            turns_line(13, Some(14)).as_deref(),
+            Some("Turn 14 of 14. Few turns remain: finish, or ask the user for what is missing.")
+        );
+    }
+
+    #[test]
+    fn small_limits_make_sense() {
+        // Runs of one to three turns warn on every turn: each turn is
+        // within the last three.
+        assert_eq!(
+            turns_line(0, Some(1)).as_deref(),
+            Some("Turn 1 of 1. Few turns remain: finish, or ask the user for what is missing.")
+        );
+        assert_eq!(
+            turns_line(0, Some(2)).as_deref(),
+            Some("Turn 1 of 2. Few turns remain: finish, or ask the user for what is missing.")
+        );
+        assert_eq!(
+            turns_line(1, Some(2)).as_deref(),
+            Some("Turn 2 of 2. Few turns remain: finish, or ask the user for what is missing.")
+        );
+        assert_eq!(
+            turns_line(0, Some(3)).as_deref(),
+            Some("Turn 1 of 3. Few turns remain: finish, or ask the user for what is missing.")
+        );
+        // Four turns: the window is the last three, so turn 2 onward.
+        assert_eq!(turns_line(0, Some(4)).as_deref(), Some("Turn 1 of 4."));
+        assert_eq!(
+            turns_line(1, Some(4)).as_deref(),
+            Some("Turn 2 of 4. Few turns remain: finish, or ask the user for what is missing.")
+        );
+        assert_eq!(
+            turns_line(3, Some(4)).as_deref(),
+            Some("Turn 4 of 4. Few turns remain: finish, or ask the user for what is missing.")
+        );
+    }
+
+    #[test]
+    fn a_long_run_warns_over_its_whole_last_quarter() {
+        // A 26-turn run has a quarter of seven turns, wider than the
+        // minimum three, so it warns from turn 20 and the agent still has
+        // turns left to act on the warning.
+        assert_eq!(turns_line(18, Some(26)).as_deref(), Some("Turn 19 of 26."));
+        assert_eq!(
+            turns_line(19, Some(26)).as_deref(),
+            Some("Turn 20 of 26. Few turns remain: finish, or ask the user for what is missing.")
+        );
+        assert_eq!(
+            turns_line(25, Some(26)).as_deref(),
+            Some("Turn 26 of 26. Few turns remain: finish, or ask the user for what is missing.")
+        );
+    }
+
+    #[test]
+    fn no_limit_means_no_turn_line() {
+        assert_eq!(turns_line(0, None), None);
+        assert_eq!(turns_line(5, None), None);
+        // A zero limit is no usable limit; the engine never reaches a turn
+        // with one, and the line must not claim "Turn 1 of 0.".
+        assert_eq!(turns_line(0, Some(0)), None);
+    }
 
     #[test]
     fn typed_text_names_the_text_and_the_target() {

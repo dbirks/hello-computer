@@ -714,6 +714,70 @@ async fn planner_trace_events_are_broadcast() {
 }
 
 #[tokio::test]
+async fn the_engine_passes_the_turn_limit_to_the_policy() {
+    // A four-turn run ends at the tick limit after its planner calls:
+    // the first sees the plain count, the rest the warning, because a
+    // four-turn run warns from turn 2. Both states come from the engine's
+    // own max_ticks, carried in the StepContext.
+    let backend = Arc::new(FakeBackend::new(0));
+    let click = || {
+        json!({
+            "seen": "The screen is unchanged.", "progress": "", "action": "click",
+            "target": "Compose button", "x": 250, "y": 750, "text": "", "risky": false
+        })
+    };
+    let model = Arc::new(FakeChatModel::from_json(vec![
+        click(),
+        click(),
+        click(),
+        click(),
+    ]));
+    let recorder = Arc::new(FakeRecorder::default());
+    let mut limits = config();
+    limits.max_ticks = 4;
+    let (command_tx, mut command_rx) = mpsc::channel(4);
+    let (event_tx, _event_rx) = broadcast::channel(32);
+    let mut engine = Engine::new(
+        backend,
+        Box::new(DirectPolicy::new(model)),
+        recorder.clone(),
+        limits,
+    );
+    let status = engine.run("test goal", &mut command_rx, &event_tx).await;
+    assert!(matches!(status, SessionStatus::Failed { .. }));
+    drop(command_tx);
+    let prompts: Vec<String> = recorder
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            TraceEvent::PlannerRequest { prompt, .. } => Some(prompt),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(prompts.len(), 4);
+    assert!(
+        prompts[0].contains("Turn 1 of 4.\n"),
+        "the first call did not see the turn line: {}",
+        prompts[0]
+    );
+    assert!(
+        prompts[1].contains(
+            "Turn 2 of 4. Few turns remain: finish, or ask the user for what is missing.\n"
+        ),
+        "the second call did not see the warning: {}",
+        prompts[1]
+    );
+    assert!(
+        prompts[3].contains(
+            "Turn 4 of 4. Few turns remain: finish, or ask the user for what is missing.\n"
+        ),
+        "the last call did not see the warning: {}",
+        prompts[3]
+    );
+    assert!(!prompts[0].contains("Few turns remain"));
+}
+
+#[tokio::test]
 async fn model_error_is_retried_once() {
     let backend = Arc::new(FakeBackend::new(0));
     let policy = ScriptedPolicy::new(vec![Err("bad response".into()), Ok(done())]);
