@@ -86,9 +86,10 @@ command).
 | `close-overview.py` | installed as `hello-close-overview`: sends Escape through Mutter's RemoteDesktop input session so the overview stops covering the screen (it would swallow clicks and clutter captures) |
 | `screenshot-trusted.py` | fallback capture that owns a session name GNOME Shell trusts (for shells without `--unsafe-mode`) |
 | `frame-check.py` | reports `SIZE`, `BLANK` and (with two images) `DIFF` for captured frames |
+| `ring-check.py` | verifies the extension's accent ring is centred on an expected 0-1 point of a captured frame (overlay position check) |
 | `socket-probe.py` | binds `$XDG_RUNTIME_DIR/hello-computer.sock` and feeds the extension sample `action_exec` lines |
-| `check-parity.sh` | in-container half of the parity check (frame size/blank, click, typed text) |
-| `check-extension.sh` | in-container extension check (info, JS errors, overlay, GetActiveWindow) |
+| `check-parity.sh` | in-container half of the parity check (frame size/blank, click, typed text, or the refusal of untypeable text) |
+| `check-extension.sh` | in-container extension check: loads without errors, ring at the right place, click-through, typed+ring frame, GetActiveWindow, clean disable |
 
 ## Parity check
 
@@ -101,10 +102,19 @@ its real contract: `wayland_smoke <png> <x-fraction> <y-fraction> [text]`
 captures one frame to `<png>`, clicks `(x, y)` and types `[text]`,
 printing `FRAME_SIZE=`, `SCREEN_SIZE=`, `CLICKED=` and `TYPED_TEXT=`
 lines. `HELLO_WAYLAND_DIRECT=1` selects Mutter's direct D-Bus over the
-portal consent flow. The default smoke text is ASCII (`hello parity`)
-because Mutter's emulated input types through the container keymap, which
-has no `é` or `✓`; override with `HELLO_SMOKE_TEXT`. The parity check runs
-it at scale 1 on 1280x800 and at scale 2 on 2560x1600 (Mutter rejects
+portal consent flow. The container runs the stock US layout: every
+printable ASCII character (0x20 to 0x7e) is typed into the target app's
+entry at scale 1 and scale 2 and compared exactly, on top of the default
+`hello parity` run. Characters the layout lacks cannot be typed on this
+GNOME at all, and the README and the parity step say so plainly:
+Mutter 51's EIS server offers no `ei_text` (neither its UTF-8 nor its
+keysym request), the desktop portal exports no RemoteDesktop or Clipboard
+interface, and `NotifyKeyboardKeysym` drops keysyms the keymap has no
+keycode for. `type_text` therefore checks the whole string before typing
+anything and fails with `cannot type "<char>" with this keyboard layout`,
+naming the first character the layout lacks; step (c2) asserts that
+refusal end to end (`HELLO_EXPECT_UNTYPEABLE=1`). The
+parity check runs it at scale 1 on 1280x800 and at scale 2 on 2560x1600 (Mutter rejects
 scale 2 for 1280x800: the logical desktop would drop under ~800x480).
 Until that example exists the parity step SKIPs. The extension step uses
 `org.gnome.Shell.Extensions` over D-Bus directly: the `gnome-extensions`

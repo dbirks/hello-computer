@@ -23,9 +23,19 @@
 #   (c) in the container with HELLO_WAYLAND_DIRECT=1, run wayland_smoke
 #       against sandbox/gnome/target.js at scale 1 (1280x800) and scale 2
 #       (2560x1600): frame size, not blank, click lands on the button,
-#       typed text arrives.
-#   (d) the GNOME extension loads without errors, shows an overlay for a
-#       sample socket message, and GetActiveWindow answers.
+#       typed text arrives, and every printable ASCII character (0x20 to
+#       0x7e) arrives in the entry exactly.
+#   (c2) characters the stock US layout lacks have no supported route on
+#       this Mutter, so type_text refuses the whole string and names the
+#       first character it cannot produce; this step asserts exactly that
+#       refusal and that nothing was typed.
+#   (d) the GNOME extension loads without errors, shows the overlay ring
+#       at the right place for a sample socket message (screenshot-checked)
+#       at scale 1 and 2, a click through the visible overlay reaches the
+#       window below, a frame with typed text and the ring visible is
+#       saved for a person to look at, GetActiveWindow answers with the
+#       real window, and disabling the extension removes everything
+#       without shell errors.
 #
 # Every step prints PASS, FAIL or SKIP with a reason. Steps that depend on
 # files another worker has not written yet SKIP with that reason. Exit 1 on
@@ -40,6 +50,10 @@ BUILD_IMAGE=hello-gnome-build:dev
 TARGET_VOLUME=hello-gnome-target
 SCRATCH=$ROOT/target/scratch/gnome-parity
 FEATURES=os-backend/wayland,os-backend/x11
+
+# Every printable ASCII character, 0x20 to 0x7e, for the exact-typing gate.
+PRINTABLE_ASCII=$(printf '%b' \
+    "$(for ((code = 32; code <= 126; code++)); do printf '\\x%02x' "$code"; done)")
 
 HOST_ONLY=0
 case ${1:-} in
@@ -184,12 +198,62 @@ run_c() {
         else
             fail "(c) wayland_smoke parity at scale $scale (see above)"
         fi
+        # The same gate with every printable ASCII character in the entry.
+        if docker run --rm \
+            -e "SCALE=$scale" \
+            -e "SCREEN=$screen" \
+            -e HELLO_WAYLAND_DIRECT=1 \
+            -e "HELLO_SMOKE_TEXT=$PRINTABLE_ASCII" \
+            -e "HELLO_TARGET_STATE=/work/state-ascii-$scale.json" \
+            -e "HELLO_TARGET_FRAME=/work/frame-ascii-$scale.png" \
+            -v "$SCRATCH:/work" \
+            "$RUNTIME_IMAGE" \
+            /usr/local/bin/hello-check-parity /work/wayland_smoke; then
+            pass "(c) every printable ASCII character at scale $scale"
+        else
+            fail "(c) printable ASCII characters at scale $scale (see above)"
+        fi
     done
+}
+
+# ------------------------------------------- (c2) untypeable text gate --
+# The container runs the stock US layout. Mutter 51 offers no ei_text on
+# its EIS server, the portal exposes no RemoteDesktop or Clipboard
+# interface, and NotifyKeyboardKeysym drops keysyms the keymap has no
+# keycode for, so there is no supported way to type characters the layout
+# lacks. type_text therefore checks the whole string first and refuses it
+# with the character named; this step asserts that refusal end to end.
+run_c2() {
+    local label="untypeable characters are refused as a whole string"
+    local text='Grüße, naïve café — 5 €'
+    if [[ ! -x "$SCRATCH/wayland_smoke" ]]; then
+        skip "(c2) $label: wayland_smoke is not built yet (step c)"
+        return
+    fi
+    if ! have_image "$RUNTIME_IMAGE"; then
+        skip "(c2) $label: build the image first (scripts/gnome.sh build)"
+        return
+    fi
+    printf -- '--- (c2) typing "%s" must be refused in %s\n' "$text" "$RUNTIME_IMAGE"
+    if docker run --rm \
+        -e SCALE=1 \
+        -e HELLO_WAYLAND_DIRECT=1 \
+        -e HELLO_EXPECT_UNTYPEABLE=1 \
+        -e "HELLO_SMOKE_TEXT=$text" \
+        -e "HELLO_TARGET_STATE=/work/state-unicode.json" \
+        -e "HELLO_TARGET_FRAME=/work/frame-unicode.png" \
+        -v "$SCRATCH:/work" \
+        "$RUNTIME_IMAGE" \
+        /usr/local/bin/hello-check-parity /work/wayland_smoke; then
+        pass "$label"
+    else
+        fail "$label (see output above)"
+    fi
 }
 
 # -------------------------------------------------- (d) extension check --
 run_d() {
-    local label="GNOME extension loads, overlays, GetActiveWindow"
+    local label="GNOME extension loads, overlays, click-through, GetActiveWindow, disable"
     if [[ ! -f gnome-extension/metadata.json || ! -f gnome-extension/extension.js ]]; then
         skip "(d) $label: gnome-extension is not written yet"
         return
@@ -198,23 +262,45 @@ run_d() {
         skip "(d) $label: build the image first (scripts/gnome.sh build)"
         return
     fi
-
-    printf -- '--- (d) extension check in %s\n' "$RUNTIME_IMAGE"
-    if docker run --rm \
-        -e SCALE=1 \
-        -v "$ROOT/gnome-extension:/opt/hello-extension:ro" \
-        "$RUNTIME_IMAGE" \
-        /usr/local/bin/hello-check-extension; then
-        pass "$label"
-    else
-        fail "$label (see output above)"
+    if [[ ! -x "$SCRATCH/wayland_smoke" ]]; then
+        fail "(d) $label: wayland_smoke is not built; step (c) must run first"
+        return
     fi
+
+    # Same two scales as step (c): the ring position is checked against
+    # the physical frame, so a 2x run exercises the scale-2 geometry.
+    local scale screen
+    for scale in 1 2; do
+        screen=1280x800
+        if (( scale == 2 )); then
+            screen=2560x1600
+        fi
+        printf -- '--- (d) extension check at scale %s on %s in %s\n' "$scale" "$screen" "$RUNTIME_IMAGE"
+        if docker run --rm \
+            -e "SCALE=$scale" \
+            -e "SCREEN=$screen" \
+            -e HELLO_WAYLAND_DIRECT=1 \
+            -v "$ROOT/gnome-extension:/opt/hello-extension:ro" \
+            -v "$SCRATCH:/work" \
+            "$RUNTIME_IMAGE" \
+            /usr/local/bin/hello-check-extension /work/wayland_smoke; then
+            pass "$label (scale $scale)"
+        else
+            fail "$label at scale $scale (see output above)"
+        fi
+        if [[ -s "$SCRATCH/typed-ring-$scale.png" ]]; then
+            pass "(d) typed+ring frame saved at scale $scale"
+        else
+            fail "(d) no typed+ring frame at scale $scale"
+        fi
+    done
 }
 
 run_a
 run_b
 if (( HOST_ONLY == 0 )); then
     run_c
+    run_c2
     run_d
 fi
 

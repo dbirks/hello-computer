@@ -80,35 +80,71 @@ impl Input {
         Ok(())
     }
 
-    /// Types through the server keymap, then through EIS text keysyms for
-    /// characters outside that layout. No Notify fallback is used after EIS
-    /// connects, and unsupported characters return an error.
+    /// Types `text` into the focused window.
+    ///
+    /// Every character is resolved to a route before the first keystroke:
+    /// a character no supported route can produce fails the whole call
+    /// naming that character, so a failure never leaves half a sentence in
+    /// a field. Characters the server layout lacks go through the EIS text
+    /// interface when the server offers one; Mutter does not offer one, so
+    /// there the call fails with `cannot type "<char>" with this keyboard
+    /// layout` instead of claiming text was typed.
     pub async fn type_text(&self, text: &str) -> Result<(), BackendError> {
-        for character in text.chars() {
-            let mut eis = self.eis().await?;
-            if let Some(session) = eis.as_mut() {
-                match session.tap_char(character).await {
-                    Ok(true) => {}
-                    Ok(false) => match session.tap_text_keysym(character).await {
+        let plan = self.plan_text(text).await?;
+        for (character, step) in text.chars().zip(plan) {
+            match step {
+                TextStep::Keymap => {
+                    let mut eis = self.eis().await?;
+                    let Some(session) = eis.as_mut() else {
+                        return Err(BackendError::Input(
+                            "EIS session disappeared while typing".into(),
+                        ));
+                    };
+                    match session.tap_char(character).await {
                         Ok(true) => {}
                         Ok(false) => {
-                            return Err(BackendError::Input(
-                                "character is unavailable in the EIS keymap and text capability"
-                                    .into(),
-                            ));
+                            if !session.tap_text_keysym(character).await? {
+                                return Err(untypeable_error(character));
+                            }
                         }
                         Err(error) => return Err(error),
-                    },
-                    Err(error) => return Err(error),
+                    }
                 }
-            } else {
-                self.ensure_notify_allowed()?;
-                drop(eis);
-                self.tap_keysym(keysym_for_char(character)).await?;
+                TextStep::TextKeysym => {
+                    let mut eis = self.eis().await?;
+                    let Some(session) = eis.as_mut() else {
+                        return Err(BackendError::Input(
+                            "EIS session disappeared while typing".into(),
+                        ));
+                    };
+                    if !session.tap_text_keysym(character).await? {
+                        return Err(untypeable_error(character));
+                    }
+                }
+                TextStep::Notify => {
+                    self.ensure_notify_allowed()?;
+                    self.tap_keysym(keysym_for_char(character)).await?;
+                }
             }
             tokio::time::sleep(KEY_DELAY).await;
         }
         Ok(())
+    }
+
+    /// Resolves every character of `text` to the route that will type it,
+    /// failing with the first character no route supports before any
+    /// keystroke is sent.
+    async fn plan_text(&self, text: &str) -> Result<Vec<TextStep>, BackendError> {
+        let mut eis = self.eis().await?;
+        if let Some(session) = eis.as_mut() {
+            return plan_or_error(text, |character| session.plan_char(character));
+        }
+        // Without EIS the remote keysym call is the only route; it accepts
+        // any keysym, so whether the server delivers one is its problem.
+        // A forbidden Notify path is a session-setup failure with its own
+        // message rather than an unavailable character.
+        self.ensure_notify_allowed()?;
+        plan_or_error(text, |_| Some(TextStep::Notify))
     }
 
     async fn tap_keysym(&self, keysym: u32) -> Result<(), BackendError> {
@@ -174,6 +210,43 @@ enum RemoteKey {
     Keysym(u32),
 }
 
+/// The route one character of a `type_text` string will take.
+#[derive(Debug)]
+pub(super) enum TextStep {
+    /// Present in the server keymap; `tap_char` resolves the choice.
+    Keymap,
+    /// Outside the layout, sent as a keysym through the EIS text interface.
+    TextKeysym,
+    /// No EIS session: the remote keysym call is the only route.
+    Notify,
+}
+
+/// The error for a character no supported route can type. It names the
+/// character because a caller cannot tell from a route which layout
+/// lacked it.
+fn untypeable_error(character: char) -> BackendError {
+    BackendError::Input(format!(
+        "cannot type \"{character}\" with this keyboard layout"
+    ))
+}
+
+/// Resolves every character of `text` through `route` before any keystroke,
+/// so a character no route supports fails the whole call instead of leaving
+/// part of the text in the field.
+fn plan_or_error(
+    text: &str,
+    mut route: impl FnMut(char) -> Option<TextStep>,
+) -> Result<Vec<TextStep>, BackendError> {
+    let mut plan = Vec::new();
+    for character in text.chars() {
+        match route(character) {
+            Some(step) => plan.push(step),
+            None => return Err(untypeable_error(character)),
+        }
+    }
+    Ok(plan)
+}
+
 async fn release_keys(remote: &dyn RemoteControl, keys: &[RemoteKey]) -> Result<(), BackendError> {
     let mut result = Ok(());
     for key in keys.iter().rev() {
@@ -196,5 +269,36 @@ fn merge(
         (Err(primary), Err(cleanup)) => Err(BackendError::Input(format!(
             "{primary}; input cleanup also failed: {cleanup}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TextStep, plan_or_error, untypeable_error};
+
+    #[test]
+    fn plan_covers_the_whole_string_when_every_route_exists() {
+        let plan = plan_or_error("hello parity", |_| Some(TextStep::Keymap)).unwrap();
+        assert_eq!(plan.len(), "hello parity".chars().count());
+    }
+
+    #[test]
+    fn plan_stops_at_the_first_character_no_route_supports() {
+        let error = plan_or_error("abücd", |character| {
+            (character != 'ü').then_some(TextStep::Keymap)
+        })
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "input failed: cannot type \"ü\" with this keyboard layout"
+        );
+    }
+
+    #[test]
+    fn untypeable_error_names_the_character() {
+        assert_eq!(
+            untypeable_error('€').to_string(),
+            "input failed: cannot type \"€\" with this keyboard layout"
+        );
     }
 }

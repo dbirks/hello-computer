@@ -17,6 +17,7 @@ use reis::{
 use tokio::time::timeout;
 
 use super::{
+    input_ops::TextStep,
     keymap::Keymap,
     keys::{key_symbol, modifier_symbol},
 };
@@ -61,6 +62,44 @@ impl DeviceEntry {
             || self.interface::<ei::Scroll>().is_some()
             || self.interface::<ei::Button>().is_some()
             || self.interface::<ei::Text>().is_some()
+    }
+}
+
+impl EisSession {
+    /// The route `type_text` would take for `character`: the server keymap
+    /// when the layout can produce it (with Shift available for shifted
+    /// choices), otherwise the EIS text interface, otherwise nothing.
+    ///
+    /// This mirrors `tap_char` and `tap_text_keysym` in `eis_ops` so the
+    /// whole-string pre-check cannot disagree with execution. Mutter does
+    /// not offer `ei_text` at all, so for characters outside the layout
+    /// this returns `None` there.
+    pub(super) fn plan_char(&self, character: char) -> Option<TextStep> {
+        let text_route = || {
+            self.devices
+                .iter()
+                .any(|entry| entry.interface::<ei::Text>().is_some())
+                .then_some(TextStep::TextKeysym)
+        };
+        let found = self.devices.iter().enumerate().find_map(|(index, entry)| {
+            entry.keymap.as_ref().and_then(|keymap| {
+                keymap
+                    .choice_for_char(character)
+                    .map(|choice| (index, choice))
+            })
+        });
+        let Some((index, choice)) = found else {
+            return text_route();
+        };
+        let shift_available = self.devices[index]
+            .keymap
+            .as_ref()
+            .and_then(|keymap| keymap.choice_for_name("Shift_L"))
+            .is_some();
+        if choice.shift && !shift_available {
+            return text_route();
+        }
+        Some(TextStep::Keymap)
     }
 }
 

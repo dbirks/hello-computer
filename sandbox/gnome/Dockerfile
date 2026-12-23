@@ -52,6 +52,7 @@ COPY sandbox/gnome/hello-shot-app /usr/local/bin/hello-shot-app
 COPY sandbox/gnome/close-overview.py /usr/local/bin/hello-close-overview
 COPY sandbox/gnome/set-scale.py /usr/local/bin/hello-set-scale
 COPY sandbox/gnome/frame-check.py /usr/local/bin/hello-frame-check
+COPY sandbox/gnome/ring-check.py /usr/local/bin/hello-ring-check
 COPY sandbox/gnome/socket-probe.py /usr/local/bin/hello-socket-probe
 COPY sandbox/gnome/screenshot-trusted.py /usr/local/bin/hello-screenshot-trusted
 COPY sandbox/gnome/check-extension.sh /usr/local/bin/hello-check-extension
@@ -61,8 +62,9 @@ COPY sandbox/gnome/target.js /opt/hello/target.js
 RUN chmod 755 /usr/local/bin/hello-entrypoint /usr/local/bin/hello-shot \
         /usr/local/bin/hello-shot-app /usr/local/bin/hello-close-overview \
         /usr/local/bin/hello-set-scale /usr/local/bin/hello-frame-check \
-        /usr/local/bin/hello-socket-probe /usr/local/bin/hello-screenshot-trusted \
-        /usr/local/bin/hello-check-extension /usr/local/bin/hello-check-parity \
+        /usr/local/bin/hello-ring-check /usr/local/bin/hello-socket-probe \
+        /usr/local/bin/hello-screenshot-trusted /usr/local/bin/hello-check-extension \
+        /usr/local/bin/hello-check-parity \
     && mkdir -p /var/log/hello \
     && chown -R agent:agent /opt/hello /var/log/hello
 
