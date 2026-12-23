@@ -138,6 +138,9 @@ spec:
           env:
             - name: RUNS_DIR
               value: /runs
+            # Recorded in each scorecard, so results name the build they came from.
+            - name: GIT_SHA
+              value: "__IMAGE__"
           envFrom:
             - secretRef:
                 name: hello-computer-env
