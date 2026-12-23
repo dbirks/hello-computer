@@ -6,7 +6,10 @@ use agent_types::{
     Answer, DecisionRequest, DecisionResponse, ModelError, NormPoint, Question, QuestionKind,
 };
 
-use crate::policy::{Step, StepContext, action_label};
+use crate::{
+    direct::screen_changed,
+    policy::{Step, StepContext, action_label},
+};
 
 use super::{
     SplitConfig,
@@ -14,20 +17,31 @@ use super::{
     plan::Waypoint,
 };
 
+#[derive(Debug, Clone)]
+pub(crate) struct BestAnswer {
+    pub step: Step,
+    pub confidence: f64,
+}
+
 pub(crate) enum Tick {
     Advance,
     Act(Step),
-    Escalate(String),
+    Escalate {
+        reason: String,
+        best: Option<BestAnswer>,
+    },
 }
 
-pub(crate) fn request(ctx: &StepContext<'_>, waypoint: &Waypoint) -> DecisionRequest {
+pub(crate) fn request(ctx: &StepContext<'_>, waypoint: &Waypoint, tries: u32) -> DecisionRequest {
     let last = ctx
         .last
         .map(|last| {
+            let changed = if screen_changed(last) { "yes" } else { "no" };
             format!(
-                "Last action: {} on \"{}\".",
+                "Last action: {} on \"{}\". Screen changed: {changed} ({:.3}).",
                 action_label(&last.action),
-                last.target
+                last.target,
+                last.changed
             )
         })
         .unwrap_or_else(|| "Last action: none.".into());
@@ -36,7 +50,7 @@ pub(crate) fn request(ctx: &StepContext<'_>, waypoint: &Waypoint) -> DecisionReq
         .map(|window| format!("Window: {}", window.title))
         .unwrap_or_else(|| "Window: unknown".into());
     let state = format!(
-        "Goal: {}\n{window}\n{last}\nActive waypoint: {}\nTarget hint: {}\nExpected outcome: {}",
+        "Goal: {}\n{window}\n{last}\nWaypoint tries: {tries}\nActive waypoint: {}\nTarget hint: {}\nExpected outcome: {}",
         ctx.goal, waypoint.intent, waypoint.target_hint, waypoint.expected_outcome
     );
     DecisionRequest {
@@ -100,25 +114,57 @@ pub(crate) fn interpret(
         )));
     }
     let (point, locate_confidence) = locate(&response.answers)?;
+    let locate_confidence = if choice.uses_point() {
+        unit(locate_confidence, "where")?
+    } else {
+        locate_confidence
+    };
     let risk = waypoint.risky || destructive >= config.risk_threshold;
 
     if done >= config.done_threshold {
         return Ok(Tick::Advance);
     }
+    let best = if choice == ActionChoice::Escalate {
+        None
+    } else {
+        let confidence = if choice.uses_point() {
+            choice_confidence.min(locate_confidence)
+        } else {
+            choice_confidence
+        };
+        Some(BestAnswer {
+            step: make_step(choice, waypoint, point, risk)?,
+            confidence,
+        })
+    };
     if blocker >= config.blocker_threshold {
-        return Ok(Tick::Escalate("blocker".into()));
+        return Ok(Tick::Escalate {
+            reason: "blocker".into(),
+            best,
+        });
     }
     if choice == ActionChoice::Escalate {
-        return Ok(Tick::Escalate("escalate".into()));
+        return Ok(Tick::Escalate {
+            reason: "escalate".into(),
+            best,
+        });
     }
-    // Yes/no values are probabilities, not confidence measurements. Only the
-    // explicitly named confidence fields are compared with confidence_threshold.
+    // Yes/no values are probabilities, not confidence measurements. Location
+    // confidence is irrelevant for actions that do not use a point.
     if choice_confidence < config.confidence_threshold
-        || locate_confidence < config.confidence_threshold
+        || (choice.uses_point() && locate_confidence < config.confidence_threshold)
     {
-        return Ok(Tick::Escalate("low_confidence".into()));
+        return Ok(Tick::Escalate {
+            reason: "low_confidence".into(),
+            best,
+        });
     }
-    make_step(choice, waypoint, point, risk).map(Tick::Act)
+    match best {
+        Some(best) => Ok(Tick::Act(best.step)),
+        None => Err(ModelError::BadResponse(
+            "decider returned no actionable answer".into(),
+        )),
+    }
 }
 
 fn probability(answers: &BTreeMap<String, Answer>, names: &[&str]) -> Result<f64, ModelError> {
@@ -158,7 +204,7 @@ fn locate(answers: &BTreeMap<String, Answer>) -> Result<(NormPoint, f64), ModelE
     if !point.x.is_finite() || !point.y.is_finite() {
         return Err(ModelError::BadResponse("location is not finite".into()));
     }
-    Ok((*point, unit(*confidence, "where")?))
+    Ok((*point, *confidence))
 }
 
 fn answer<'a>(

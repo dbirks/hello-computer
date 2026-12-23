@@ -57,6 +57,18 @@ impl ActionChoice {
         }
     }
 
+    pub(crate) fn uses_point(self) -> bool {
+        matches!(
+            self,
+            Self::Click
+                | Self::DoubleClick
+                | Self::RightClick
+                | Self::Hover
+                | Self::ScrollDown
+                | Self::ScrollUp
+        )
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Click => "click",

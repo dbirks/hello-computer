@@ -31,6 +31,11 @@ Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at 
 /// Alias with a more explicit name for callers that host several policies.
 pub const DIRECT_SYSTEM_PROMPT: &str = SYSTEM_PROMPT;
 
+/// Use the engine's refined change fraction rather than re-interpreting pixels.
+pub(crate) fn screen_changed(last: &LastAction) -> bool {
+    last.changed >= 0.001
+}
+
 pub struct DirectPolicy {
     model: Arc<dyn ChatModel>,
 }
@@ -140,7 +145,7 @@ fn volatile_tail(window: Option<&WindowInfo>, last: Option<&LastAction>) -> Stri
         .unwrap_or_else(|| "Window: unknown".into());
     let last = last
         .map(|last| {
-            let changed = if last.changed >= 0.001 { "yes" } else { "no" };
+            let changed = if screen_changed(last) { "yes" } else { "no" };
             format!(
                 "Last action: {} on \"{}\". Screen changed: {changed} ({:.3}).",
                 action_label(&last.action),
@@ -231,8 +236,6 @@ fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
     };
     let parsed: NextAction = serde_json::from_value(value)
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
-    // `seen` is useful to the model but is not part of the engine's action.
-    let _ = &parsed.seen;
     let at = NormPoint::from_thousandths(parsed.x as f64, parsed.y as f64);
     let note = (!parsed.progress.trim().is_empty()).then_some(parsed.progress.clone());
 
@@ -317,11 +320,19 @@ fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
             parsed.risky,
         )),
         ActionKind::Done => Ok(Step::Done {
-            message: parsed.text,
+            message: message_or_seen(parsed.text, &parsed.seen),
         }),
         ActionKind::AskUser => Ok(Step::AskUser {
-            question: parsed.text,
+            question: message_or_seen(parsed.text, &parsed.seen),
         }),
+    }
+}
+
+fn message_or_seen(text: String, seen: &str) -> String {
+    if text.trim().is_empty() {
+        seen.to_owned()
+    } else {
+        text
     }
 }
 
@@ -353,4 +364,44 @@ fn response_json(text: &str) -> Result<Value, ModelError> {
     }
     serde_json::from_str(&text[start..=end])
         .map_err(|error| ModelError::BadResponse(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response(action: &str, text: &str) -> ChatResponse {
+        ChatResponse {
+            text: String::new(),
+            json: Some(json!({
+                "seen": "screen sentence",
+                "progress": "",
+                "action": action,
+                "target": "target",
+                "x": 0,
+                "y": 0,
+                "text": text,
+                "risky": false
+            })),
+            usage: Default::default(),
+            latency: Default::default(),
+        }
+    }
+
+    #[test]
+    fn empty_done_and_ask_user_messages_use_seen() {
+        for action in ["done", "ask_user"] {
+            let step = match parse_step(&response(action, "")) {
+                Ok(step) => step,
+                Err(error) => panic!("{error}"),
+            };
+            match (action, step) {
+                ("done", Step::Done { message }) => assert_eq!(message, "screen sentence"),
+                ("ask_user", Step::AskUser { question }) => {
+                    assert_eq!(question, "screen sentence");
+                }
+                _ => panic!("wrong step kind"),
+            }
+        }
+    }
 }

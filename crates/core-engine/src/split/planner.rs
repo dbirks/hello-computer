@@ -6,9 +6,15 @@ use agent_types::{
     ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, Effort, ModelError, Recorder, TraceEvent,
 };
 
-use crate::policy::{StepContext, action_label};
+use crate::{
+    direct::screen_changed,
+    policy::{StepContext, action_label},
+};
 
-use super::plan::{PlannerOutcome, SYSTEM_PROMPT, Waypoint, parse_response, planner_schema};
+use super::{
+    plan::{PlannerOutcome, SYSTEM_PROMPT, Waypoint, parse_response},
+    schema::planner_schema,
+};
 
 pub(crate) async fn request(
     planner: &Arc<dyn ChatModel>,
@@ -76,7 +82,7 @@ fn volatile_tail(
     let last = ctx
         .last
         .map(|last| {
-            let changed = if last.changed >= 0.001 { "yes" } else { "no" };
+            let changed = if screen_changed(last) { "yes" } else { "no" };
             format!(
                 "Last action: {} on \"{}\". Screen changed: {changed} ({:.3}).",
                 action_label(&last.action),

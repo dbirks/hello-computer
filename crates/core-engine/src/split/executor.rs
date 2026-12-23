@@ -2,12 +2,14 @@
 
 use std::time::Duration;
 
-use agent_types::{Action, Effort, ModelError, Recorder, TraceEvent};
+use agent_types::{Effort, ModelError, Recorder, TraceEvent};
 
 use crate::policy::{Step, StepContext};
 
 use super::{
     SplitPolicy, decide,
+    decide::BestAnswer,
+    fallback::fallback,
     plan::{PlanState, PlannerOutcome, Waypoint, user_updates},
     planner,
 };
@@ -21,6 +23,7 @@ pub(crate) async fn next_step(
 ) -> Result<Step, ModelError> {
     let mut planner_calls = 0usize;
     let mut pending: Option<(String, Option<ModelError>)> = None;
+    let mut best_answer: Option<BestAnswer> = None;
 
     loop {
         if let Some((reason, error)) = pending.take() {
@@ -28,8 +31,11 @@ pub(crate) async fn next_step(
                 tick: ctx.tick,
                 reason: reason.clone(),
             });
+            if reason == "user_correction" {
+                best_answer = None;
+            }
             if planner_calls >= MAX_PLANNER_CALLS {
-                return fallback(reason, error);
+                return fallback(policy, reason, error, best_answer, ctx.effort);
             }
             planner_calls += 1;
             let active = active_waypoint(policy);
@@ -69,7 +75,13 @@ pub(crate) async fn next_step(
 
         if policy.plan.is_none() {
             if planner_calls >= MAX_PLANNER_CALLS {
-                return Ok(ask_user("Please provide a new plan."));
+                return fallback(
+                    policy,
+                    "planner_call_cap".into(),
+                    None,
+                    best_answer,
+                    ctx.effort,
+                );
             }
             planner_calls += 1;
             let outcome =
@@ -82,7 +94,13 @@ pub(crate) async fn next_step(
 
         if policy.plan.as_ref().is_some_and(|plan| plan.confirm) {
             if planner_calls >= MAX_PLANNER_CALLS {
-                return Ok(ask_user("Please confirm whether the goal is complete."));
+                return fallback(
+                    policy,
+                    "confirmation_cap".into(),
+                    None,
+                    best_answer,
+                    ctx.effort,
+                );
             }
             planner_calls += 1;
             let active = active_waypoint(policy);
@@ -104,14 +122,15 @@ pub(crate) async fn next_step(
             }
             continue;
         };
-        if plan.ticks >= waypoint.max_ticks {
+        let tries = plan.ticks;
+        if tries >= waypoint.max_ticks {
             pending = Some(("max_ticks".into(), None));
             continue;
         }
 
         let response = match policy
             .decider
-            .decide(decide::request(&ctx, &waypoint))
+            .decide(decide::request(&ctx, &waypoint, tries))
             .await
         {
             Ok(response) => response,
@@ -136,7 +155,10 @@ pub(crate) async fn next_step(
         match tick {
             decide::Tick::Advance => {
                 advance(policy, ctx.effort);
-                return Ok(wait_step());
+                best_answer = None;
+                // The current frame is still fresh: no action occurred since
+                // it was captured, so the next waypoint can use it directly.
+                continue;
             }
             decide::Tick::Act(step) => {
                 if let Some(plan) = policy.plan.as_mut() {
@@ -145,7 +167,15 @@ pub(crate) async fn next_step(
                 }
                 return Ok(step);
             }
-            decide::Tick::Escalate(reason) => {
+            decide::Tick::Escalate { reason, best } => {
+                if let Some(candidate) = best {
+                    let replace = best_answer
+                        .as_ref()
+                        .is_none_or(|current| candidate.confidence > current.confidence);
+                    if replace {
+                        best_answer = Some(candidate);
+                    }
+                }
                 pending = Some((reason, None));
             }
         }
@@ -197,30 +227,6 @@ fn advance(policy: &mut SplitPolicy, effort: Effort) {
         if plan.active >= plan.waypoints.len() {
             plan.confirm = true;
         }
-    }
-}
-
-fn wait_step() -> Step {
-    // Yield the engine a fresh screenshot before the next waypoint or the
-    // planner's final confirmation instead of reusing this tick's image.
-    Step::Act {
-        action: Action::Wait { ms: 0 },
-        target: "advance waypoint".into(),
-        note: None,
-        risk: false,
-    }
-}
-
-fn fallback(reason: String, error: Option<ModelError>) -> Result<Step, ModelError> {
-    match error {
-        Some(error) => Err(error),
-        None => Ok(ask_user(&format!("I need your help: {reason}."))),
-    }
-}
-
-fn ask_user(question: &str) -> Step {
-    Step::AskUser {
-        question: question.into(),
     }
 }
 

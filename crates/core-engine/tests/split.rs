@@ -15,7 +15,7 @@ use agent_types::{
 };
 use async_trait::async_trait;
 use common::*;
-use core_engine::{Ledger, Policy, SplitConfig, SplitPolicy, Step, StepContext};
+use core_engine::{LastAction, Ledger, Policy, SplitConfig, SplitPolicy, Step, StepContext};
 use serde_json::{Value, json};
 
 struct ScriptedDecider {
@@ -69,15 +69,15 @@ fn waypoint(intent: &str) -> Value {
 }
 
 fn plan(waypoints: Vec<Value>) -> Value {
-    json!({"kind": "plan", "waypoints": waypoints})
+    json!({"kind": "plan", "message": null, "waypoints": waypoints})
 }
 
 fn done(message: &str) -> Value {
-    json!({"kind": "done", "message": message})
+    json!({"kind": "done", "message": message, "waypoints": null})
 }
 
-fn ask_user(question: &str) -> Value {
-    json!({"kind": "ask_user", "question": question})
+fn ask_user(message: &str) -> Value {
+    json!({"kind": "ask_user", "message": message, "waypoints": null})
 }
 
 fn decision(
@@ -202,8 +202,32 @@ async fn happy_path_uses_one_plan_and_a_final_planner_check() {
 
     let steps = collect(&mut policy, &ledger, &frame, &window, &recorder, 10).await;
 
+    assert_eq!(steps.len(), 4);
     assert!(matches!(steps.last(), Some(Step::Done { .. })));
+    assert!(steps.iter().all(|step| !matches!(
+        step,
+        Step::Act {
+            action: Action::Wait { ms: 0 },
+            ..
+        }
+    )));
     assert_eq!(planner.requests().len(), 2);
+    let planner_requests = planner.requests();
+    let schema = &planner_requests[0].schema.as_ref().unwrap().1;
+    assert_eq!(schema["required"], json!(["kind", "message", "waypoints"]));
+    assert!(schema.get("allOf").is_none());
+    assert_eq!(
+        schema["properties"]["waypoints"]["type"],
+        json!(["array", "null"])
+    );
+    assert!(schema["properties"]["waypoints"].get("minItems").is_none());
+    assert_eq!(
+        schema["properties"]["waypoints"]["items"]["required"]
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
     assert_eq!(decider.requests().len(), 6);
     assert!(
         decider
@@ -217,7 +241,7 @@ async fn happy_path_uses_one_plan_and_a_final_planner_check() {
             .iter()
             .any(|question| matches!(question.kind, QuestionKind::Choice { .. }))
     }));
-    let final_request = &planner.requests()[1];
+    let final_request = &planner_requests[1];
     assert!(matches!(
         final_request.turns[1].parts[2],
         ChatPart::Image(_)
@@ -459,7 +483,7 @@ async fn typed_text_and_risk_come_from_the_planner_and_decider() {
 }
 
 #[tokio::test]
-async fn a_single_completed_waypoint_still_requires_planner_confirmation() {
+async fn a_single_completed_waypoint_is_confirmed_without_a_wait() {
     let planner = Arc::new(FakeChatModel::from_json(vec![
         plan(vec![waypoint("already done")]),
         done("confirmed"),
@@ -474,25 +498,13 @@ async fn a_single_completed_waypoint_still_requires_planner_confirmation() {
         .next_step(context(&ledger, &frame, &window, Effort::Low), &recorder)
         .await
         .unwrap();
-    assert!(matches!(
-        step,
-        Step::Act {
-            action: Action::Wait { ms: 0 },
-            ..
-        }
-    ));
-    let fresh = common::frame(1);
-    let step = policy
-        .next_step(context(&ledger, &fresh, &window, Effort::Low), &recorder)
-        .await
-        .unwrap();
     assert!(matches!(step, Step::Done { .. }));
     let requests = planner.requests();
     assert_eq!(requests.len(), 2);
     let ChatPart::Image(image) = &requests[1].turns[1].parts[2] else {
         panic!("planner screenshot was not an image");
     };
-    assert!(Arc::ptr_eq(image, &fresh.image));
+    assert!(Arc::ptr_eq(image, &frame.image));
 }
 
 #[tokio::test]
@@ -523,4 +535,132 @@ async fn planner_ledger_zone_is_prefix_stable() {
         second.starts_with(&first),
         "{first:?} is not a prefix of {second:?}"
     );
+}
+
+#[tokio::test]
+async fn cap_uses_the_best_answer_for_escalations() {
+    for (blocker, confidence) in [(0.9, 0.9), (0.0, 0.2)] {
+        let planner = Arc::new(FakeChatModel::from_json(vec![
+            plan(vec![waypoint("first")]),
+            plan(vec![waypoint("second")]),
+        ]));
+        let decider = Arc::new(ScriptedDecider::new(vec![
+            decision(0.0, blocker, 0.0, "click", confidence, 0.9),
+            decision(0.0, blocker, 0.0, "click", confidence, 0.9),
+        ]));
+        let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+        let recorder = FakeRecorder::default();
+        let ledger = Ledger::new();
+        let frame = frame(0);
+        let window = window();
+        let step = policy
+            .next_step(context(&ledger, &frame, &window, Effort::Low), &recorder)
+            .await
+            .unwrap();
+        assert!(matches!(step, Step::Act { .. }));
+        assert_eq!(planner.requests().len(), 2);
+        assert_eq!(decider.requests().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn location_confidence_only_gates_point_actions() {
+    for action in ["type", "key", "wait"] {
+        let mut waypoint = waypoint(action);
+        if action == "type" {
+            waypoint["text"] = json!("planner text");
+        }
+        if action == "key" {
+            waypoint["key"] = json!("ctrl+a");
+        }
+        let planner = Arc::new(FakeChatModel::from_json(vec![plan(vec![waypoint])]));
+        let decider = Arc::new(ScriptedDecider::new(vec![decision(
+            0.0, 0.0, 0.0, action, 0.9, 0.01,
+        )]));
+        let mut policy = SplitPolicy::new(planner, decider, SplitConfig::default());
+        let recorder = FakeRecorder::default();
+        let ledger = Ledger::new();
+        let frame = frame(0);
+        let window = window();
+        let step = policy
+            .next_step(context(&ledger, &frame, &window, Effort::Low), &recorder)
+            .await
+            .unwrap();
+        assert!(matches!(step, Step::Act { .. }));
+    }
+
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        plan(vec![waypoint("click")]),
+        ask_user("help"),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![decision(
+        0.0, 0.0, 0.0, "click", 0.9, 0.01,
+    )]));
+    let mut policy = SplitPolicy::new(planner, decider, SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    let step = policy
+        .next_step(context(&ledger, &frame, &window, Effort::Low), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::AskUser { .. }));
+}
+
+#[tokio::test]
+async fn decider_state_includes_refined_change_and_tries() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![plan(vec![waypoint("one")])]));
+    let decider = Arc::new(ScriptedDecider::new(vec![
+        click_decision(),
+        click_decision(),
+    ]));
+    let mut policy = SplitPolicy::new(planner, decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(context(&ledger, &frame, &window, Effort::Low), &recorder)
+        .await
+        .unwrap();
+    let last = LastAction::new(Action::Wait { ms: 1 }, "wait", 0.002);
+    policy
+        .next_step(
+            StepContext {
+                goal: "test goal",
+                ledger: &ledger,
+                frame: &frame,
+                window: Some(&window),
+                tick: 5,
+                last: Some(&last),
+                effort: Effort::Low,
+            },
+            &recorder,
+        )
+        .await
+        .unwrap();
+    let requests = decider.requests();
+    assert!(requests[0].state.contains("Waypoint tries: 0"));
+    assert!(requests[1].state.contains("Waypoint tries: 1"));
+    assert!(requests[1].state.contains("Screen changed: yes (0.002)"));
+}
+
+#[tokio::test]
+async fn empty_plan_is_rejected_in_rust() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![json!({
+        "kind": "plan",
+        "message": null,
+        "waypoints": []
+    })]));
+    let decider = Arc::new(ScriptedDecider::new(vec![]));
+    let mut policy = SplitPolicy::new(planner, decider, SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    let result = policy
+        .next_step(context(&ledger, &frame, &window, Effort::Low), &recorder)
+        .await;
+    assert!(matches!(result, Err(ModelError::BadResponse(_))));
 }

@@ -1,10 +1,12 @@
-//! Planner schema and the state captured when a plan is created.
+//! Planner response validation and the state captured with a plan.
 
 use agent_types::{ChatResponse, Effort, KeyCombo, ModelError};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{ledger::Ledger, policy::StepContext};
+
+use super::schema::validate_shape;
 
 /// Stable instructions shared by initial planning, replanning and confirmation.
 pub const SYSTEM_PROMPT: &str = r#"You plan a Linux desktop task from the goal, ledger and current screenshot. Return 1-6 ordered waypoints, or done, or ask_user. Each waypoint describes an intent, a target hint, an expected visible outcome, optional planner-supplied text or key, a max_ticks budget, and whether it is risky (sends, deletes, pays for or submits something hard to undo). Do not emit pixel coordinates or choose the next action. Use done only when the screenshot proves the goal is met; use ask_user only when the user must supply information or a decision. Keep the plan short and adaptable to what the screen actually shows."#;
@@ -15,9 +17,7 @@ pub(crate) struct Waypoint {
     pub intent: String,
     pub target_hint: String,
     pub expected_outcome: String,
-    #[serde(default, alias = "preset_text")]
     pub text: Option<String>,
-    #[serde(default, alias = "key_combo")]
     pub key: Option<String>,
     pub max_ticks: u32,
     pub risky: bool,
@@ -57,12 +57,10 @@ pub(crate) enum PlannerOutcome {
 #[serde(deny_unknown_fields)]
 struct PlannerAnswer {
     kind: PlannerKind,
-    #[serde(default, alias = "user_message", alias = "text")]
+    #[serde(default)]
     message: Option<String>,
     #[serde(default)]
-    question: Option<String>,
-    #[serde(default)]
-    waypoints: Vec<Waypoint>,
+    waypoints: Option<Vec<Waypoint>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,54 +69,6 @@ enum PlannerKind {
     Plan,
     Done,
     AskUser,
-    Reply,
-}
-
-pub(crate) fn planner_schema() -> Value {
-    let waypoint = json!({
-        "type": "object",
-        "properties": {
-            "intent": {"type": "string"},
-            "target_hint": {"type": "string"},
-            "expected_outcome": {"type": "string"},
-            "text": {"type": ["string", "null"]},
-            "key": {"type": ["string", "null"]},
-            "max_ticks": {"type": "integer", "minimum": 1},
-            "risky": {"type": "boolean"}
-        },
-        "required": ["intent", "target_hint", "expected_outcome", "max_ticks", "risky"],
-        "additionalProperties": false
-    });
-    json!({
-        "type": "object",
-        "properties": {
-            "kind": {"type": "string", "enum": ["plan", "done", "ask_user", "reply"]},
-            "message": {"type": "string"},
-            "user_message": {"type": "string"},
-            "question": {"type": "string"},
-            "waypoints": {"type": "array", "minItems": 1, "maxItems": 6, "items": waypoint}
-        },
-        "required": ["kind"],
-        "additionalProperties": false,
-        "allOf": [
-            {
-                "if": {"properties": {"kind": {"const": "plan"}}},
-                "then": {"required": ["waypoints"]}
-            },
-            {
-                "if": {"properties": {"kind": {"const": "done"}}},
-                "then": {"anyOf": [{"required": ["message"]}, {"required": ["user_message"]}]}
-            },
-            {
-                "if": {"properties": {"kind": {"const": "ask_user"}}},
-                "then": {"anyOf": [{"required": ["question"]}, {"required": ["message"]}, {"required": ["user_message"]}]}
-            },
-            {
-                "if": {"properties": {"kind": {"const": "reply"}}},
-                "then": {"anyOf": [{"required": ["message"]}, {"required": ["user_message"]}]}
-            }
-        ]
-    })
 }
 
 pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, ModelError> {
@@ -126,31 +76,62 @@ pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, 
         Some(value) => value.clone(),
         None => response_json(&response.text)?,
     };
+    validate_shape(&value)?;
     let answer: PlannerAnswer = serde_json::from_value(value)
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
-    match answer.kind {
-        PlannerKind::Plan => validate_waypoints(answer.waypoints).map(PlannerOutcome::Plan),
-        PlannerKind::Done => message(answer.message, answer.question).map(PlannerOutcome::Done),
-        PlannerKind::AskUser | PlannerKind::Reply => {
-            message(answer.question, answer.message).map(PlannerOutcome::AskUser)
+    let PlannerAnswer {
+        kind,
+        message,
+        waypoints,
+    } = answer;
+    match kind {
+        PlannerKind::Plan => {
+            let waypoints = waypoints.ok_or_else(|| {
+                ModelError::BadResponse("plan response is missing waypoints".into())
+            })?;
+            validate_waypoints(waypoints).map(PlannerOutcome::Plan)
+        }
+        PlannerKind::Done => {
+            validate_optional_waypoints(waypoints)?;
+            message_text(message).map(PlannerOutcome::Done)
+        }
+        PlannerKind::AskUser => {
+            validate_optional_waypoints(waypoints)?;
+            message_text(message).map(PlannerOutcome::AskUser)
         }
     }
 }
 
-fn message(primary: Option<String>, fallback: Option<String>) -> Result<String, ModelError> {
-    primary
-        .or(fallback)
+fn message_text(message: Option<String>) -> Result<String, ModelError> {
+    message
         .filter(|text| !text.trim().is_empty())
         .ok_or_else(|| ModelError::BadResponse("planner response is missing a message".into()))
 }
 
+fn validate_optional_waypoints(waypoints: Option<Vec<Waypoint>>) -> Result<(), ModelError> {
+    if let Some(waypoints) = waypoints {
+        validate_waypoint_values(&waypoints)?;
+    }
+    Ok(())
+}
+
 fn validate_waypoints(waypoints: Vec<Waypoint>) -> Result<Vec<Waypoint>, ModelError> {
-    if waypoints.is_empty() || waypoints.len() > 6 {
+    if waypoints.is_empty() {
         return Err(ModelError::BadResponse(
-            "planner must return between 1 and 6 waypoints".into(),
+            "plan response must contain at least one waypoint".into(),
         ));
     }
-    for waypoint in &waypoints {
+    validate_waypoint_values(&waypoints)?;
+    Ok(waypoints)
+}
+
+fn validate_waypoint_values(waypoints: &[Waypoint]) -> Result<(), ModelError> {
+    if waypoints.len() > 6 {
+        return Err(ModelError::BadResponse(
+            "planner must return at most 6 waypoints".into(),
+        ));
+    }
+    for waypoint in waypoints {
         if waypoint.max_ticks == 0 {
             return Err(ModelError::BadResponse(
                 "waypoint max_ticks must be at least 1".into(),
@@ -171,7 +152,7 @@ fn validate_waypoints(waypoints: Vec<Waypoint>) -> Result<Vec<Waypoint>, ModelEr
             return Err(ModelError::BadResponse("invalid waypoint key combo".into()));
         }
     }
-    Ok(waypoints)
+    Ok(())
 }
 
 pub(crate) fn user_updates(ledger: &Ledger) -> Vec<String> {

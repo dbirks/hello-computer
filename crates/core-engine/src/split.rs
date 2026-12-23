@@ -3,9 +3,11 @@
 mod action;
 mod decide;
 mod executor;
+mod fallback;
 mod plan;
 mod planner;
 mod policy;
+mod schema;
 
 pub use plan::SYSTEM_PROMPT;
 pub use policy::SplitPolicy;
