@@ -99,3 +99,191 @@ pub fn action_point(action: &Action) -> Option<NormPoint> {
         Action::Type { .. } | Action::Press { .. } | Action::Wait { .. } => None,
     }
 }
+
+/// Typed text is cut at 80 characters with an ellipsis so one ledger line
+/// stays short; newlines are shown as `\n` because a ledger fact is one line.
+const TYPED_TEXT_LIMIT: usize = 80;
+
+/// One shared wording for what an action did, used by the ledger lines and
+/// by both policies' "Last action" line. The engine knows the typed text,
+/// the pressed combination and the scroll amount; lines that hid them
+/// (`Did: type "search field"`) left the planner unable to tell whether its
+/// action worked, so it repeated the same failing action.
+#[must_use]
+pub fn action_phrase(action: &Action, target: &str) -> String {
+    match action {
+        Action::Type { text } => {
+            format!("typed \"{}\" in \"{target}\"", clip_typed_text(text))
+        }
+        Action::Press { combo } => format!("pressed {combo} in \"{target}\""),
+        Action::Scroll { dx, dy, .. } => {
+            // Describe the axis that moved and how many notches. Both
+            // policies only emit vertical scrolls of five notches.
+            let (direction, amount) = if *dy != 0 {
+                (if *dy < 0 { "up" } else { "down" }, dy.unsigned_abs())
+            } else {
+                (if *dx < 0 { "left" } else { "right" }, dx.unsigned_abs())
+            };
+            format!("scrolled {direction} {amount} in \"{target}\"")
+        }
+        // Clicks, double clicks, right clicks, hovers and waits keep the old
+        // shape: the action name and the target.
+        _ => format!("{} \"{}\"", action_label(action), target),
+    }
+}
+
+fn clip_typed_text(text: &str) -> String {
+    let clipped: String = text.chars().take(TYPED_TEXT_LIMIT).collect();
+    let escaped = clipped.replace('\r', "\\r").replace('\n', "\\n");
+    if text.chars().count() > TYPED_TEXT_LIMIT {
+        format!("{escaped}…")
+    } else {
+        escaped
+    }
+}
+
+/// The fraction at or above which the "Last action" line reports the screen
+/// as changed. Kept at the engine's old 0.001: the wording change must not
+/// also change what the policies consider a change.
+const LAST_ACTION_CHANGED_FRACTION: f64 = 0.001;
+
+/// The "Last action" line both policies send to the model. One shared
+/// function so the wording cannot drift between them.
+#[must_use]
+pub fn last_action_line(last: Option<&LastAction>) -> String {
+    let Some(last) = last else {
+        return "Last action: none. Screen changed: not applicable.".to_owned();
+    };
+    let changed = if last.changed >= LAST_ACTION_CHANGED_FRACTION {
+        "yes"
+    } else {
+        "no"
+    };
+    format!(
+        "Last action: {}. Screen changed: {changed} ({:.3}).",
+        action_phrase(&last.action, &last.target),
+        last.changed
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_text_names_the_text_and_the_target() {
+        let action = Action::Type {
+            text: "Tin Travel Candle".into(),
+        };
+        assert_eq!(
+            action_phrase(&action, "Search products field"),
+            "typed \"Tin Travel Candle\" in \"Search products field\""
+        );
+    }
+
+    #[test]
+    fn pressed_combos_name_the_combo() {
+        let action = Action::Press {
+            combo: "ctrl+a".parse().unwrap(),
+        };
+        assert_eq!(
+            action_phrase(&action, "search input"),
+            "pressed ctrl+a in \"search input\""
+        );
+    }
+
+    #[test]
+    fn scrolls_name_the_direction_and_the_amount() {
+        let down = Action::Scroll {
+            at: NormPoint::new(0.5, 0.5),
+            dx: 0,
+            dy: 5,
+        };
+        let up = Action::Scroll {
+            at: NormPoint::new(0.5, 0.5),
+            dx: 0,
+            dy: -5,
+        };
+        assert_eq!(
+            action_phrase(&down, "State dropdown list"),
+            "scrolled down 5 in \"State dropdown list\""
+        );
+        assert_eq!(
+            action_phrase(&up, "State dropdown list"),
+            "scrolled up 5 in \"State dropdown list\""
+        );
+    }
+
+    #[test]
+    fn clicks_and_hovers_keep_the_old_shape() {
+        let click = Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: agent_types::MouseButton::Left,
+            count: 2,
+        };
+        assert_eq!(
+            action_phrase(&click, "Velvet Static row"),
+            "double click \"Velvet Static row\""
+        );
+        let hover = Action::Hover {
+            at: NormPoint::new(0.5, 0.5),
+        };
+        assert_eq!(action_phrase(&hover, "row"), "hover \"row\"");
+    }
+
+    #[test]
+    fn long_typed_text_is_cut_at_eighty_characters() {
+        let text = "a".repeat(100);
+        let action = Action::Type { text: text.clone() };
+        let phrase = action_phrase(&action, "field");
+        assert!(phrase.contains(&"a".repeat(80)));
+        assert!(phrase.ends_with("…\" in \"field\""));
+        // Exactly 80 characters fit without an ellipsis.
+        let exact = Action::Type {
+            text: "b".repeat(80),
+        };
+        assert!(action_phrase(&exact, "field").contains(&"b".repeat(80)));
+        assert!(!action_phrase(&exact, "field").contains('…'));
+    }
+
+    #[test]
+    fn newlines_in_typed_text_stay_one_line() {
+        let action = Action::Type {
+            text: "line one\nline two".into(),
+        };
+        assert_eq!(
+            action_phrase(&action, "field"),
+            "typed \"line one\\nline two\" in \"field\""
+        );
+    }
+
+    #[test]
+    fn last_action_line_is_shared_and_keeps_the_fraction() {
+        assert_eq!(
+            last_action_line(None),
+            "Last action: none. Screen changed: not applicable."
+        );
+        let last = LastAction::new(
+            Action::Type {
+                text: "hello".into(),
+            },
+            "field",
+            0.002,
+        );
+        assert_eq!(
+            last_action_line(Some(&last)),
+            "Last action: typed \"hello\" in \"field\". Screen changed: yes (0.002)."
+        );
+        let tiny = LastAction::new(
+            Action::Press {
+                combo: "esc".parse().unwrap(),
+            },
+            "field",
+            0.0004,
+        );
+        assert_eq!(
+            last_action_line(Some(&tiny)),
+            "Last action: pressed escape in \"field\". Screen changed: no (0.000)."
+        );
+    }
+}

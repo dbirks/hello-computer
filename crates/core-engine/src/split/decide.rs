@@ -6,10 +6,7 @@ use agent_types::{
     Answer, DecisionRequest, DecisionResponse, ModelError, NormPoint, Question, QuestionKind,
 };
 
-use crate::{
-    direct::screen_changed,
-    policy::{Step, StepContext, action_label},
-};
+use crate::policy::{Step, StepContext, last_action_line};
 
 use super::{
     SplitConfig,
@@ -33,18 +30,7 @@ pub(crate) enum Tick {
 }
 
 pub(crate) fn request(ctx: &StepContext<'_>, waypoint: &Waypoint, tries: u32) -> DecisionRequest {
-    let last = ctx
-        .last
-        .map(|last| {
-            let changed = if screen_changed(last) { "yes" } else { "no" };
-            format!(
-                "Last action: {} on \"{}\". Screen changed: {changed} ({:.3}).",
-                action_label(&last.action),
-                last.target,
-                last.changed
-            )
-        })
-        .unwrap_or_else(|| "Last action: none.".into());
+    let last = last_action_line(ctx.last);
     let window = ctx
         .window
         .map(|window| format!("Window: {}", window.title))

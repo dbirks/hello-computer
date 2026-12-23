@@ -80,6 +80,7 @@ struct BackendState {
     actions: Vec<Action>,
     change_on_action: bool,
     action_frame: Option<Frame>,
+    action_frames: VecDeque<Frame>,
     capture_delay: Duration,
     type_delay: Duration,
     type_delay_after: usize,
@@ -95,6 +96,7 @@ impl FakeBackend {
                 actions: Vec::new(),
                 change_on_action: true,
                 action_frame: None,
+                action_frames: VecDeque::new(),
                 capture_delay: Duration::ZERO,
                 type_delay: Duration::ZERO,
                 type_delay_after: 0,
@@ -119,6 +121,13 @@ impl FakeBackend {
         self.state.lock().unwrap().action_frame = Some(frame);
     }
 
+    /// Queues frames that later actions land on, one per action, before the
+    /// default flip behaviour resumes. Lets one run show several different
+    /// screen changes, such as a small selection after a large page change.
+    pub fn set_action_frames(&self, frames: Vec<Frame>) {
+        self.state.lock().unwrap().action_frames.extend(frames);
+    }
+
     pub fn set_type_delay(&self, delay: Duration, after: usize) {
         let mut state = self.state.lock().unwrap();
         state.type_delay = delay;
@@ -136,7 +145,8 @@ impl FakeBackend {
     fn record(&self, action: Action) {
         let mut state = self.state.lock().unwrap();
         state.actions.push(action);
-        if let Some(frame) = state.action_frame.clone() {
+        let queued = state.action_frames.pop_front();
+        if let Some(frame) = queued.or_else(|| state.action_frame.clone()) {
             state.frame = frame;
         } else if state.change_on_action {
             state.color = 255 - state.color;

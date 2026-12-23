@@ -18,7 +18,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::{
     ledger::Ledger,
-    policy::{LastAction, Policy, Step, StepContext, action_label, action_point},
+    policy::{LastAction, Policy, Step, StepContext, action_label, action_phrase, action_point},
     safety::is_risky,
     screen_diff::{changed_fraction, changed_near, near_block_count},
 };
@@ -588,12 +588,11 @@ impl Engine {
             target.clone(),
             progress.changed,
         ));
-        let screen = if progress.visually_changed {
-            "Screen changed."
-        } else {
-            "Screen unchanged."
-        };
-        let mut line = format!("Did: {} \"{}\". {}", action_label(&action), target, screen);
+        let mut line = format!(
+            "Did: {}. {}",
+            action_phrase(&action, &target),
+            screen_wording(&progress)
+        );
         let note = note.filter(|note| !note.trim().is_empty());
         let repeated_note = note
             .as_ref()
@@ -638,6 +637,29 @@ fn confirmation_change(before: &Frame, after: &Frame, action: &Action) -> (f64, 
 struct ActionProgress {
     changed: f64,
     visually_changed: bool,
+}
+
+// Step-1 sandbox measurements (20 runs at 1280x800 on the shop search
+// field): an idle screen compares at exactly 0.0, a blinking caret at
+// 0.000125 (2 blocks) and a ctrl+a text selection at 0.001313 (21 blocks).
+// The selection is already above the 3-block progress threshold, so it
+// reads "Screen changed."; the threshold below sits between the idle floor
+// and the caret blink, so a caret or a sub-threshold selection reads "Small
+// change." while a truly identical pair still reads "Screen unchanged.",
+// which the planner interprets as "my action did nothing".
+const SMALL_CHANGE_FRACTION: f64 = 0.00005;
+
+/// How much an action changed the screen, in the wording the planner sees.
+/// A change too small to count as progress is still a change: a blinking
+/// caret or a selection highlight must not be reported as no change at all.
+fn screen_wording(progress: &ActionProgress) -> &'static str {
+    if progress.visually_changed {
+        "Screen changed."
+    } else if progress.changed > SMALL_CHANGE_FRACTION {
+        "Small change."
+    } else {
+        "Screen unchanged."
+    }
 }
 
 fn action_progress(
@@ -872,7 +894,7 @@ mod progress_tests {
     use agent_types::{Action, Frame, MouseButton, NormPoint};
     use image::{Rgb, RgbImage};
 
-    use super::{action_progress, confirmation_change};
+    use super::{ActionProgress, action_progress, confirmation_change, screen_wording};
     use crate::screen_diff::changed_fraction;
 
     fn frame(image: RgbImage) -> Frame {
@@ -943,6 +965,32 @@ mod progress_tests {
         let moved = frame(moved_pixels);
         let (_, stale) = confirmation_change(&before, &moved, &action);
         assert!(stale);
+    }
+
+    #[test]
+    fn screen_wording_has_three_states() {
+        // A truly identical pair reads "Screen unchanged."; the boundary is
+        // exclusive, so a change at the threshold still counts as small.
+        let unchanged = ActionProgress {
+            changed: 0.0,
+            visually_changed: false,
+        };
+        assert_eq!(screen_wording(&unchanged), "Screen unchanged.");
+        let boundary = ActionProgress {
+            changed: 0.00005,
+            visually_changed: false,
+        };
+        assert_eq!(screen_wording(&boundary), "Screen unchanged.");
+        let small = ActionProgress {
+            changed: 0.0001,
+            visually_changed: false,
+        };
+        assert_eq!(screen_wording(&small), "Small change.");
+        let changed = ActionProgress {
+            changed: 0.5,
+            visually_changed: true,
+        };
+        assert_eq!(screen_wording(&changed), "Screen changed.");
     }
 
     #[test]

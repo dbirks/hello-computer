@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::{
     ledger::Ledger,
-    policy::{LastAction, Policy, Step, StepContext, action_label},
+    policy::{LastAction, Policy, Step, StepContext, last_action_line},
 };
 
 /// The planner instructions are intentionally stable: changing them invalidates
@@ -30,11 +30,6 @@ Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at 
 
 /// Alias with a more explicit name for callers that host several policies.
 pub const DIRECT_SYSTEM_PROMPT: &str = SYSTEM_PROMPT;
-
-/// Use the engine's refined change fraction rather than re-interpreting pixels.
-pub(crate) fn screen_changed(last: &LastAction) -> bool {
-    last.changed >= 0.001
-}
 
 pub struct DirectPolicy {
     model: Arc<dyn ChatModel>,
@@ -143,18 +138,7 @@ fn volatile_tail(window: Option<&WindowInfo>, last: Option<&LastAction>) -> Stri
     let window = window
         .map(|window| format!("Window: {}", window.title))
         .unwrap_or_else(|| "Window: unknown".into());
-    let last = last
-        .map(|last| {
-            let changed = if screen_changed(last) { "yes" } else { "no" };
-            format!(
-                "Last action: {} on \"{}\". Screen changed: {changed} ({:.3}).",
-                action_label(&last.action),
-                last.target,
-                last.changed
-            )
-        })
-        .unwrap_or_else(|| "Last action: none. Screen changed: not applicable.".into());
-    format!("{window}\n{last}")
+    format!("{}\n{}", window, last_action_line(last))
 }
 
 fn effort_name(effort: Effort) -> &'static str {

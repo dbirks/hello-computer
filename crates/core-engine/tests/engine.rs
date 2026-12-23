@@ -14,6 +14,7 @@ use agent_types::{
 };
 use common::*;
 use core_engine::{DirectPolicy, Engine, EngineConfig, Step};
+use image::{Rgb, RgbImage};
 use serde_json::json;
 use tokio::{
     sync::{broadcast, mpsc},
@@ -714,4 +715,114 @@ async fn ask_user_records_an_annotated_frame() {
         note.as_ref()
             .is_some_and(|note| note.banner.contains("ask_user"))
     }));
+}
+
+#[tokio::test]
+async fn ledger_names_what_was_typed_and_pressed() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let long_text = "a".repeat(100);
+    let policy = ScriptedPolicy::new(vec![
+        Ok(click("search field")),
+        Ok(Step::Act {
+            action: Action::Type {
+                text: "Tin Travel Candle".into(),
+            },
+            target: "Search products field".into(),
+            note: None,
+            risk: false,
+        }),
+        Ok(Step::Act {
+            action: Action::Press {
+                combo: "ctrl+a".parse().unwrap(),
+            },
+            target: "search input".into(),
+            note: None,
+            risk: false,
+        }),
+        Ok(Step::Act {
+            action: Action::Scroll {
+                at: point(),
+                dx: 0,
+                dy: 5,
+            },
+            target: "State dropdown list".into(),
+            note: None,
+            risk: false,
+        }),
+        Ok(Step::Act {
+            action: Action::Type {
+                text: long_text.clone(),
+            },
+            target: "message field".into(),
+            note: None,
+            risk: false,
+        }),
+        Ok(Step::Act {
+            action: Action::Hover { at: point() },
+            target: "cart icon".into(),
+            note: None,
+            risk: false,
+        }),
+        Ok(done()),
+    ]);
+    let (handle, _commands, _events, policy_handle) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+
+    // Each action lands on a queued frame: large changes for the click and
+    // typing, then a selection-sized change for ctrl+a (one 8x8 block on a
+    // 16x16 screen, like a caret or a small selection), then more large
+    // changes. Typing splits into 20-character chunks and each chunk lands
+    // on a frame, so the long text needs five entries ending on black.
+    let mut small = RgbImage::from_pixel(16, 16, Rgb([0, 0, 0]));
+    for y in 0..4 {
+        for x in 0..4 {
+            small.put_pixel(x, y, Rgb([255, 255, 255]));
+        }
+    }
+    backend.set_action_frames(vec![
+        frame(255),
+        frame(0),
+        frame_from_image(small),
+        frame(255),
+        frame(0),
+        frame(255),
+        frame(0),
+        frame(255),
+        frame(0),
+    ]);
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+
+    let lines: Vec<String> = recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::Ledger { line, .. } => Some(line.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        vec![
+            "Did: click \"search field\". Screen changed.",
+            "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed.",
+            "Did: pressed ctrl+a in \"search input\". Small change.",
+            "Did: scrolled down 5 in \"State dropdown list\". Screen changed.",
+            format!(
+                "Did: typed \"{}…\" in \"message field\". Screen changed.",
+                "a".repeat(80)
+            )
+            .as_str(),
+            "Did: hover \"cart icon\". Screen changed.",
+        ]
+    );
+
+    // The planner sees the typed text before it acts again, and the ledger
+    // only ever grows: each render is a prefix of the next.
+    let calls = policy_handle.calls();
+    assert!(calls[2].ledger.contains(
+        "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed."
+    ));
+    assert!(calls[2].ledger.starts_with(&calls[1].ledger));
+    assert!(calls[4].ledger.starts_with(&calls[3].ledger));
 }
