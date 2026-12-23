@@ -23,3 +23,18 @@ Step-back reviews and second opinions: what was said, what changed, and what was
 | Drop the two-model design | Partly rejected | The goal asks for a fair test of Valen now that it is live. It gets one comparison, and the winner stays |
 
 **Holdout exposure (05:16).** While checking on workers, the orchestrator saw the file names of 5 of the 12 holdout tasks (two news, three shop). Not their contents, checks or results. The names give away the general topic of each, so holdout is slightly less blind than intended. No change will be designed around them, and that worker's session will not be opened again. This should be weighed when reading the holdout totals.
+
+## 2. How much the score moves by itself (23 December 2026, 06:46)
+
+**What happened.** The same agent code passed 29 of 48 runs in `baseline-1` and 22 of 48 in `baseline-2`. The one change in between, a fixed menu in the music mock, should only have helped. So the score can move by 7 runs with no change to the agent. The ledger change passed 31 and the ledger plus scrolling 32.
+
+**Decision.** The compare tool calls the ledger change "better" on the first set, but it only sees variation inside one batch, not between batches. Nothing is accepted on that. The baseline and both candidates run again side by side, and a change is kept only if it beats a baseline from its own batch both times.
+
+**Two checks look stricter than their task.** Written down before the second set was seen:
+
+- `mail-reply-to-alex-kim`: the inbox holds two lunch emails from Alex Kim, "Lunch on Friday?" and "Re: Lunch on Friday?". The task says "Alex's lunch email", but the check only accepts a reply to the first.
+- `mail-send-q4-then-redirect`: the run fails if Priya's old email was opened, although the task does not forbid that.
+
+Dropping both gives 30, 25, 35 and 35 for `baseline-1`, `baseline-2`, `hc1-a` and `hc2-a`, so the order hardly changes. The scenarios stay as they are until this comparison is finished. If they are then changed, a new baseline is taken, and old and new scores are not mixed.
+
+**First two-model design: stopped.** It passed 3 of its first 9 runs. One task took about 250 to 280 s, against roughly 15 s with one model, because the planner's vague steps made Valen unsure and each doubt cost another plan. The job was stopped early, so this is not a full score. A redesign, where Valen only checks and locates follow-up steps, gets the fair test.

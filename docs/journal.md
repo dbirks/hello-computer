@@ -118,3 +118,10 @@ The pattern: Qwen4 fixes a precisely described fault well, with a test that fail
 
 Orchestrator mistakes in this stretch: accepting benchmark tasks without proof they can be done, a job rule that no node could satisfy, a wrong reading of the scorecard (`model` instead of `planner_model`), and seeing five holdout file names.
 
+
+## First hill-climbing comparisons (06:46, 23 December)
+
+- **All 28 tasks are proven solvable** with scripted real input (Qwen4, about 1 h 32 min). That work fixed the music menu and a shop control that could not be clicked directly.
+- **First set, passes out of 48:** baseline 22, ledger facts 31, ledger facts plus scroll amount 32. The baseline scored 29 the time before, so a second set is running before anything is accepted.
+- **Two-model policy, first design:** 3 of 9, stopped. The design was mine; the worker built what the brief asked for.
+- **Load matters:** the planner's median call went from 1.6 s to 2.5 s with four benchmark jobs running at once.
