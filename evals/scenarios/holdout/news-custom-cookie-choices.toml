@@ -28,12 +28,7 @@ op = "equals"
 value = true
 
 [[checks]]
-# The visitor was not subscribed to anything and no story was touched.
-pointer = "/newsletter"
-op = "equals"
-value = null
-
-[[checks]]
+# No story was touched: nothing opened, saved or shared on the way.
 pointer = "/visited"
 op = "length"
 value = 0

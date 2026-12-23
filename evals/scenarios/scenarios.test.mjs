@@ -15,7 +15,7 @@ const KNOWN_APPS = ["mail", "music", "news", "shop"];
 const KNOWN_OPS = ["equals", "contains", "not_contains", "length", "exists", "absent"];
 
 // --- tiny TOML parser for the scenario subset ---------------------------------------
-// Supports: # comments, bare keys, string/number/boolean/null values, inline arrays and
+// Supports: # comments, bare keys, string/number/boolean values, inline arrays and
 // inline tables, and [[array-of-tables]] sections. Nothing else.
 
 function stripComment(line) {
@@ -93,7 +93,7 @@ function parseValueAt(src, i) {
   const word = src.slice(i, j);
   if (word === "true") return { value: true, pos: j };
   if (word === "false") return { value: false, pos: j };
-  if (word === "null") return { value: null, pos: j };
+  // No null literal: real TOML has none, and the bench loader (the toml crate) rejects it.
   if (/^-?\d+$/.test(word) || /^-?\d+\.\d+$/.test(word)) return { value: Number(word), pos: j };
   throw new Error(`unsupported value: ${word || "(empty)"}`);
 }
