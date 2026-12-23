@@ -106,7 +106,7 @@ Passes out of 48, each set run at the same time as its own baseline:
 
 **Experiment 12, first set (12:00): worse, 38 against 43 of 48.** The reason shows in the traces. The `progress` note is stored after the action. Written before the choice, it says a step "still needs" doing that the agent is about to do, so the next turn repeats it. Next variant, 12b: describe the screen, choose, then write the note. It gets two fresh full sets against the same baseline.
 
-## 7. The two-model test was not fair, and it is open again (23 December 2026, 12:50)
+## 7. The two-model test was not fair, and it is open again (23 December 2026, 12:22)
 
 Section 5 says Valen had its fair test. That was wrong. The user asked whether we had lost track of the idea, and a second look at the traces showed:
 
@@ -116,3 +116,9 @@ Section 5 says Valen had its fair test. That was wrong. The user asked whether w
 - The schema's key order (section 6) affected the plans as well.
 
 **Reopened as experiment 13:** find out why the checks fail, look again once before giving up, and let the plan hold alternatives for what may appear. It will be tested against the current agent, for speed and passes. Runs in which Valen returned errors do not count. `direct` stays the default until then.
+
+**What broke the chains in set 1.** Valen's answers split cleanly: 231 checks at 0.7 or above went on, and most refusals were well below 0.5. The expectations were the weak part. The planner asked for things that cannot be seen ("the field is focused"), described the result of a step instead of the screen before it, and planned follow-ups that only wait. Many chains broke between clicking a field and typing in it, which the agent now does in one action.
+
+**Valen's timeline (EST):** answering from 05:05, redeployed at 09:04 and 09:10 to share its card with AmphionLive, errors from 09:05 to 09:26, ready again at 10:50.
+
+**Experiment 12 ends level over both sets: 80 against 81 of 96.** The "stale note" explanation fits the traces of set 1 but the totals do not prove it. Variant 12b, now running, decides whether the order changes.
