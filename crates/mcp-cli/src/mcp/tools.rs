@@ -72,7 +72,7 @@ impl AgentMcp {
 #[tool_router]
 impl AgentMcp {
     #[tool(
-        description = "Start a goal on the desktop agent and wait for it. The goal is plain words, e.g. \"Open the music app and play the second song\". The tool blocks until the run reaches a final state (done, failed, cancelled, or the agent needs the user) or wait_seconds pass (default 60, max 600), then returns the final status or the status so far. It fails when a run is already going: call get_status to see what that run is doing, or cancel_task to stop it. Needs `agent serve` to be running."
+        description = "Start a goal on the desktop agent and wait for it. The goal is plain words, e.g. \"Open the music app and play the second song\". The tool blocks until the run reaches a final state (done, failed, cancelled, or the agent needs the user), pauses for a confirmation, or wait_seconds pass (default 60, max 600), then returns what happened. It fails when a run is already going: call get_status to see what that run is doing, or cancel_task to stop it. Needs `agent serve` to be running."
     )]
     async fn run_task(&self, Parameters(args): Parameters<RunTaskArgs>) -> CallToolResult {
         let goal = args.goal.trim();
@@ -189,9 +189,7 @@ impl AgentMcp {
         &self,
         Parameters(args): Parameters<InspectTraceArgs>,
     ) -> CallToolResult {
-        if let Err(error) = ServiceClient::connect().await {
-            return tool_error(error.to_string());
-        }
+        // Only reads the run directories, so it works while the service is down.
         let max_events = args.max_events.unwrap_or(DEFAULT_MAX_EVENTS).max(1);
         let Some((run_dir, events)) = runs::newest_run_with_trace(&self.recorder_dir) else {
             return tool_error(format!(
@@ -223,9 +221,7 @@ impl AgentMcp {
         annotations(read_only_hint = true)
     )]
     async fn list_runs(&self, Parameters(args): Parameters<ListRunsArgs>) -> CallToolResult {
-        if let Err(error) = ServiceClient::connect().await {
-            return tool_error(error.to_string());
-        }
+        // Only reads the run directories, so it works while the service is down.
         let limit = args.limit.unwrap_or(DEFAULT_RUN_LIMIT).max(1);
         let mut entries = Vec::new();
         let mut damaged = 0;
@@ -283,6 +279,13 @@ async fn follow_run(
         match tokio::time::timeout(remaining, client.read_status()).await {
             Ok(Ok(Some(next))) => {
                 status = next;
+                // A confirmation pauses the run until the user answers in the
+                // app; waiting it out here would stall for nothing.
+                if let SessionStatus::AwaitingConfirmation { question } = &status {
+                    return tool_text(format!(
+                        "The run paused for a confirmation: {question}. Only the user can answer it, in the desktop app; call get_status to follow the run's progress."
+                    ));
+                }
                 if status.is_terminal() {
                     return tool_text(format!("The run ended: {}.", describe_status(&status)));
                 }

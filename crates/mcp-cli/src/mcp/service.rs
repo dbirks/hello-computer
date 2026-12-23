@@ -35,6 +35,9 @@ pub enum ServiceError {
     Broken(io::Error),
     /// The connection ended before the call finished.
     Closed,
+    /// The socket path cannot be worked out, such as when neither environment
+    /// variable is set. The message carries what to do about it.
+    NoSocketPath(String),
     /// A message could not be encoded, or arrived unreadable.
     BadMessage(String),
 }
@@ -50,7 +53,7 @@ impl std::fmt::Display for ServiceError {
                 )
             }
             Self::Closed => formatter.write_str("the agent service closed the connection"),
-            Self::BadMessage(what) => formatter.write_str(what),
+            Self::NoSocketPath(what) | Self::BadMessage(what) => formatter.write_str(what),
         }
     }
 }
@@ -63,18 +66,31 @@ impl From<io::Error> for ServiceError {
     }
 }
 
-/// Where `agent serve` listens, the same rule the desktop UI uses: the
-/// environment variable wins, then the runtime directory, then a temporary
-/// directory.
-#[must_use]
-pub fn socket_path() -> PathBuf {
+/// Where `agent serve` listens, the same rule the service uses: the
+/// environment variable wins, then the runtime directory.
+///
+/// A socket in `/tmp` would be world-readable and outlive the login session,
+/// so there is no fallback: without either variable there is no private
+/// place to reach, and the error says so.
+pub fn socket_path() -> Result<PathBuf, ServiceError> {
     if let Ok(path) = std::env::var("HELLO_COMPUTER_SOCKET") {
-        return PathBuf::from(path);
+        let path = path.trim();
+        if path.is_empty() {
+            return Err(ServiceError::NoSocketPath(
+                "HELLO_COMPUTER_SOCKET is set but empty; unset it or give it a path.".to_owned(),
+            ));
+        }
+        return Ok(PathBuf::from(path));
     }
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("hello-computer.sock")
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir).join("hello-computer.sock")),
+        _ => Err(ServiceError::NoSocketPath(
+            "XDG_RUNTIME_DIR is not set, so there is no private place for the socket. \
+             This server never falls back to /tmp. Log in to a desktop session, or set \
+             XDG_RUNTIME_DIR (or HELLO_COMPUTER_SOCKET), then try again."
+                .to_owned(),
+        )),
+    }
 }
 
 /// One connection to `agent serve`. The stream is split in two: the reader
@@ -90,7 +106,7 @@ impl ServiceClient {
     /// with. A missing socket file and a refused connection both mean the
     /// service is not running.
     pub async fn connect() -> Result<(Self, SessionStatus), ServiceError> {
-        let path = socket_path();
+        let path = socket_path()?;
         let stream = UnixStream::connect(&path).await.map_err(|error| {
             let stale = matches!(
                 error.kind(),

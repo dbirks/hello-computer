@@ -46,16 +46,29 @@ impl Harness {
     /// service at all when `script` is `None`. `rust_log` sets RUST_LOG so a
     /// test can prove the logs stay off stdout.
     fn start(script: Option<Script>, rust_log: Option<&str>) -> Self {
-        let dir = TempDir::new().expect("temp dir");
-        let runs = dir.path().join("runs");
-        fs::create_dir_all(&runs).expect("runs dir");
-        let config = dir.path().join("config.toml");
-        fs::write(&config, "").expect("empty config");
+        let (dir, runs, config) = fresh_dirs();
         let socket = dir.path().join("service.sock");
         if let Some(script) = script {
             start_fake_service(&socket, script);
         }
+        Self::spawn(Some(&socket), rust_log, dir, runs, config)
+    }
 
+    /// Spawns `agent-mcp` with no socket environment at all: no
+    /// `HELLO_COMPUTER_SOCKET` and no `XDG_RUNTIME_DIR`, so the socket path
+    /// cannot be worked out and the service tools must say why.
+    fn start_without_socket_env(rust_log: Option<&str>) -> Self {
+        let (dir, runs, config) = fresh_dirs();
+        Self::spawn(None, rust_log, dir, runs, config)
+    }
+
+    fn spawn(
+        socket: Option<&Path>,
+        rust_log: Option<&str>,
+        dir: TempDir,
+        runs: PathBuf,
+        config: PathBuf,
+    ) -> Self {
         let mut command = Command::new(AGENT_MCP);
         command
             .stdin(Stdio::piped())
@@ -66,10 +79,17 @@ impl Harness {
             .env("RUNS_DIR", &runs)
             .arg("--config")
             .arg(&config);
+        match socket {
+            Some(socket) => {
+                command.env("HELLO_COMPUTER_SOCKET", socket);
+            }
+            None => {
+                command.env_remove("HELLO_COMPUTER_SOCKET");
+            }
+        }
         if let Some(rust_log) = rust_log {
             command.env("RUST_LOG", rust_log);
         }
-        command.env("HELLO_COMPUTER_SOCKET", &socket);
 
         let mut child = command.spawn().expect("spawn agent-mcp");
         let stdin = child.stdin.take();
@@ -285,6 +305,16 @@ fn send_status(writer: &mut impl Write, status: &SessionStatus) -> std::io::Resu
         serde_json::to_string(&message).expect("status serializes")
     )?;
     writer.flush()
+}
+
+/// A temp directory with an empty run directory and an empty config file.
+fn fresh_dirs() -> (TempDir, PathBuf, PathBuf) {
+    let dir = TempDir::new().expect("temp dir");
+    let runs = dir.path().join("runs");
+    fs::create_dir_all(&runs).expect("runs dir");
+    let config = dir.path().join("config.toml");
+    fs::write(&config, "").expect("empty config");
+    (dir, runs, config)
 }
 
 /// Writes a run directory: `trace.jsonl` from the given event lines, each
@@ -516,20 +546,96 @@ fn cancel_task_stops_the_run() {
 
 #[test]
 fn every_tool_says_how_to_start_the_service() {
-    // The socket path holds nothing: the service is missing.
+    // The socket path holds nothing: the service is missing. Only the tools
+    // that talk to the service report this; the run-directory tools read
+    // files and still work (see the test below).
     let mut harness = Harness::start(None, None);
     harness.initialize();
     for (name, arguments) in [
         ("run_task", json!({"goal": "hi"})),
         ("get_status", json!({})),
         ("cancel_task", json!({})),
-        ("inspect_last_trace", json!({})),
-        ("list_runs", json!({})),
     ] {
         let (is_error, text) = harness.call_tool(name, arguments);
         assert!(is_error, "{name}: {text}");
         assert_eq!(text, NOT_RUNNING, "{name}");
     }
+    harness.finish();
+}
+
+#[test]
+fn run_directory_tools_work_while_the_service_is_down() {
+    // No service at all: the socket path holds nothing.
+    let mut harness = Harness::start(None, None);
+    write_run(
+        &harness.runs,
+        "20260102-153000_open-the-music-app",
+        &[
+            run_started("Open the music app"),
+            action_exec(1, "Music button", 30),
+        ],
+        Some(&summary_json("Open the music app", "done", 42_000, 12)),
+    );
+    harness.initialize();
+
+    let (is_error, text) = harness.call_tool("inspect_last_trace", json!({}));
+    assert!(!is_error, "{text}");
+    assert!(text.contains("Open the music app"), "{text}");
+
+    let (is_error, text) = harness.call_tool("list_runs", json!({}));
+    assert!(!is_error, "{text}");
+    assert!(text.contains("Open the music app"), "{text}");
+    assert!(text.contains("42.0 s, 12 steps"), "{text}");
+    harness.finish();
+}
+
+#[test]
+fn run_task_returns_at_a_confirmation_instead_of_waiting() {
+    // The run pauses for a confirmation: run_task must return at once, with
+    // wait_seconds far in the future, instead of blocking for it.
+    let mut harness = Harness::start(
+        Some(Script {
+            initial: SessionStatus::Idle,
+            on_start: vec![
+                SessionStatus::Running,
+                SessionStatus::AwaitingConfirmation {
+                    question: "Delete the spam folder?".to_owned(),
+                },
+            ],
+            on_cancel: None,
+            step_delay: Duration::from_millis(10),
+        }),
+        None,
+    );
+    harness.initialize();
+    let started = Instant::now();
+    let (is_error, text) = harness.call_tool(
+        "run_task",
+        json!({"goal": "Clean the mailbox", "wait_seconds": 600}),
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the call blocked for {:?}",
+        started.elapsed()
+    );
+    assert!(!is_error, "{text}");
+    assert!(text.contains("Delete the spam folder?"), "{text}");
+    assert!(text.contains("desktop app"), "{text}");
+    assert!(text.contains("get_status"), "{text}");
+    harness.finish();
+}
+
+#[test]
+fn a_missing_socket_environment_gets_a_clear_error() {
+    // No HELLO_COMPUTER_SOCKET and no XDG_RUNTIME_DIR: there is no private
+    // place to reach, and the error says what to do rather than blaming a
+    // missing service.
+    let mut harness = Harness::start_without_socket_env(None);
+    harness.initialize();
+    let (is_error, text) = harness.call_tool("get_status", json!({}));
+    assert!(is_error, "{text}");
+    assert!(text.contains("XDG_RUNTIME_DIR is not set"), "{text}");
+    assert!(text.contains("never falls back to /tmp"), "{text}");
     harness.finish();
 }
 
