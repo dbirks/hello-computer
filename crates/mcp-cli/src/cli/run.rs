@@ -1,0 +1,209 @@
+//! `agent run "<goal>"`: one goal on the desktop, with live status lines.
+
+use std::{
+    io::{IsTerminal, Write},
+    path::Path,
+    sync::Arc,
+};
+
+use agent_types::{Config, SessionCommand, SessionEvent, SessionStatus, TraceEvent};
+use anyhow::{Result, anyhow};
+use core_engine::{DirectPolicy, Engine};
+use flight_recorder::FileRecorder;
+use model_clients::planner::ChatClient;
+use tokio::sync::{broadcast, mpsc};
+
+/// Runs the goal and returns the exit code: 0 only when the agent is done.
+pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) -> Result<u8> {
+    warn_about_real_desktop();
+    let backend = super::connect_backend(display)?;
+    let chat = Arc::new(ChatClient::new(&config.planner).map_err(|error| {
+        anyhow!(
+            "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
+        )
+    })?);
+    let policy = Box::new(DirectPolicy::new(chat));
+    let recorder = Arc::new(
+        FileRecorder::create(Path::new(&config.recorder.dir), goal).map_err(|error| {
+            anyhow!(
+                "could not create a run directory under {}: {error}. Check that the directory exists and is writable, then try again.",
+                config.recorder.dir
+            )
+        })?,
+    );
+    let run_dir = recorder.run_dir().to_path_buf();
+    eprintln!("recording to {}", run_dir.display());
+
+    let mut engine = Engine::new(backend, policy, recorder.clone(), config.engine.clone());
+    let (command_tx, mut command_rx) = mpsc::channel(16);
+    let events = broadcast::channel(64).0;
+    let mut statuses = events.subscribe();
+    watch_for_ctrl_c(command_tx.clone());
+
+    let running = engine.run(goal, &mut command_rx, &events);
+    tokio::pin!(running);
+    let final_status = watch_run(&mut running, &mut statuses, &command_tx, yes).await;
+    // Writes summary.json; the run itself has already finished.
+    recorder.finish(None);
+
+    let code = match &final_status {
+        SessionStatus::Done { message } => {
+            println!("{message}");
+            0
+        }
+        SessionStatus::NeedsUser { question } => {
+            println!("The agent needs something only you can give: {question}");
+            1
+        }
+        SessionStatus::Failed { reason } => {
+            println!("The run failed: {reason}");
+            1
+        }
+        SessionStatus::Cancelled => {
+            println!("The run was cancelled.");
+            1
+        }
+        other => {
+            println!("The run ended in an unexpected state: {other:?}");
+            1
+        }
+    };
+    match flight_recorder::write_html_report(&run_dir) {
+        Ok(report) => println!("report: {}", report.display()),
+        Err(error) => eprintln!("The run finished, but the report could not be written: {error}"),
+    }
+    println!("run directory: {}", run_dir.display());
+    Ok(code)
+}
+
+/// The run moves the real mouse unless we are inside the sandbox.
+fn warn_about_real_desktop() {
+    if std::env::var("HELLO_SANDBOX").ok().as_deref() == Some("1") {
+        return;
+    }
+    eprintln!("This run will move the real mouse and keyboard on this desktop.");
+    eprintln!("To take control back at any time, press Escape twice, or press Ctrl-C here.");
+}
+
+/// Ctrl-C cancels the run cleanly; a second press forces the process out.
+fn watch_for_ctrl_c(command_tx: mpsc::Sender<SessionCommand>) {
+    tokio::spawn(async move {
+        let mut presses = 0u32;
+        loop {
+            if tokio::signal::ctrl_c().await.is_err() {
+                return;
+            }
+            presses += 1;
+            if presses == 1 {
+                eprintln!(
+                    "Cancelling the run; it stops after the current step. Press Ctrl-C again to force quit."
+                );
+                let _ = command_tx.send(SessionCommand::Cancel).await;
+            } else {
+                eprintln!("Forcing exit.");
+                std::process::exit(130);
+            }
+        }
+    });
+}
+
+/// Drives the engine until it stops: prints status changes, answers
+/// confirmations and hands the final status back.
+async fn watch_run(
+    running: &mut std::pin::Pin<&mut impl std::future::Future<Output = SessionStatus>>,
+    statuses: &mut broadcast::Receiver<SessionEvent>,
+    command_tx: &mpsc::Sender<SessionCommand>,
+    yes: bool,
+) -> SessionStatus {
+    let mut last: Option<SessionStatus> = None;
+    loop {
+        tokio::select! {
+            status = &mut *running => return status,
+            event = statuses.recv() => {
+                let event = match event {
+                    Ok(event) => event,
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => {
+                        return SessionStatus::Failed {
+                            reason: "the engine stopped reporting status".into(),
+                        };
+                    }
+                };
+                match event {
+                    SessionEvent::Status { status } => {
+                        if last.as_ref() == Some(&status) {
+                            continue;
+                        }
+                        last = Some(status.clone());
+                        report_status(&status);
+                        if let SessionStatus::AwaitingConfirmation { question } = &status {
+                            let approved = ask_confirmation(question, yes);
+                            let _ = command_tx.send(SessionCommand::Confirm { approved }).await;
+                        }
+                    }
+                    SessionEvent::Trace { event } => report_trace(&event),
+                }
+            }
+        }
+    }
+}
+
+/// One line per status change. Final states are reported by `run` itself.
+fn report_status(status: &SessionStatus) {
+    match status {
+        SessionStatus::Running => eprintln!("Running..."),
+        SessionStatus::Paused => eprintln!("Paused."),
+        SessionStatus::AwaitingConfirmation { question } => {
+            eprintln!("The agent asks: {question}");
+        }
+        SessionStatus::Idle
+        | SessionStatus::Done { .. }
+        | SessionStatus::NeedsUser { .. }
+        | SessionStatus::Failed { .. }
+        | SessionStatus::Cancelled => {}
+    }
+}
+
+/// Keeps the live feed small: actions, escalations and user updates.
+fn report_trace(event: &TraceEvent) {
+    match event {
+        TraceEvent::ActionExec {
+            tick,
+            action,
+            target,
+            took_ms,
+        } => eprintln!(
+            "tick {tick}: {} \"{target}\" ({took_ms} ms)",
+            core_engine::policy::action_label(action)
+        ),
+        TraceEvent::Escalation { tick, reason } => {
+            eprintln!("tick {tick}: escalated: {reason}");
+        }
+        TraceEvent::UserUpdate { text } => eprintln!("user: {text}"),
+        TraceEvent::Error { message } => eprintln!("error: {message}"),
+        _ => tracing::debug!(event = ?event, "run event"),
+    }
+}
+
+/// Asks on the terminal whether a risky step may happen. Without a terminal
+/// the answer is no; `--yes` approves everything.
+fn ask_confirmation(question: &str, yes: bool) -> bool {
+    if yes {
+        eprintln!("Auto-approved with --yes: {question}");
+        return true;
+    }
+    if !std::io::stdin().is_terminal() {
+        eprintln!("No terminal to ask on, so the answer is no.");
+        return false;
+    }
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    match std::io::stdin().read_line(&mut answer) {
+        Ok(_) => {
+            let answer = answer.trim();
+            answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
+        }
+        Err(_) => false,
+    }
+}
