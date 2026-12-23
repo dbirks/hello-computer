@@ -294,3 +294,299 @@ async fn length_finish_reason_reports_a_cutoff_answer() {
     assert!(error.to_string().contains("cut off"));
     server.verify().await;
 }
+
+// ---- streaming ----
+
+fn sse_chunk(value: &Value) -> String {
+    format!("data: {value}\n\n")
+}
+
+fn content_delta(text: &str) -> Value {
+    json!({"choices": [{"index": 0, "delta": {"content": text}}]})
+}
+
+fn reasoning_delta(text: &str) -> Value {
+    json!({"choices": [{"index": 0, "delta": {"reasoning": text}}]})
+}
+
+fn finish_chunk(reason: &str) -> Value {
+    json!({"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]})
+}
+
+fn usage_chunk() -> Value {
+    json!({"choices": [], "usage": {
+        "prompt_tokens": 10,
+        "completion_tokens": 4,
+        "prompt_tokens_details": {"cached_tokens": 2},
+    }})
+}
+
+fn sse_body(chunks: &[Value]) -> String {
+    let mut body = String::new();
+    for chunk in chunks {
+        body.push_str(&sse_chunk(chunk));
+    }
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+fn sse_response(body: String) -> ResponseTemplate {
+    ResponseTemplate::new(200)
+        .insert_header("content-type", "text/event-stream")
+        .set_body_string(body)
+}
+
+fn stream_request() -> ChatRequest {
+    let mut request = text_request();
+    request.schema = Some(("point".into(), json!({"type": "object"})));
+    request
+}
+
+#[tokio::test]
+async fn streaming_matches_the_non_streaming_answer() {
+    let server = MockServer::start().await;
+    // The answer arrives as two content deltas, then a finish and a usage
+    // chunk. The reassembled text must equal what `complete` would return.
+    let chunks = [
+        content_delta(r#"{"x": 42, "#),
+        content_delta(r#""label": "done"}"#),
+        finish_chunk("stop"),
+        usage_chunk(),
+    ];
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(sse_response(sse_body(&chunks)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let (tx, rx) = tokio::sync::watch::channel(String::new());
+    let response = ChatClient::new(&config(&server))
+        .unwrap()
+        .complete_streaming(stream_request(), tx)
+        .await
+        .unwrap();
+
+    assert_eq!(response.text, r#"{"x": 42, "label": "done"}"#);
+    assert_eq!(response.json, Some(json!({"x": 42, "label": "done"})));
+    assert_eq!(response.usage.prompt_tokens, 10);
+    assert_eq!(response.usage.completion_tokens, 4);
+    assert_eq!(response.usage.cached_tokens, 2);
+    // The watch carried the whole text by the time the stream finished.
+    assert_eq!(rx.borrow().as_str(), r#"{"x": 42, "label": "done"}"#);
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn streaming_ignores_reasoning_deltas() {
+    let server = MockServer::start().await;
+    let chunks = [
+        reasoning_delta("thinking hard "),
+        content_delta("answer"),
+        finish_chunk("stop"),
+    ];
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(sse_response(sse_body(&chunks)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let response = ChatClient::new(&config(&server))
+        .unwrap()
+        .complete_streaming(text_request(), tokio::sync::watch::channel(String::new()).0)
+        .await
+        .unwrap();
+
+    assert_eq!(response.text, "answer");
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn streaming_reports_an_error_object() {
+    let server = MockServer::start().await;
+    let body = format!(
+        "{}{}",
+        sse_chunk(&content_delta("partial ")),
+        sse_chunk(&json!({"error": {"message": "the model overloaded"}})),
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let error = ChatClient::new(&config(&server))
+        .unwrap()
+        .complete_streaming(
+            stream_request(),
+            tokio::sync::watch::channel(String::new()).0,
+        )
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("the model overloaded"));
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn streaming_retries_a_503_before_any_content() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(sse_response(sse_body(&[
+            content_delta("ok"),
+            finish_chunk("stop"),
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let response = ChatClient::new(&config(&server))
+        .unwrap()
+        .complete_streaming(text_request(), tokio::sync::watch::channel(String::new()).0)
+        .await
+        .unwrap();
+
+    assert_eq!(response.text, "ok");
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn streaming_does_not_retry_a_400() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("bad request"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let error = ChatClient::new(&config(&server))
+        .unwrap()
+        .complete_streaming(text_request(), tokio::sync::watch::channel(String::new()).0)
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("400"));
+    // Exactly one request: a 400 is not retried.
+    server.verify().await;
+}
+
+// A minimal raw HTTP fake. Unlike wiremock it lets a test choose the exact
+// bytes each body chunk carries and how long the server waits between them,
+// which is the only way to split a write inside a UTF-8 character or to make
+// a stream stall.
+fn config_from_base_url(base_url: String) -> PlannerConfig {
+    PlannerConfig {
+        base_url,
+        model: "test-model".into(),
+        api_key: Secret::from(TEST_KEY.to_string()),
+        timeout_secs: 5,
+        ..PlannerConfig::default()
+    }
+}
+
+fn spawn_raw_server(listener: tokio::net::TcpListener, body_chunks: Vec<Vec<u8>>, gap: Duration) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    tokio::spawn(async move {
+        let Ok((mut socket, _)) = listener.accept().await else {
+            return;
+        };
+        // Read the request headers so the client is never reset mid-request.
+        let mut seen = Vec::new();
+        let mut byte = [0u8; 1];
+        while seen.len() < 65536 {
+            let read = match socket.read(&mut byte).await {
+                Ok(read) => read,
+                Err(_) => break,
+            };
+            if read == 0 {
+                break;
+            }
+            seen.push(byte[0]);
+            if seen.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        let _ = socket
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n")
+            .await;
+        for chunk in body_chunks {
+            let _ = socket.write_all(&chunk).await;
+            let _ = socket.flush().await;
+            if !gap.is_zero() {
+                tokio::time::sleep(gap).await;
+            }
+        }
+        // Dropping the socket closes the connection and ends the body.
+    });
+}
+
+/// Binds a fresh port and returns its base URL plus the listener to hand to
+/// `spawn_raw_server`. It returns a `Result` so the plain helper needs no
+/// `unwrap`; the calling tests unwrap it.
+async fn raw_server_url() -> tokio::io::Result<(String, tokio::net::TcpListener)> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    Ok((format!("http://{addr}/v1"), listener))
+}
+
+#[tokio::test]
+async fn streaming_reassembles_a_utf8_character_split_across_chunks() {
+    // "é" is two UTF-8 bytes; the server splits the write between them, so
+    // the client must buffer an incomplete character and reassemble it.
+    let answer = "héllo";
+    let chunk = json!({"choices": [{"index": 0, "delta": {"content": answer}}]});
+    let bytes = format!("data: {chunk}\n\ndata: [DONE]\n\n").into_bytes();
+    let split = bytes
+        .windows(2)
+        .position(|pair| pair[0] == 0xC3 && pair[1] == 0xA9)
+        .unwrap()
+        + 1;
+    let (base_url, listener) = raw_server_url().await.unwrap();
+    spawn_raw_server(
+        listener,
+        vec![bytes[..split].to_vec(), bytes[split..].to_vec()],
+        Duration::from_millis(20),
+    );
+
+    let response = ChatClient::new(&config_from_base_url(base_url))
+        .unwrap()
+        .complete_streaming(text_request(), tokio::sync::watch::channel(String::new()).0)
+        .await
+        .unwrap();
+
+    assert_eq!(response.text, answer);
+}
+
+#[tokio::test]
+async fn streaming_reports_a_stalled_stream() {
+    // The server sends one content chunk and then goes silent. The client
+    // must give up after the stall timeout instead of waiting forever, and
+    // must not retry once it has already shown the caller some text.
+    let first = b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n".to_vec();
+    let (base_url, listener) = raw_server_url().await.unwrap();
+    spawn_raw_server(listener, vec![first], Duration::from_secs(30));
+    let client = ChatClient::new(&config_from_base_url(base_url))
+        .unwrap()
+        .with_stall_timeout(Duration::from_millis(200));
+
+    let (tx, rx) = tokio::sync::watch::channel(String::new());
+    let error = client
+        .complete_streaming(text_request(), tx)
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("stopped arriving"));
+    // The first chunk reached the caller before the stall.
+    assert_eq!(rx.borrow().as_str(), "hi");
+}

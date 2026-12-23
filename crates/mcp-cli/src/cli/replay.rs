@@ -82,6 +82,7 @@ fn describe(event: &TraceEvent) -> String {
             text,
             latency_ms,
             usage,
+            ..
         } => format!(
             "tick {tick}: planner answered in {latency_ms} ms ({} prompt, {} completion, {} cached tokens): {}",
             usage.prompt_tokens,
