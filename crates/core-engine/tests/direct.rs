@@ -44,6 +44,7 @@ fn context<'a>(
         tick: 0,
         last: None,
         effort: Effort::Low,
+        turn_limit: None,
     }
 }
 
@@ -616,4 +617,112 @@ async fn empty_text_without_replace_is_still_a_bad_response() {
         result,
         Err(agent_types::ModelError::BadResponse(_))
     ));
+}
+
+fn context_with_turn<'a>(
+    ledger: &'a Ledger,
+    frame: &'a agent_types::Frame,
+    window: &'a WindowInfo,
+    tick: u32,
+    turn_limit: Option<u32>,
+) -> StepContext<'a> {
+    StepContext {
+        goal: "test goal",
+        ledger,
+        frame,
+        window: Some(window),
+        tick,
+        last: None,
+        effort: Effort::Low,
+        turn_limit,
+    }
+}
+
+fn text_part(request: &agent_types::ChatRequest, index: usize) -> String {
+    match &request.turns[1].parts[index] {
+        ChatPart::Text(text) => text.clone(),
+        ChatPart::Image(_) => panic!("a text zone was an image"),
+    }
+}
+
+#[tokio::test]
+async fn the_turn_line_sits_in_the_volatile_tail_only() {
+    let model = Arc::new(FakeChatModel::from_json(vec![
+        answer("click", ""),
+        answer("click", ""),
+        answer("click", ""),
+    ]));
+    let mut policy = DirectPolicy::new(model.clone());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    // The start of a fourteen-turn run: the plain count, exact.
+    policy
+        .next_step(
+            context_with_turn(&ledger, &frame, &window, 4, Some(14)),
+            &recorder,
+        )
+        .await
+        .unwrap();
+    // The threshold turn, and the last turn, carry the warning.
+    policy
+        .next_step(
+            context_with_turn(&ledger, &frame, &window, 11, Some(14)),
+            &recorder,
+        )
+        .await
+        .unwrap();
+    policy
+        .next_step(
+            context_with_turn(&ledger, &frame, &window, 13, Some(14)),
+            &recorder,
+        )
+        .await
+        .unwrap();
+    let requests = model.requests();
+    let tails: Vec<String> = (0..3).map(|index| text_part(&requests[index], 1)).collect();
+    assert_eq!(
+        tails[0],
+        "Turn 5 of 14.\nWindow: Window\nLast action: none. Screen changed: not applicable."
+    );
+    assert_eq!(
+        tails[1],
+        "Turn 12 of 14. Few turns remain: finish, or ask the user for what is missing.\nWindow: Window\nLast action: none. Screen changed: not applicable."
+    );
+    assert_eq!(
+        tails[2],
+        "Turn 14 of 14. Few turns remain: finish, or ask the user for what is missing.\nWindow: Window\nLast action: none. Screen changed: not applicable."
+    );
+    // The line is only in the tail: the goal and ledger zone and the
+    // system prompt never mention turns. The system prompt itself stays
+    // pinned byte for byte by the split tests.
+    for request in &requests {
+        assert!(!text_part(request, 0).contains("Turn "));
+    }
+    assert!(!policy.system_prompt().contains("Turn "));
+}
+
+#[tokio::test]
+async fn without_a_turn_limit_the_tail_has_no_turn_line() {
+    let model = Arc::new(FakeChatModel::from_json(vec![answer("click", "")]));
+    let mut policy = DirectPolicy::new(model.clone());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        text_part(&model.requests()[0], 1),
+        "Window: Window\nLast action: none. Screen changed: not applicable."
+    );
 }

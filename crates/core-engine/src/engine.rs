@@ -418,6 +418,9 @@ impl Engine {
                 tick: state.tick,
                 last: last_snapshot.as_ref(),
                 effort: state.effort,
+                // The policy shows the turn line from these two values;
+                // the run always has the limit from its config.
+                turn_limit: Some(self.config.max_ticks),
             };
             let recorder = EventRecorder {
                 recorder: Arc::clone(&self.recorder),

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::{
     ledger::Ledger,
-    policy::{LastAction, Policy, Step, StepContext, last_action_line},
+    policy::{LastAction, Policy, Step, StepContext, last_action_line, turns_line},
 };
 
 /// The planner instructions, as a macro so SplitPolicy can build its own
@@ -84,7 +84,7 @@ impl Policy for DirectPolicy {
         recorder: &dyn Recorder,
     ) -> Result<Step, ModelError> {
         let text_a = goal_and_ledger(ctx.goal, ctx.ledger);
-        let text_b = volatile_tail(ctx.window, ctx.last);
+        let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
         let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
         recorder.record(&TraceEvent::PlannerRequest {
             tick: ctx.tick,
@@ -153,12 +153,21 @@ pub(crate) fn goal_and_ledger(goal: &str, ledger: &Ledger) -> String {
     format!("Goal: {goal}\n\nSo far:\n{contents}")
 }
 
-// Shared with SplitPolicy; the tail stays byte-identical.
-pub(crate) fn volatile_tail(window: Option<&WindowInfo>, last: Option<&LastAction>) -> String {
+// Shared with SplitPolicy; the tail stays byte-identical. The turn line
+// comes first so the agent sees its time budget before the window and the
+// last action; without a limit the tail is exactly the old two lines.
+pub(crate) fn volatile_tail(
+    window: Option<&WindowInfo>,
+    last: Option<&LastAction>,
+    turns_used: u32,
+    turn_limit: Option<u32>,
+) -> String {
     let window = window
         .map(|window| format!("Window: {}", window.title))
         .unwrap_or_else(|| "Window: unknown".into());
-    format!("{}\n{}", window, last_action_line(last))
+    let turns =
+        turns_line(turns_used, turn_limit).map_or_else(String::new, |line| format!("{line}\n"));
+    format!("{turns}{window}\n{}", last_action_line(last))
 }
 
 // Shared with SplitPolicy.

@@ -23,7 +23,7 @@ pub(crate) async fn request(
     recorder: &dyn Recorder,
 ) -> Result<PlannerOutcome, ModelError> {
     let text_a = direct::goal_and_ledger(ctx.goal, ctx.ledger);
-    let text_b = direct::volatile_tail(ctx.window, ctx.last);
+    let text_b = direct::volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
     let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
     recorder.record(&TraceEvent::PlannerRequest {
         tick: ctx.tick,

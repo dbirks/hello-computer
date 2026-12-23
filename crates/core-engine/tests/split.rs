@@ -178,6 +178,7 @@ fn ctx<'a>(
         tick,
         last,
         effort: Effort::Low,
+        turn_limit: None,
     }
 }
 
@@ -1487,4 +1488,48 @@ async fn the_split_request_body_writes_seen_first_and_progress_last() {
         TOP_LEVEL_ORDER,
         "the top-level required list"
     );
+}
+
+#[tokio::test]
+async fn the_split_tail_carries_the_same_turn_line_as_direct() {
+    // Both policies share one helper, so the split tail starts with the
+    // exact turn line, warning at the threshold turn, and the system
+    // prompt still says nothing about turns.
+    let planner = Arc::new(FakeChatModel::from_json(vec![click_answer(json!(null))]));
+    let mut split = SplitPolicy::new(
+        planner.clone(),
+        Arc::new(ScriptedDecider::new(vec![])),
+        SplitConfig::default(),
+    );
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    let recorder = FakeRecorder::default();
+    split
+        .next_step(
+            StepContext {
+                goal: "test goal",
+                ledger: &ledger,
+                frame: &frame,
+                window: Some(&window),
+                tick: 11,
+                last: None,
+                effort: Effort::Low,
+                turn_limit: Some(14),
+            },
+            &recorder,
+        )
+        .await
+        .unwrap();
+    let text_b = match &planner.requests()[0].turns[1].parts[1] {
+        ChatPart::Text(text) => text.clone(),
+        ChatPart::Image(_) => panic!("the tail was an image"),
+    };
+    assert!(
+        text_b.starts_with(
+            "Turn 12 of 14. Few turns remain: finish, or ask the user for what is missing.\n"
+        ),
+        "{text_b:?}"
+    );
+    assert!(!split.system_prompt().contains("Turn "));
 }
