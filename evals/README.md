@@ -59,6 +59,29 @@ side has over 10% infra errors, and prints both sides' policy and models.
 retries infrastructure failures once, and counts them separately from agent
 failures. Ctrl-C keeps whatever finished.
 
+## Solvability
+
+`evals/solvability/solve.mjs` proves every scenario is achievable through the
+real UI. Inside the sandbox it opens each app in Chromium, drives it only with
+CDP mouse, keyboard and wheel events aimed at visible `data-label` elements
+(text goes through `Input.insertText`, the input-pipeline method for composed
+text), then runs `bench oracle <id> --scenarios <dir>` to check the resulting
+state. It never calls page functions, sets values from script, or posts to the
+state endpoint. One tick is counted per click, hover, key, typed field or
+wheel burst; waits are free.
+
+```sh
+node evals/solvability/solve.mjs                       # everything
+node evals/solvability/solve.mjs --only mail-read-q4-report
+node evals/solvability/solve.mjs --reveal-holdout      # audits only
+```
+
+Each scenario `id` has one solution file, `evals/solvability/<suite>/<id>.mjs`,
+exporting `{ steps: [...] }` with `click`, `hover`, `type: [label, text]`,
+`key`, `wait` and `waitForLabel` steps. The driver resets the app before every
+scenario. Holdout results stay aggregated (`holdout: N/12 solvable`) unless
+`--reveal-holdout` is passed, so tuning runs never see holdout goals.
+
 ## Policy
 
 `bench run --policy direct|split` picks the engine policy for one run; without

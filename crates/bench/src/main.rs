@@ -3,6 +3,7 @@
 mod compare;
 mod lint;
 mod ops;
+mod oracle;
 mod runner;
 mod sandbox;
 mod scenario;
@@ -76,6 +77,14 @@ enum Command {
         #[arg(long)]
         scenarios: std::path::PathBuf,
     },
+    /// Check a scenario's checks against the app's current state in the sandbox.
+    Oracle {
+        /// The scenario to check.
+        id: String,
+        /// Directory holding the scenario files.
+        #[arg(long)]
+        scenarios: std::path::PathBuf,
+    },
 }
 
 #[tokio::main]
@@ -128,6 +137,14 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let scenarios = scenario::load_scenarios(&scenarios)?;
             println!("{} scenarios valid", scenarios.len());
             Ok(())
+        }
+        Command::Oracle { id, scenarios } => {
+            let passed = oracle::run(&id, &scenarios).await?;
+            if passed {
+                Ok(())
+            } else {
+                anyhow::bail!("{id}: the current state does not pass the scenario checks")
+            }
         }
     }
 }

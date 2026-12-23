@@ -1,0 +1,27 @@
+// Two products, then the full checkout with express delivery and a gift note.
+export default {
+  steps: [
+    { type: ["Search products input", "Woodsmoke Candle"] },
+    { click: "Woodsmoke Candle product link" },
+    { click: "Add to cart button" },
+    { click: "Close cart button" },
+    { click: "Back to all products link" },
+    { type: ["Search products input", "Tin Travel Candle"] },
+    { click: "Tin Travel Candle product link" },
+    { click: "Citrus colour swatch" },
+    { click: "Add to cart button" },
+    { click: "Checkout button" },
+    { type: ["Email field", "dana@example.com"] },
+    { type: ["Full name field", "Dana Fox"] },
+    { type: ["Address field", "12 River Street"] },
+    { type: ["City field", "Springfield"] },
+    { click: "State dropdown" },
+    { click: "State option: Illinois" },
+    { type: ["ZIP code field", "62704"] },
+    { click: "Express delivery option" },
+    { click: "Gift message checkbox" },
+    { type: ["Gift message textarea", "Happy cold nights"] },
+    { click: "Place order button" },
+    { click: "Confirm place order button" },
+  ],
+};
