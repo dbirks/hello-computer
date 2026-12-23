@@ -177,6 +177,13 @@ pub(crate) fn duration_millis(duration: std::time::Duration) -> u64 {
 }
 
 // Shared with SplitPolicy, which extends it with `then`.
+//
+// The key order is behaviour, not style: serde_json keeps object keys in
+// the order they are written (preserve_order) and the server makes the
+// model fill the answer's fields in that order. The observation fields
+// (seen, progress) lead so the model describes the screen before it
+// chooses, and why_risky precedes risky so the sentence explaining a
+// risky action is written before the mark itself.
 pub(crate) fn next_action_schema() -> Value {
     json!({
         "type": "object",
@@ -212,13 +219,13 @@ pub(crate) fn next_action_schema() -> Value {
                 "type": "integer",
                 "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
             },
-            "risky": { "type": "boolean" },
             "why_risky": {
                 "type": "string",
                 "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
-            }
+            },
+            "risky": { "type": "boolean" }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky", "why_risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky"],
         "additionalProperties": false
     })
 }

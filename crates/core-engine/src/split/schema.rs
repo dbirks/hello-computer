@@ -37,6 +37,8 @@ pub(crate) fn planner_schema() -> Value {
         // schema unchanged rather than panicking if that stops being true.
         return schema;
     };
+    // `then` is written last, after every action field, so the top-level
+    // answer keeps the observation-first order and `then` only extends it.
     properties.insert("then".into(), then_schema());
     let Some(required) = schema
         .as_object_mut()
@@ -58,9 +60,10 @@ fn then_schema() -> Value {
 }
 
 /// The follow-up item schema: the direct answer's action fields, minus the
-/// planner's own coordinates and progress note, plus `expect`. Built from
-/// the direct schema, so a new action kind or field needs one change there,
-/// not two.
+/// planner's own coordinates and progress note, plus `expect`. `expect`
+/// leads the item, before the action it gates: what must be visible is
+/// written before what to do about it. Built from the direct schema, so a
+/// new action kind or field needs one change there, not two.
 fn then_item_schema() -> Value {
     let mut item = direct::next_action_schema();
     let Some(object) = item.as_object_mut() else {
@@ -70,7 +73,10 @@ fn then_item_schema() -> Value {
     };
     for field in FOLLOW_UP_EXCLUDED {
         if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
-            properties.remove(field);
+            // shift_remove, not remove: with preserve_order a plain remove
+            // swaps the last entry into the freed spot and scrambles the
+            // written order, which is exactly what this schema must keep.
+            properties.shift_remove(field);
         }
         if let Some(required) = object.get_mut("required").and_then(Value::as_array_mut) {
             required.retain(|name| name.as_str() != Some(field));
@@ -89,7 +95,11 @@ fn then_item_schema() -> Value {
         });
     }
     if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
-        properties.insert(
+        // shift_insert writes `expect` at the front of the key order, so
+        // the server makes the model fill it before the action; a plain
+        // insert would append it after `risky`.
+        properties.shift_insert(
+            0,
             "expect".into(),
             json!({
                 "type": "string",
@@ -98,7 +108,7 @@ fn then_item_schema() -> Value {
         );
     }
     if let Some(required) = object.get_mut("required").and_then(Value::as_array_mut) {
-        required.push(json!("expect"));
+        required.insert(0, json!("expect"));
     }
     item
 }

@@ -432,3 +432,30 @@ pub fn ledger_with(line: &str) -> Ledger {
     ledger.push(line);
     ledger
 }
+
+/// The field names of the first `required` array in `text`, in the order
+/// the text writes them. Reading the list from the serialised text, not
+/// from a parsed `Value`, is the point: it pins the wire order the server
+/// sees.
+pub fn required_fields(text: &str) -> Vec<String> {
+    required_fields_from(text, 0)
+}
+
+/// Like `required_fields`, but skips past byte `from` before looking for
+/// the next `required` array. The split schema has one per level.
+pub fn required_fields_from(text: &str, from: usize) -> Vec<String> {
+    let marker = "\"required\":[";
+    let start = from
+        + text[from..]
+            .find(marker)
+            .unwrap_or_else(|| panic!("no required list after byte {from}"))
+        + marker.len();
+    let end = start
+        + text[start..]
+            .find(']')
+            .unwrap_or_else(|| panic!("the required list at {start} does not close"));
+    // The arrays hold plain strings, so the slice between the brackets
+    // parses as a list; this reads the order, it does not re-derive it.
+    let list = format!("[{}]", &text[start..end]);
+    serde_json::from_str(&list).unwrap()
+}

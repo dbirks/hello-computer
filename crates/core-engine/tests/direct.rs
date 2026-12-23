@@ -192,6 +192,86 @@ async fn maps_every_action_and_builds_strict_request() {
     assert_eq!(schema["properties"]["submit"]["type"], "boolean");
 }
 
+/// serde_json keeps object keys in the order they are written, which is
+/// what experiment 12 relies on: the schema reaches the server with its
+/// properties in written order, so the model fills the answer's fields in
+/// that order. Without the preserve_order feature this round trip would
+/// come back alphabetical.
+#[test]
+fn serde_json_keeps_keys_in_the_order_written() {
+    let value: Value = serde_json::from_str(r#"{"zulu": 1, "alpha": 2}"#).unwrap();
+    assert_eq!(
+        serde_json::to_string(&value).unwrap(),
+        r#"{"zulu":1,"alpha":2}"#
+    );
+}
+
+/// The order the answer fields are written in: what the model observes
+/// first, then the action it chooses. The order is behaviour, not style:
+/// the server makes the model fill the fields in the order the schema
+/// writes them, so the model looks before it chooses.
+const FIELD_ORDER: [&str; 12] = [
+    "seen",
+    "progress",
+    "action",
+    "target",
+    "x",
+    "y",
+    "text",
+    "replace",
+    "submit",
+    "amount",
+    "why_risky",
+    "risky",
+];
+
+#[tokio::test]
+async fn the_request_body_writes_the_answer_fields_in_order() {
+    let model = Arc::new(FakeChatModel::from_json(vec![
+        answer("click", ""),
+        answer("click", ""),
+    ]));
+    let mut policy = DirectPolicy::new(model.clone());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    for _ in 0..2 {
+        policy
+            .next_step(context(&ledger, &frame, &window), &recorder)
+            .await
+            .unwrap();
+    }
+    // The prompt cache needs byte-identical bodies for identical input:
+    // two identical calls must write the same text.
+    let bodies: Vec<String> = model
+        .requests()
+        .iter()
+        .map(|request| serde_json::to_string(&request.schema.as_ref().unwrap().1).unwrap())
+        .collect();
+    assert_eq!(bodies[0], bodies[1]);
+    let body = &bodies[0];
+    // Every property key appears, in this order. Each key is searched as
+    // `"key":` so the entries of the `required` array, which carry the
+    // same names without a colon, cannot match.
+    let mut written_at = 0;
+    for field in FIELD_ORDER {
+        let at = body
+            .find(&format!("\"{field}\":"))
+            .unwrap_or_else(|| panic!("the body does not write {field}"));
+        assert!(
+            at > written_at,
+            "{field} is written at byte {at}, out of order"
+        );
+        written_at = at;
+    }
+    // `required` lists the same fields in the same order.
+    assert_eq!(required_fields(body), FIELD_ORDER);
+}
+
 #[tokio::test]
 async fn scroll_amount_is_chosen_by_the_model_and_defaults_to_five() {
     let at = NormPoint::from_thousandths(250.0, 750.0);
