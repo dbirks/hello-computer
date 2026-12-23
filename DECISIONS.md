@@ -262,3 +262,18 @@ The lesson: an optional field is one the model will skip. The paired calls befor
 Several failed runs repeat an action because nothing on the screen shows that it worked (one song was queued five times). Experiment 17 adds one sentence to the note of a click that repeats an earlier one: same place, same target, and the screen before both clicks looks the same. No prompt rule, nothing blocked. A first version without the screen comparison fired in 38% of old runs, often wrongly; this one fires in 15% of passed runs and 38% of failed ones.
 
 **Test:** all 16 tasks, 3 repeats, two sets, side by side with main (`bdd833f`), and the queue-and-like correction task 5 times. **Kept if** it passes more than main over both sets together, is behind in neither, and does not lose the correction task. An equal result means not kept: code has to earn its place.
+
+## 19. Undo what the user takes back: kept (23 December 2026, 18:55)
+
+Experiment 16b against main, fresh runs of both:
+
+| | Main | With undo |
+|---|---:|---:|
+| The two tasks where something must be undone | 5 of 10 | 6 of 10 |
+| ... runs that left the unwanted result behind | 4 | 0 |
+| The other four correction tasks | 18 of 20 | 19 of 20 |
+| The two regular tasks with corrections | 7 of 10 | 8 of 10 |
+
+It meets the rule of section 15. The gain in passes is within chance; the leftover count is what the change was made for. The remaining failures in the save task are runs that used up their turns before reading the second story.
+
+The two arms ran on the task as changed in the first round (the correction now comes one turn earlier), so these numbers are not compared with that round.
