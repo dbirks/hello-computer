@@ -34,7 +34,7 @@ use zbus::{
 };
 
 use super::{
-    clipboard::{ClipboardRoute, SelectionContent, SETTLE},
+    clipboard::{ClipboardRoute, SETTLE, SelectionContent},
     coords::StreamGeometry,
     input::{Input, RemoteControl, ScrollAxis},
     source::{SessionSource, geometry_handle},
@@ -763,10 +763,7 @@ mod tests {
             .unwrap();
         let value = OwnedVariant::try_from(Variant::Structure(structure)).unwrap();
         let options = options_with_mime_types(value);
-        assert_eq!(
-            portal_mime_types(&options),
-            vec!["text/plain", "text/html"]
-        );
+        assert_eq!(portal_mime_types(&options), vec!["text/plain", "text/html"]);
     }
 
     #[test]
