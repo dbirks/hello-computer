@@ -242,8 +242,17 @@ By the rule of sections 9 and 14, chains do not become the default: they pass fe
 
 The improved version replaces the old split policy on main. Direct is unchanged by it.
 
-**Result of section 15 (18:06):** 20 of 30 for both. Where something must be undone it passed 5 of 10 against 1, elsewhere 15 of 20 against 19. By the rule it is not kept in this form.
+**Result of section 15 (18:02):** 20 of 30 for both. Where something must be undone it passed 5 of 10 against 1, elsewhere 15 of 20 against 19. By the rule it is not kept in this form.
 
 One of the four extra failures comes from the change: it told the agent to discard a half-written draft that only needed another recipient. The others had the same restated goal that main would write. In two runs the correction never arrived, because the agent was done first; that task now sends it one turn earlier.
 
 **Experiment 16b:** only finished results are undone, never drafts or open windows. Same tasks, same rule, fresh runs of both arms.
+
+**Result of section 16 (18:30):** not kept. Set 1: 35 of 48 against 41, and no faster on common tasks (26.8 against 26.7 s). A call took 2.0 s instead of 2.2 s, but a run needed 11.1 calls instead of 9.8. Set 2 was stopped early, because the traces show why it fails:
+
+- **The note became optional, so the model stopped writing it:** 3% of answers instead of 72%. Without notes the agent repeated the same failing search up to nine times.
+- **Coordinates became optional, and risky clicks came without them.** The parser refused those, as it should, but the run ended there, often on the last button.
+
+The lesson: an optional field is one the model will skip. The paired calls before the test compared only actions and missed both problems, because they used first steps only.
+
+**Experiment 10b:** note and coordinates are required again, and `seen` has no word limit. Only `text`, `replace`, `submit`, `amount` and `why_risky` may be left out. Same rule: faster on common tasks and at most 2 of 96 passes behind.
