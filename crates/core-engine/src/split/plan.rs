@@ -29,6 +29,10 @@ pub(crate) struct FollowUp {
     /// True when the planner marked the step risky; the executor drops
     /// these before the decider ever sees them.
     pub risky: bool,
+    /// The model's sentence about what the risky action will do. Risky
+    /// follow-ups never run, so this only ever travels with the planner's
+    /// own action; it is kept here because the direct parser fills it in.
+    pub why_risky: String,
     /// The planner's follow-up answer without `expect`, with placeholder
     /// coordinates. The run rebuilds the action from it through the direct
     /// parser, so a new action kind or field needs no change here.
@@ -49,6 +53,7 @@ impl FollowUp {
                 target: self.target.clone(),
                 note: None,
                 risk: self.risky,
+                why_risky: self.why_risky.clone(),
             });
         }
         let Some(point) = point else {
@@ -166,13 +171,14 @@ fn parse_follow_up(value: &Value) -> Result<FollowUp, ModelError> {
     object.entry("x".to_owned()).or_insert(json!(0));
     object.entry("y".to_owned()).or_insert(json!(0));
     let step = direct::parse_step_value(&answer)?;
-    let (action, target, risky) = match &step {
+    let (action, target, risky, why_risky) = match &step {
         Step::Act {
             action,
             target,
             risk,
+            why_risky,
             ..
-        } => (action.clone(), target.clone(), *risk),
+        } => (action.clone(), target.clone(), *risk, why_risky.clone()),
         // The schema keeps done and ask_user out of the follow-up enum; this
         // guards prose answers. Only a planner call that saw the current
         // screen may end the run.
@@ -193,6 +199,7 @@ fn parse_follow_up(value: &Value) -> Result<FollowUp, ModelError> {
         action,
         target,
         risky,
+        why_risky,
         answer,
         expect,
     })

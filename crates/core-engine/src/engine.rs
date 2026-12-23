@@ -2,6 +2,7 @@
 
 mod action;
 mod control;
+mod details;
 mod fill;
 
 use std::{
@@ -19,10 +20,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::{
     ledger::Ledger,
-    policy::{
-        LastAction, Policy, Step, StepContext, action_label, action_phrase, action_point,
-        confirm_question,
-    },
+    policy::{LastAction, Policy, Step, StepContext, action_label, action_phrase, action_point},
     safety::is_risky,
     screen_diff::{changed_fraction, changed_near, near_block_count},
 };
@@ -155,7 +153,7 @@ impl Engine {
                 PolicyOutcome::Failed(reason) => return failed(io, reason),
             };
 
-            let (action, target, note, risk) = match step {
+            let (action, target, note, risk, why_risky) = match step {
                 Step::Done { message } => {
                     record_frame(io, state.tick, &frame, format!("done: {message}"), None);
                     return SessionStatus::Done { message };
@@ -175,15 +173,25 @@ impl Engine {
                     target,
                     note,
                     risk,
-                } => (action, target, note, risk),
+                    why_risky,
+                } => (action, target, note, risk, why_risky),
             };
 
             if risk || is_risky(&target, &action) {
+                // The question carries the model's sentence and any typed
+                // detail the user never gave, so the approval shows what
+                // will actually happen.
+                let question = details::confirmation_question(
+                    &action,
+                    &target,
+                    risk,
+                    &why_risky,
+                    goal,
+                    &state.user_text,
+                    &state.typed_text,
+                );
                 let confirmation_revision = state.revision;
-                match confirm_risky(
-                    state.tick, &action, &target, commands, io, takeover, &mut state,
-                )
-                .await
+                match confirm_risky(state.tick, &question, commands, io, takeover, &mut state).await
                 {
                     Ok(ConfirmOutcome::Retry) => {
                         state.last_stale_target = None;
@@ -299,6 +307,24 @@ impl Engine {
                     Ok(outcome) => outcome,
                     Err(status) => return status,
                 };
+            // The typed text of this run is what the confirmation checks
+            // against the user's words. An interrupted typing leaves the
+            // part that did land on screen, and so does a fill that stopped
+            // part way; a fill that ran to the end left its whole text.
+            let typed = match (&action, &outcome) {
+                (Action::Type { text }, ActionOutcome::Completed)
+                | (Action::Fill { text, .. }, ActionOutcome::Completed) => Some(text.clone()),
+                (Action::Type { text }, ActionOutcome::Interrupted { typed, .. }) => {
+                    Some(text.chars().take(*typed).collect())
+                }
+                (Action::Fill { text, .. }, ActionOutcome::FillInterrupted { typed, .. }) => {
+                    Some(text.chars().take(*typed).collect())
+                }
+                _ => None,
+            };
+            if let Some(typed) = typed.filter(|typed| !typed.is_empty()) {
+                state.typed_text.push(typed);
+            }
             let took_ms = duration_millis(started.elapsed());
             io.trace(TraceEvent::ActionExec {
                 tick: state.tick,
@@ -805,6 +831,12 @@ struct StepInput<'a> {
 
 struct RunState {
     ledger: Ledger,
+    /// The text typed in this run, for the confirmation to check against
+    /// the user's words.
+    typed_text: Vec<String>,
+    /// The user's own words during the run: corrections and answers.
+    /// Kept apart from the ledger so a compaction cannot lose them.
+    user_text: Vec<String>,
     tick: u32,
     last: Option<LastAction>,
     effort: Effort,
@@ -829,6 +861,8 @@ impl RunState {
             .unwrap_or(now);
         Self {
             ledger: Ledger::new(),
+            typed_text: Vec::new(),
+            user_text: Vec::new(),
             tick: 0,
             last: None,
             effort: Effort::Low,

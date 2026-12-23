@@ -82,6 +82,7 @@ async fn maps_every_action_and_builds_strict_request() {
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Click {
@@ -92,6 +93,7 @@ async fn maps_every_action_and_builds_strict_request() {
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Click {
@@ -102,12 +104,14 @@ async fn maps_every_action_and_builds_strict_request() {
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Hover { at },
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Fill {
@@ -119,6 +123,7 @@ async fn maps_every_action_and_builds_strict_request() {
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Press {
@@ -127,24 +132,28 @@ async fn maps_every_action_and_builds_strict_request() {
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Scroll { at, dx: 0, dy: 5 },
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Scroll { at, dx: 0, dy: -5 },
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Act {
             action: Action::Wait { ms: 1000 },
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         },
         Step::Done {
             message: "all done".into(),
@@ -171,7 +180,13 @@ async fn maps_every_action_and_builds_strict_request() {
     let (name, schema) = request.schema.as_ref().unwrap();
     assert_eq!(name, "next_action");
     assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(schema["required"].as_array().unwrap().len(), 11);
+    assert_eq!(schema["required"].as_array().unwrap().len(), 12);
+    assert!(
+        schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("why_risky"))
+    );
     assert_eq!(schema["properties"]["amount"]["type"], "integer");
     assert_eq!(schema["properties"]["replace"]["type"], "boolean");
     assert_eq!(schema["properties"]["submit"]["type"], "boolean");
@@ -232,6 +247,7 @@ async fn scroll_amount_is_chosen_by_the_model_and_defaults_to_five() {
                     target: "target".into(),
                     note: Some("new fact".into()),
                     risk: false,
+                    why_risky: String::new(),
                 }
             );
         }
@@ -268,6 +284,7 @@ async fn amount_is_ignored_for_other_actions() {
             target: "target".into(),
             note: Some("new fact".into()),
             risk: false,
+            why_risky: String::new(),
         }
     );
 }
@@ -452,6 +469,7 @@ async fn type_answers_become_fills_with_the_flags_from_the_answer() {
                 target: "Search field".into(),
                 note: None,
                 risk: false,
+                why_risky: String::new(),
             }
         );
     }
@@ -490,6 +508,7 @@ async fn the_parser_accepts_answers_that_lack_the_fill_flags() {
             target: "Search field".into(),
             note: None,
             risk: false,
+            why_risky: String::new(),
         }
     );
 }

@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use agent_types::{
-    Action, DesktopBackend, Frame, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent,
+    DesktopBackend, Frame, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent,
 };
 use tokio::sync::{broadcast, mpsc};
 
@@ -63,6 +63,9 @@ pub(crate) fn apply_takeover(
 fn add_user_update(state: &mut RunState, text: String, io: &mut RunIo<'_>) {
     let line = format!("UserUpdate: {text}");
     state.ledger.push(line.clone());
+    // Kept apart from the ledger so a compaction cannot lose the user's
+    // own words: the confirmation checks typed text against them.
+    state.user_text.push(text.clone());
     io.trace(TraceEvent::UserUpdate { text });
     io.trace(TraceEvent::Ledger {
         tick: state.tick,
@@ -184,16 +187,14 @@ pub(crate) async fn wait_for_duration(
 
 pub(crate) async fn confirm_risky(
     tick: u32,
-    action: &Action,
-    target: &str,
+    question: &str,
     commands: &mut mpsc::Receiver<SessionCommand>,
     io: &mut RunIo<'_>,
     takeover: &mut broadcast::Receiver<TakeoverEvent>,
     state: &mut RunState,
 ) -> Result<ConfirmOutcome, SessionStatus> {
-    let question = super::confirm_question(action, target);
     io.status(SessionStatus::AwaitingConfirmation {
-        question: question.clone(),
+        question: question.to_owned(),
     });
     loop {
         tokio::select! {
@@ -224,7 +225,7 @@ pub(crate) async fn confirm_risky(
                     Some(SessionCommand::Confirm { approved }) => {
                         io.trace(TraceEvent::Confirmation {
                             tick,
-                            question: question.clone(),
+                            question: question.to_owned(),
                             approved,
                         });
                         let outcome = if approved {
@@ -235,7 +236,7 @@ pub(crate) async fn confirm_risky(
                         return finish_confirmation(
                             outcome,
                             tick,
-                            &question,
+                            question,
                             commands,
                             takeover,
                             io,
@@ -251,7 +252,7 @@ pub(crate) async fn confirm_risky(
                                 return finish_confirmation(
                                     ConfirmOutcome::Retry,
                                     tick,
-                                    &question,
+                                    question,
                                     commands,
                                     takeover,
                                     io,
@@ -263,7 +264,7 @@ pub(crate) async fn confirm_risky(
                                 return finish_confirmation(
                                     ConfirmOutcome::Retry,
                                     tick,
-                                    &question,
+                                    question,
                                     commands,
                                     takeover,
                                     io,
@@ -272,7 +273,7 @@ pub(crate) async fn confirm_risky(
                             }
                             CommandEffect::Resumed => {
                                 io.status(SessionStatus::AwaitingConfirmation {
-                                    question: question.clone(),
+                                    question: question.to_owned(),
                                 });
                             }
                             CommandEffect::Continue => {}
@@ -325,7 +326,7 @@ fn finish_confirmation(
             Ok(SessionCommand::Confirm { approved }) => {
                 io.trace(TraceEvent::Confirmation {
                     tick,
-                    question: question.into(),
+                    question: question.to_owned(),
                     approved,
                 });
                 outcome = if approved {

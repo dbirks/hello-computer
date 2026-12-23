@@ -49,6 +49,7 @@ pub fn click(target: &str) -> Step {
         target: target.into(),
         note: None,
         risk: false,
+        why_risky: String::new(),
     }
 }
 
@@ -58,6 +59,7 @@ pub fn type_step(text: &str) -> Step {
         target: "text field".into(),
         note: None,
         risk: false,
+        why_risky: String::new(),
     }
 }
 

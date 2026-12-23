@@ -45,6 +45,13 @@ pub enum Step {
         target: String,
         note: Option<String>,
         risk: bool,
+        /// The model's own sentence about what a risky action will do, with
+        /// the recipient, amount or item. Empty when the model gave none or
+        /// did not mark the action risky. It is a claim, not a fact: the
+        /// engine shows it after its own action and target, on one line,
+        /// cut short, so it can inform the confirmation but never replace
+        /// the engine's wording.
+        why_risky: String,
     },
     Done {
         message: String,

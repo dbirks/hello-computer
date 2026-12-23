@@ -1108,9 +1108,9 @@ const DIRECT_PROMPT: &str = r#"You operate a Linux desktop for a user. Each turn
 - "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
-- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide.
+- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
-- For "scroll_down" or "scroll_up", "amount" is how many notches to move, and one notch moves about 120 pixels, so 1 or 2 suits a short list and 8 to 10 suits a long page.
+- For "scroll_down" or "scroll_up", "amount" is notches; one notch is about 120 pixels, so 1 or 2 suits a short list and 8 to 10 a long page.
 
 Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the target."#;
 
@@ -1150,16 +1150,21 @@ fn direct_schema() -> Value {
                 "type": "boolean",
                 "description": "For type only: press Enter after the text is typed. False for every other action."
             },
-            "risky": { "type": "boolean" }
+            "risky": { "type": "boolean" },
+            "why_risky": {
+                "type": "string",
+                "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
+            }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky", "why_risky"],
         "additionalProperties": false
     })
 }
 
 /// The exact split schema: the pinned direct schema plus `then`. The
 /// follow-up items carry the direct answer's action fields, minus the
-/// planner's own coordinates and progress note, plus `expect`.
+/// planner's own coordinates, progress note and risk sentence, plus
+/// `expect`.
 fn split_schema_expected() -> Value {
     let mut schema = direct_schema();
     schema["properties"]["then"] = json!({
@@ -1215,7 +1220,7 @@ async fn split_reuses_the_direct_prompt_layout_and_schema() {
     let frame = frame(0);
     let window = window();
     let last = changed_click();
-    // DirectPolicy answers with its own nine-field schema, which has no
+    // DirectPolicy answers with its own ten-field schema, which has no
     // `then`; SplitPolicy answers with the same fields plus `then`. Both must
     // produce the same step and the same request apart from the schema.
     let mut direct_answer = click_answer(json!(null));
@@ -1302,6 +1307,83 @@ async fn split_reuses_the_direct_prompt_layout_and_schema() {
             text_a(split_request),
             text_b(split_request)
         )
+    );
+}
+
+#[tokio::test]
+async fn the_split_parser_keeps_why_risky_and_still_accepts_old_answers() {
+    let ledger = ledger_with("");
+    let frame = frame(0);
+    let window = window();
+    let recorder = FakeRecorder::default();
+
+    // The planner's risk sentence travels with the step.
+    let mut with_reason = click_answer(json!([]));
+    let object = with_reason.as_object_mut().unwrap();
+    object.insert("risky".to_owned(), json!(true));
+    object.insert(
+        "why_risky".to_owned(),
+        json!("This sends the invoice to accounting@example.com."),
+    );
+    let planner = Arc::new(FakeChatModel::from_json(vec![with_reason, done_answer()]));
+    let mut policy = SplitPolicy::new(
+        planner,
+        Arc::new(ScriptedDecider::new(vec![])),
+        SplitConfig::default(),
+    );
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        step,
+        Step::Act {
+            action: Action::Click {
+                at: NormPoint::new(0.1, 0.2),
+                button: MouseButton::Left,
+                count: 1,
+            },
+            target: "target".into(),
+            note: None,
+            risk: true,
+            why_risky: "This sends the invoice to accounting@example.com.".into(),
+        }
+    );
+
+    // An old answer without the field still parses, with an empty reason.
+    let old = click_answer(json!([]));
+    let planner = Arc::new(FakeChatModel::from_json(vec![old, done_answer()]));
+    let mut policy = SplitPolicy::new(
+        planner,
+        Arc::new(ScriptedDecider::new(vec![])),
+        SplitConfig::default(),
+    );
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    match step {
+        Step::Act { why_risky, .. } => assert!(why_risky.is_empty()),
+        other => panic!("expected an action, got {other:?}"),
+    }
+
+    // A follow-up that repeats the field is accepted: the direct parser
+    // owns the field set, and the sentence simply rides along unused,
+    // because a risky follow-up never runs.
+    let mut item = follow_up("click", "the target");
+    item.as_object_mut()
+        .unwrap()
+        .insert("why_risky".to_owned(), json!("This clicks the target."));
+    let (step, _) = follow_up_step(item, pass()).await;
+    assert!(
+        matches!(
+            step,
+            Step::Act {
+                action: Action::Click { .. },
+                ..
+            }
+        ),
+        "expected a click, got {step:?}"
     );
 }
 

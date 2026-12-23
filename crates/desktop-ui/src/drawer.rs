@@ -280,7 +280,12 @@ pub fn build_confirm() -> ConfirmBar {
     let question = gtk::Label::new(None);
     question.set_hexpand(true);
     question.set_xalign(0.0);
-    question.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    // The question can carry the model's sentence about a risky action and
+    // the details the user never gave, so it runs long: wrap it instead of
+    // cutting it off, and let the bar grow to the text.
+    question.set_wrap(true);
+    question.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    question.set_valign(Align::Center);
 
     let no = gtk::Button::with_label("Don't do it");
     no.set_valign(Align::Center);

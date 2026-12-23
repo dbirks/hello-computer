@@ -651,6 +651,7 @@ fn click_step() -> Step {
         target: "the button".into(),
         note: None,
         risk: false,
+        why_risky: String::new(),
     }
 }
 
@@ -664,6 +665,7 @@ fn risky_click_step() -> Step {
         target: "the delete button".into(),
         note: None,
         risk: true,
+        why_risky: String::new(),
     }
 }
 

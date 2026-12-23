@@ -27,9 +27,9 @@ macro_rules! planner_instructions {
 - "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
-- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide.
+- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
-- For "scroll_down" or "scroll_up", "amount" is how many notches to move, and one notch moves about 120 pixels, so 1 or 2 suits a short list and 8 to 10 suits a long page.
+- For "scroll_down" or "scroll_up", "amount" is notches; one notch is about 120 pixels, so 1 or 2 suits a short list and 8 to 10 a long page.
 
 Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the target."#
     };
@@ -212,9 +212,13 @@ pub(crate) fn next_action_schema() -> Value {
                 "type": "integer",
                 "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
             },
-            "risky": { "type": "boolean" }
+            "risky": { "type": "boolean" },
+            "why_risky": {
+                "type": "string",
+                "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
+            }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky", "why_risky"],
         "additionalProperties": false
     })
 }
@@ -240,6 +244,11 @@ struct NextAction {
     #[serde(default)]
     submit: bool,
     risky: bool,
+    // Same story as amount: the schema requires why_risky, but a prose
+    // answer without it still parses, and an empty reason simply reads as
+    // "no details" at the confirmation.
+    #[serde(default)]
+    why_risky: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -283,6 +292,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             parsed.target,
             note,
             parsed.risky,
+            parsed.why_risky,
         )),
         ActionKind::DoubleClick => Ok(act(
             Action::Click {
@@ -293,6 +303,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             parsed.target,
             note,
             parsed.risky,
+            parsed.why_risky,
         )),
         ActionKind::RightClick => Ok(act(
             Action::Click {
@@ -303,8 +314,15 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             parsed.target,
             note,
             parsed.risky,
+            parsed.why_risky,
         )),
-        ActionKind::Hover => Ok(act(Action::Hover { at }, parsed.target, note, parsed.risky)),
+        ActionKind::Hover => Ok(act(
+            Action::Hover { at },
+            parsed.target,
+            note,
+            parsed.risky,
+            parsed.why_risky,
+        )),
         ActionKind::Type => {
             // Empty text is only meaningful with replace: it clears the field.
             // Without replace there is nothing to type, as before.
@@ -323,6 +341,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
                 parsed.target,
                 note,
                 parsed.risky,
+                parsed.why_risky,
             ))
         }
         ActionKind::Key => {
@@ -340,6 +359,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
                 parsed.target,
                 note,
                 parsed.risky,
+                parsed.why_risky,
             ))
         }
         ActionKind::ScrollDown => Ok(act(
@@ -351,6 +371,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             parsed.target,
             note,
             parsed.risky,
+            parsed.why_risky,
         )),
         ActionKind::ScrollUp => Ok(act(
             Action::Scroll {
@@ -361,12 +382,14 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             parsed.target,
             note,
             parsed.risky,
+            parsed.why_risky,
         )),
         ActionKind::Wait => Ok(act(
             Action::Wait { ms: 1000 },
             parsed.target,
             note,
             parsed.risky,
+            parsed.why_risky,
         )),
         ActionKind::Done => Ok(Step::Done {
             message: message_or_seen(parsed.text, &parsed.seen),
@@ -397,12 +420,19 @@ fn scroll_amount(amount: Option<i64>) -> i32 {
     }
 }
 
-fn act(action: Action, target: String, note: Option<String>, risk: bool) -> Step {
+fn act(
+    action: Action,
+    target: String,
+    note: Option<String>,
+    risk: bool,
+    why_risky: String,
+) -> Step {
     Step::Act {
         action,
         target,
         note,
         risk,
+        why_risky,
     }
 }
 
@@ -453,6 +483,45 @@ mod tests {
             usage: Default::default(),
             latency: Default::default(),
         }
+    }
+
+    #[test]
+    fn why_risky_parses_and_a_missing_one_stays_empty() {
+        // The schema requires why_risky, but an old answer without it must
+        // still parse: the empty string reads as "no details" at the
+        // confirmation.
+        let mut with_reason = response("click", "");
+        with_reason.json.as_mut().unwrap()["why_risky"] =
+            json!("This sends \"Fwd: Invoice 2214\" to accounting@example.com.");
+        match parse_step(&with_reason) {
+            Ok(Step::Act { why_risky, .. }) => assert_eq!(
+                why_risky,
+                "This sends \"Fwd: Invoice 2214\" to accounting@example.com."
+            ),
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+        match parse_step(&response("click", "")) {
+            Ok(Step::Act { why_risky, .. }) => assert!(why_risky.is_empty()),
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
+    fn the_schema_asks_for_why_risky() {
+        let schema = next_action_schema();
+        let description = schema["properties"]["why_risky"]["description"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(description.contains("recipient"), "{description}");
+        assert!(description.contains("Otherwise empty"), "{description}");
+        assert!(
+            schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("why_risky"))
+        );
     }
 
     #[test]

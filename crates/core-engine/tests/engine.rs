@@ -9,8 +9,8 @@ use std::{
 };
 
 use agent_types::{
-    Action, Effort, ModelError, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent,
-    TraceEvent,
+    Action, Effort, ModelError, MouseButton, SessionCommand, SessionEvent, SessionStatus,
+    TakeoverEvent, TraceEvent,
 };
 use common::*;
 use core_engine::{DirectPolicy, Engine, EngineConfig, Step};
@@ -43,12 +43,28 @@ fn spawn_run(
     broadcast::Receiver<SessionEvent>,
     ScriptedPolicy,
 ) {
+    spawn_run_goal(backend, policy, recorder, config, "test goal")
+}
+
+fn spawn_run_goal(
+    backend: Arc<FakeBackend>,
+    policy: ScriptedPolicy,
+    recorder: Arc<FakeRecorder>,
+    config: EngineConfig,
+    goal: &str,
+) -> (
+    JoinHandle<SessionStatus>,
+    mpsc::Sender<SessionCommand>,
+    broadcast::Receiver<SessionEvent>,
+    ScriptedPolicy,
+) {
     let policy_handle = policy.clone();
     let (command_tx, mut command_rx) = mpsc::channel(16);
     let (event_tx, event_rx) = broadcast::channel(128);
+    let goal = goal.to_owned();
     let handle = tokio::spawn(async move {
         let mut engine = Engine::new(backend, Box::new(policy), recorder, config);
-        engine.run("test goal", &mut command_rx, &event_tx).await
+        engine.run(&goal, &mut command_rx, &event_tx).await
     });
     (handle, command_tx, event_rx, policy_handle)
 }
@@ -215,6 +231,368 @@ async fn risky_step_can_be_rejected() {
         note.as_ref()
             .is_some_and(|note| note.banner.contains("refused"))
     }));
+}
+
+fn type_step_risky(text: &str) -> Step {
+    Step::Act {
+        action: Action::Type { text: text.into() },
+        target: "To field".into(),
+        note: None,
+        risk: false,
+        why_risky: String::new(),
+    }
+}
+
+fn send_step(why_risky: &str) -> Step {
+    Step::Act {
+        action: Action::Click {
+            at: point(),
+            button: MouseButton::Left,
+            count: 1,
+        },
+        target: "Send button".into(),
+        note: None,
+        risk: true,
+        why_risky: why_risky.into(),
+    }
+}
+
+async fn awaiting_question(events: &mut broadcast::Receiver<SessionEvent>) -> String {
+    match wait_for_status(events, |status| {
+        matches!(status, SessionStatus::AwaitingConfirmation { .. })
+    })
+    .await
+    {
+        SessionStatus::AwaitingConfirmation { question } => question,
+        other => panic!("expected a confirmation, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_confirmation_shows_the_sentence_and_flags_text_the_user_never_gave() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![
+        Ok(type_step_risky("accounting@example.com")),
+        Ok(send_step(
+            "This sends \"Fwd: Invoice 2214\" to accounting@example.com.",
+        )),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    let question = awaiting_question(&mut events).await;
+    assert_eq!(
+        question,
+        "Confirm click \"Send button\"? This sends \"Fwd: Invoice 2214\" to \
+         accounting@example.com. Not from you: accounting@example.com."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    // The trace's confirmation event carries the full question.
+    assert!(recorder.events().iter().any(|event| matches!(
+        event,
+        TraceEvent::Confirmation { question: traced, approved: true, .. } if traced == &question
+    )));
+}
+
+#[tokio::test]
+async fn an_engine_marked_risk_shows_no_details() {
+    // "Send button" is risky by the engine's own word list; the model did
+    // not mark it and gave no sentence.
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(click("Send button")), Ok(done())]);
+    let (handle, commands, mut events, _) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), config());
+    let question = awaiting_question(&mut events).await;
+    assert_eq!(
+        question,
+        "Confirm click \"Send button\"? The agent gave no details."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+}
+
+#[tokio::test]
+async fn an_address_from_the_goal_is_not_flagged() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![
+        Ok(type_step_risky("accounting@example.com")),
+        Ok(send_step(
+            "This sends the report to accounting@example.com.",
+        )),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) = spawn_run_goal(
+        backend,
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+        "Email accounting@example.com that the report is ready",
+    );
+    let question = awaiting_question(&mut events).await;
+    assert_eq!(
+        question,
+        "Confirm click \"Send button\"? This sends the report to accounting@example.com."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+}
+
+#[tokio::test]
+async fn a_correction_that_gives_the_address_removes_the_warning() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    // The first call is slow and expendable: the correction lands during
+    // it, so the replanned steps run with the user's words on file.
+    let policy = ScriptedPolicy::new(vec![
+        Ok(click("stale field")),
+        Ok(type_step_risky("accounting@example.com")),
+        Ok(send_step(
+            "This sends the report to accounting@example.com.",
+        )),
+        Ok(done()),
+    ])
+    .with_delay(Duration::from_secs(60));
+    let (handle, commands, mut events, _) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    commands
+        .send(SessionCommand::Correct {
+            text: "send it to accounting@example.com".into(),
+        })
+        .await
+        .unwrap();
+    let question = awaiting_question(&mut events).await;
+    assert_eq!(
+        question,
+        "Confirm click \"Send button\"? This sends the report to accounting@example.com."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    // The stale click never ran; the address was typed and then sent.
+    let actions = backend.actions();
+    assert!(matches!(actions.first(), Some(Action::Type { .. })));
+    assert!(matches!(actions.last(), Some(Action::Click { .. })));
+}
+
+#[tokio::test]
+async fn a_risky_fill_shows_its_text_and_flags_a_missing_recipient() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![
+        Ok(Step::Act {
+            action: Action::Fill {
+                at: point(),
+                text: "accounting@example.com".into(),
+                replace: false,
+                submit: true,
+            },
+            target: "To field".into(),
+            note: None,
+            risk: true,
+            why_risky: "This sends \"Fwd: Invoice 2214\" to accounting@example.com.".into(),
+        }),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    let question = awaiting_question(&mut events).await;
+    // The base question already shows the fill's text; the model's sentence
+    // follows; the address the user never gave is listed last.
+    assert_eq!(
+        question,
+        "Confirm filling \"To field\" with \"accounting@example.com\" and pressing Enter? \
+         This sends \"Fwd: Invoice 2214\" to accounting@example.com. \
+         Not from you: accounting@example.com."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    // The fill ran after the approval: the click, the two typed chunks and
+    // the Enter.
+    let actions = backend.actions();
+    assert!(matches!(actions.first(), Some(Action::Click { .. })));
+    assert!(matches!(actions.last(), Some(Action::Press { .. })));
+}
+
+#[tokio::test]
+async fn text_a_fill_typed_counts_as_typed_text() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![
+        Ok(Step::Act {
+            action: Action::Fill {
+                at: point(),
+                text: "accounting@example.com".into(),
+                replace: false,
+                submit: false,
+            },
+            target: "To field".into(),
+            note: None,
+            risk: false,
+            why_risky: String::new(),
+        }),
+        Ok(send_step(
+            "This sends the report to accounting@example.com.",
+        )),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    // The fill ran without confirmation; the risky click that follows sees
+    // the address in the text the fill typed.
+    let question = awaiting_question(&mut events).await;
+    assert_eq!(
+        question,
+        "Confirm click \"Send button\"? This sends the report to accounting@example.com. \
+         Not from you: accounting@example.com."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+}
+
+#[tokio::test]
+async fn a_partial_fill_counts_only_the_characters_it_typed() {
+    let backend = Arc::new(FakeBackend::new(0));
+    // Each typed chunk is slow, so a correction lands between chunks.
+    backend.set_type_delay(Duration::from_millis(150), 0);
+    // 55 characters: chunks of 20, 20 and 15. The address only becomes
+    // whole within the second chunk.
+    let text = "please use accounting@example.com as the address";
+    let policy = ScriptedPolicy::new(vec![
+        Ok(Step::Act {
+            action: Action::Fill {
+                at: point(),
+                text: text.into(),
+                replace: false,
+                submit: true,
+            },
+            target: "To field".into(),
+            note: None,
+            risk: false,
+            why_risky: String::new(),
+        }),
+        Ok(send_step(
+            "This sends the report to accounting@example.com.",
+        )),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        // The click and the first chunk are on the backend; the second
+        // chunk is slow, so the correction lands while it runs.
+        while backend.actions().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    commands
+        .send(SessionCommand::Correct {
+            text: "stop".into(),
+        })
+        .await
+        .unwrap();
+    // The fill stopped after 20 characters, and those 20 do not carry a
+    // whole address, so the risky click's question stays quiet about it.
+    let question = awaiting_question(&mut events).await;
+    assert_eq!(
+        question,
+        "Confirm click \"Send button\"? This sends the report to accounting@example.com."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+}
+
+#[tokio::test]
+async fn a_partial_fill_that_typed_the_address_counts_it() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_type_delay(Duration::from_millis(150), 0);
+    let text = "please use accounting@example.com as the address";
+    let policy = ScriptedPolicy::new(vec![
+        Ok(Step::Act {
+            action: Action::Fill {
+                at: point(),
+                text: text.into(),
+                replace: false,
+                submit: true,
+            },
+            target: "To field".into(),
+            note: None,
+            risk: false,
+            why_risky: String::new(),
+        }),
+        Ok(send_step(
+            "This sends the report to accounting@example.com.",
+        )),
+        Ok(done()),
+    ]);
+    let (handle, commands, mut events, _) = spawn_run(
+        backend.clone(),
+        policy,
+        Arc::new(FakeRecorder::default()),
+        config(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        // The click and both first chunks are on the backend; the third is
+        // slow, so the correction lands while it runs.
+        while backend.actions().len() < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    commands
+        .send(SessionCommand::Correct {
+            text: "stop".into(),
+        })
+        .await
+        .unwrap();
+    // The fill stopped after 40 characters, and those carry the whole
+    // address, so the risky click's question flags it.
+    let question = awaiting_question(&mut events).await;
+    assert_eq!(
+        question,
+        "Confirm click \"Send button\"? This sends the report to accounting@example.com. \
+         Not from you: accounting@example.com."
+    );
+    commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
 }
 
 #[tokio::test]
@@ -731,6 +1109,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             target: "Search products field".into(),
             note: None,
             risk: false,
+            why_risky: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Press {
@@ -739,6 +1118,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             target: "search input".into(),
             note: None,
             risk: false,
+            why_risky: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Scroll {
@@ -749,6 +1129,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             target: "State dropdown list".into(),
             note: None,
             risk: false,
+            why_risky: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Type {
@@ -757,12 +1138,14 @@ async fn ledger_names_what_was_typed_and_pressed() {
             target: "message field".into(),
             note: None,
             risk: false,
+            why_risky: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Hover { at: point() },
             target: "cart icon".into(),
             note: None,
             risk: false,
+            why_risky: String::new(),
         }),
         Ok(done()),
     ]);
@@ -842,6 +1225,7 @@ fn fill_step_at(text: &str, replace: bool, submit: bool, target: &str, risk: boo
         target: target.into(),
         note: None,
         risk,
+        why_risky: String::new(),
     }
 }
 
