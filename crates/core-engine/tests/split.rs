@@ -177,7 +177,16 @@ fn ctx<'a>(
         window: Some(window),
         tick,
         last,
+        loop_note: None,
         effort: Effort::Low,
+    }
+}
+
+/// The same context with a loop note attached.
+fn ctx_with_note<'a>(base: StepContext<'a>, note: &'a str) -> StepContext<'a> {
+    StepContext {
+        loop_note: Some(note),
+        ..base
     }
 }
 
@@ -378,6 +387,36 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
             .count(),
         2
     );
+}
+
+#[tokio::test]
+async fn the_loop_note_reaches_the_planner_tail_and_the_decider_state() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        click_answer(json!([type_follow_up("the reply field", "Noon works")])),
+        done_answer(),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![pass()]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    let note = "You have been on this exact screen 1 time before.";
+
+    // Tick 1: the planner call carries the note in its volatile tail, the
+    // part after the ledger; the cached prefix must stay clean.
+    let first_ctx = ctx_with_note(ctx(&ledger, &frame, &window, 1, None), note);
+    policy.next_step(first_ctx, &recorder).await.unwrap();
+    assert!(text_b(&planner.requests()[0]).contains(note));
+    assert!(!text_a(&planner.requests()[0]).contains(note));
+
+    // Tick 2: the follow-up runs after one decider check, and the decider
+    // sees the note in its state string too.
+    let last = changed_click();
+    let second_ctx = ctx_with_note(ctx(&ledger, &frame, &window, 2, Some(&last)), note);
+    policy.next_step(second_ctx, &recorder).await.unwrap();
+    assert_eq!(decider.requests().len(), 1);
+    assert!(decider.requests()[0].state.contains(note));
 }
 
 /// Runs one doubt case: the planner answers with an action plus one

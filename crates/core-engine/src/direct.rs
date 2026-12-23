@@ -84,7 +84,7 @@ impl Policy for DirectPolicy {
         recorder: &dyn Recorder,
     ) -> Result<Step, ModelError> {
         let text_a = goal_and_ledger(ctx.goal, ctx.ledger);
-        let text_b = volatile_tail(ctx.window, ctx.last);
+        let text_b = volatile_tail(ctx.window, ctx.last, ctx.loop_note);
         let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
         recorder.record(&TraceEvent::PlannerRequest {
             tick: ctx.tick,
@@ -154,11 +154,22 @@ pub(crate) fn goal_and_ledger(goal: &str, ledger: &Ledger) -> String {
 }
 
 // Shared with SplitPolicy; the tail stays byte-identical.
-pub(crate) fn volatile_tail(window: Option<&WindowInfo>, last: Option<&LastAction>) -> String {
+pub(crate) fn volatile_tail(
+    window: Option<&WindowInfo>,
+    last: Option<&LastAction>,
+    loop_note: Option<&str>,
+) -> String {
     let window = window
         .map(|window| format!("Window: {}", window.title))
         .unwrap_or_else(|| "Window: unknown".into());
-    format!("{}\n{}", window, last_action_line(last))
+    let mut tail = format!("{}\n{}", window, last_action_line(last));
+    // The loop note belongs to the volatile tail only: the system prompt and
+    // the goal-and-ledger prefix stay the same for every turn.
+    if let Some(note) = loop_note {
+        tail.push('\n');
+        tail.push_str(note);
+    }
+    tail
 }
 
 // Shared with SplitPolicy.

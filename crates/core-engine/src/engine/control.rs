@@ -26,6 +26,10 @@ pub(crate) fn apply_command(
         SessionCommand::Cancel => CommandEffect::Cancelled,
         SessionCommand::Correct { text } => {
             add_user_update(state, text, io);
+            // The instructions changed, so the screens seen so far no longer
+            // apply: the repeat counts and notes start again.
+            state.loops.reset();
+            state.loop_note = None;
             state.paused = false;
             state.revision = state.revision.saturating_add(1);
             io.status(SessionStatus::Running);

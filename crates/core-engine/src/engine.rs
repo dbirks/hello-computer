@@ -3,6 +3,7 @@
 mod action;
 mod control;
 mod fill;
+mod loops;
 
 use std::{
     fmt,
@@ -31,6 +32,7 @@ use control::{
     ConfirmOutcome, apply_command, apply_takeover, capture_with_controls, confirm_risky,
     push_ledger, settle, wait_until_resumed,
 };
+use loops::{LoopMemory, tried_phrase};
 
 pub struct Engine {
     backend: Arc<dyn DesktopBackend>,
@@ -123,6 +125,10 @@ impl Engine {
                 Ok(frame) => frame,
                 Err(status) => return status,
             };
+            // Loop detection reads pixels only. The note reaches the model
+            // through the volatile tail, never the ledger or the system
+            // prompt, and never stops the run.
+            state.loop_note = state.loops.observe(&frame.image);
             let window =
                 match tokio::time::timeout_at(state.deadline, self.backend.active_window()).await {
                     Ok(Ok(window)) => window,
@@ -336,6 +342,7 @@ impl Engine {
                 state.tick = state.tick.saturating_add(1);
                 continue;
             }
+            state.loops.record(&tried_phrase(&action, &target));
 
             let (after, changed) = match settle(
                 &self.backend,
@@ -384,6 +391,9 @@ impl Engine {
             // for that future so the ledger can be updated immediately afterward.
             let ledger_snapshot = state.ledger.clone();
             let last_snapshot = state.last.clone();
+            // Snapshot too: a correction that arrives mid-call clears the
+            // note, and the retry must rebuild the context without it.
+            let loop_snapshot = state.loop_note.clone();
             let ctx = StepContext {
                 goal,
                 ledger: &ledger_snapshot,
@@ -392,6 +402,7 @@ impl Engine {
                 tick: state.tick,
                 last: last_snapshot.as_ref(),
                 effort: state.effort,
+                loop_note: loop_snapshot.as_deref(),
             };
             let recorder = EventRecorder {
                 recorder: Arc::clone(&self.recorder),
@@ -814,6 +825,8 @@ struct RunState {
     previous_mistake: Option<Mistake>,
     refusals: Vec<Refusal>,
     last_stale_target: Option<String>,
+    loops: LoopMemory,
+    loop_note: Option<String>,
     revision: u64,
     paused: bool,
     commands_open: bool,
@@ -838,6 +851,8 @@ impl RunState {
             previous_mistake: None,
             refusals: Vec::new(),
             last_stale_target: None,
+            loops: LoopMemory::default(),
+            loop_note: None,
             revision: 0,
             paused: false,
             commands_open: true,

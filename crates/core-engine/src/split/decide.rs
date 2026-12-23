@@ -30,13 +30,19 @@ pub(crate) fn request(ctx: &StepContext<'_>, follow_up: &FollowUp) -> DecisionRe
     } else {
         format!(" on \"{}\"", follow_up.target)
     };
-    let state = format!(
+    let mut state = format!(
         "Goal: {}\nWindow: {}\nFollow-up: {}{target_part}\nExpected before: {}",
         ctx.goal,
         window,
         crate::policy::action_label(&follow_up.action),
         follow_up.expect
     );
+    // The loop note reaches the decider too. It belongs to this per-step
+    // request only, never to a cached prefix.
+    if let Some(note) = ctx.loop_note {
+        state.push('\n');
+        state.push_str(note);
+    }
     let mut questions = vec![Question {
         name: "expect".into(),
         instructions: format!(

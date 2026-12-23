@@ -44,6 +44,7 @@ fn context<'a>(
         tick: 0,
         last: None,
         effort: Effort::Low,
+        loop_note: None,
     }
 }
 
@@ -320,6 +321,56 @@ async fn text_a_is_prefix_stable_as_ledger_grows() {
         second.starts_with(&first),
         "{first:?} is not a prefix of {second:?}"
     );
+}
+
+#[tokio::test]
+async fn the_loop_note_is_part_of_the_volatile_tail_only() {
+    let note = "You have been on this exact screen 2 times before. From here you already tried: click \"Reply button\".";
+    let model = Arc::new(FakeChatModel::from_json(vec![
+        answer("done", "one"),
+        answer("done", "two"),
+    ]));
+    let mut policy = DirectPolicy::new(model.clone());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    // First call without a note, then one with it.
+    policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    let mut ctx = context(&ledger, &frame, &window);
+    ctx.loop_note = Some(note);
+    policy.next_step(ctx, &recorder).await.unwrap();
+
+    let requests = model.requests();
+    let plain_tail = text_b(&requests[0]);
+    let noted_tail = text_b(&requests[1]);
+    assert!(!plain_tail.contains("been on this exact screen"));
+    assert!(noted_tail.contains(note));
+    // The note is appended to the tail, so the prefix stays cacheable.
+    assert!(noted_tail.starts_with(&format!("{plain_tail}\n{note}")));
+    // System prompt and goal-and-ledger text do not change.
+    assert_eq!(
+        text_a(&requests[1]),
+        text_a(&requests[0]),
+        "the goal-and-ledger text changed"
+    );
+    match &requests[1].turns[0].parts[0] {
+        ChatPart::Text(text) => assert_eq!(text, core_engine::direct::SYSTEM_PROMPT),
+        ChatPart::Image(_) => panic!("the system turn was an image"),
+    }
+}
+
+fn text_b(request: &agent_types::ChatRequest) -> String {
+    match &request.turns[1].parts[1] {
+        ChatPart::Text(text) => text.clone(),
+        ChatPart::Image(_) => panic!("text B was an image"),
+    }
 }
 
 #[tokio::test]

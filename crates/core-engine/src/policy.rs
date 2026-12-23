@@ -35,6 +35,10 @@ pub struct StepContext<'a> {
     pub tick: u32,
     pub last: Option<&'a LastAction>,
     pub effort: Effort,
+    /// One line for the volatile tail when the current screen matches an
+    /// earlier one and says what was already tried from here. `None` on a
+    /// first visit, after a reset, or whenever the screen is new.
+    pub loop_note: Option<&'a str>,
 }
 
 /// A decision made by a policy.

@@ -280,6 +280,7 @@ impl Recorder for FakeRecorder {
 pub struct PolicyCall {
     pub ledger: String,
     pub effort: Effort,
+    pub loop_note: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -287,6 +288,7 @@ pub struct ScriptedPolicy {
     responses: Arc<Mutex<VecDeque<Result<Step, ModelError>>>>,
     calls: Arc<Mutex<Vec<PolicyCall>>>,
     delay: Duration,
+    delayed_call: usize,
 }
 
 impl ScriptedPolicy {
@@ -304,11 +306,21 @@ impl ScriptedPolicy {
             responses: Arc::new(Mutex::new(responses.into())),
             calls: Arc::new(Mutex::new(Vec::new())),
             delay: Duration::ZERO,
+            delayed_call: 0,
         }
     }
 
     pub fn with_delay(mut self, delay: Duration) -> Self {
         self.delay = delay;
+        self.delayed_call = 0;
+        self
+    }
+
+    /// Makes the call at `call_index` slow, so a command can arrive while it
+    /// is in flight.
+    pub fn with_delay_on(mut self, delay: Duration, call_index: usize) -> Self {
+        self.delay = delay;
+        self.delayed_call = call_index;
         self
     }
 
@@ -337,8 +349,9 @@ impl Policy for ScriptedPolicy {
         self.calls.lock().unwrap().push(PolicyCall {
             ledger: ctx.ledger.render(),
             effort: ctx.effort,
+            loop_note: ctx.loop_note.map(str::to_owned),
         });
-        if call_index == 0 && !self.delay.is_zero() {
+        if call_index == self.delayed_call && !self.delay.is_zero() {
             tokio::time::sleep(self.delay).await;
         }
         match response {

@@ -1162,3 +1162,191 @@ async fn a_fill_that_does_not_submit_is_never_gated() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_repeated_screen_gets_a_note_on_each_return() {
+    // The fake backend flips the frame after every action, so the screens
+    // alternate A, B, A, B, ... Every tick after the first two is a return
+    // to a screen the policy has already seen: a return needs a departure,
+    // and the other screen is the departure.
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![
+        Ok(click("Compose button")),
+        Ok(click("Compose button")),
+        Ok(click("Compose button")),
+        Ok(click("Compose button")),
+        Ok(click("Compose button")),
+        Ok(done()),
+    ]);
+    let (handle, _commands, _events, policy_handle) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), config());
+    assert_eq!(
+        finish(handle).await,
+        SessionStatus::Done {
+            message: "finished".into()
+        }
+    );
+    let calls = policy_handle.calls();
+    assert_eq!(calls.len(), 6);
+    // The first visit to each screen carries no note.
+    assert_eq!(calls[0].loop_note, None);
+    assert_eq!(calls[1].loop_note, None);
+    // The first return states facts only; later returns add the advice.
+    assert_eq!(
+        calls[2].loop_note.as_deref(),
+        Some(
+            "You have been on this exact screen 1 time before. \
+             From here you already tried: click \"Compose button\"."
+        )
+    );
+    assert_eq!(
+        calls[3].loop_note.as_deref(),
+        Some(
+            "You have been on this exact screen 1 time before. \
+             From here you already tried: click \"Compose button\"."
+        )
+    );
+    assert_eq!(
+        calls[4].loop_note.as_deref(),
+        Some(
+            "You have been on this exact screen 2 times before. \
+             From here you already tried: click \"Compose button\". \
+             None of these finished the goal. Try something else, or use \"ask_user\" \
+             if the goal cannot be done with what you can see."
+        )
+    );
+    assert_eq!(
+        calls[5].loop_note.as_deref(),
+        Some(
+            "You have been on this exact screen 2 times before. \
+             From here you already tried: click \"Compose button\". \
+             None of these finished the goal. Try something else, or use \"ask_user\" \
+             if the goal cannot be done with what you can see."
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_correction_resets_the_repeat_counts() {
+    // The frames alternate A, B, A, B, ... so the third call is the first
+    // return and carries a note; the correction must clear the memory.
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![
+        Ok(click("Compose button")),
+        Ok(click("Compose button")),
+        Ok(click("Compose button")),
+        Ok(click("Compose button")),
+        Ok(done()),
+    ])
+    .with_delay_on(Duration::from_millis(300), 2);
+    let (handle, commands, _events, policy_handle) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), config());
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while policy_handle.calls().len() < 3 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    commands
+        .send(SessionCommand::Correct {
+            text: "do something else".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        finish(handle).await,
+        SessionStatus::Done {
+            message: "finished".into()
+        }
+    );
+    let calls = policy_handle.calls();
+    // The two first visits carry no note, the first return does ...
+    assert_eq!(calls[0].loop_note, None);
+    assert_eq!(calls[1].loop_note, None);
+    assert!(
+        calls[2]
+            .loop_note
+            .as_deref()
+            .is_some_and(|note| note.contains("1 time before"))
+    );
+    // ... but its retry and every later call start from a cleared memory.
+    assert_eq!(calls[3].loop_note, None);
+    assert_eq!(calls[4].loop_note, None);
+}
+
+#[tokio::test]
+async fn a_repeated_search_notes_the_fill_on_the_catalogue_and_the_clear_on_the_results() {
+    // The cycle from the real traces: fill a search, get "no matches", clear
+    // the filters, fill the same search again. The catalogue screen and the
+    // results screen each come back, and each note lists what was tried
+    // there: the fill on the catalogue, the Clear filters click on the
+    // results.
+    let backend = Arc::new(FakeBackend::new(0));
+    // A fill runs as click, two typing chunks and Enter: four backend calls,
+    // so the frame queue needs one entry per call. The catalogue is the
+    // black frame, the results screen the white one.
+    backend.set_change_on_action(false);
+    let catalogue = frame(0);
+    let results = frame(255);
+    backend.set_action_frames(vec![
+        results.clone(),
+        results.clone(),
+        results.clone(),
+        results.clone(),
+        catalogue.clone(),
+        results.clone(),
+        results.clone(),
+        results.clone(),
+        results.clone(),
+    ]);
+    let policy = ScriptedPolicy::new(vec![
+        Ok(fill_step_at(
+            "Woven Wool Throw in Fern",
+            false,
+            true,
+            "Search products field",
+            false,
+        )),
+        Ok(click("Clear filters button")),
+        Ok(fill_step_at(
+            "Woven Wool Throw in Fern",
+            false,
+            true,
+            "Search products field",
+            false,
+        )),
+        Ok(done()),
+    ]);
+    let (handle, _commands, _events, policy_handle) =
+        spawn_run(backend, policy, Arc::new(FakeRecorder::default()), config());
+    assert_eq!(
+        finish(handle).await,
+        SessionStatus::Done {
+            message: "finished".into()
+        }
+    );
+    let calls = policy_handle.calls();
+    assert_eq!(calls.len(), 4);
+    // First visit to each screen: no note.
+    assert_eq!(calls[0].loop_note, None);
+    assert_eq!(calls[1].loop_note, None);
+    // Back on the catalogue: the note lists the search already tried there,
+    // in the ledger's own fill wording.
+    assert_eq!(
+        calls[2].loop_note.as_deref(),
+        Some(
+            "You have been on this exact screen 1 time before. \
+             From here you already tried: filled \"Search products field\" \
+             with \"Woven Wool Throw in Fern\" and pressed Enter."
+        )
+    );
+    // Back on the results screen: the note lists the Clear filters click.
+    assert_eq!(
+        calls[3].loop_note.as_deref(),
+        Some(
+            "You have been on this exact screen 1 time before. \
+             From here you already tried: click \"Clear filters button\"."
+        )
+    );
+}
