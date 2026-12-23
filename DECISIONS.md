@@ -185,3 +185,16 @@ By the rule in section 9, chains do not become the default. The rule needs both 
 **The second look was a mistake.** Waiting half a second and asking Valen again let the step go ahead 2 times out of 46. The other 44 only cost time, about two seconds each. It goes.
 
 **Next, experiment 15:** run the first action as soon as it is written, while Mistral is still writing the rest, and ask for shorter plans. An estimate from these numbers: if the extra writing time disappears completely, chains would need about 15% less model time than direct. That is the most to expect, so this is the deciding attempt. The stop rule in section 9 stays.
+
+## 13. Restating the goal after a correction: ahead twice, one more check (23 December 2026, 16:22)
+
+On the two tasks with a correction, 12 repeats each, side by side:
+
+| Set | Main | Goal restated |
+|---|---:|---:|
+| 1 | 12 of 24 | 18 of 24 |
+| 2 | 15 of 24 | 16 of 24 |
+
+Nearly all of the gain is on one task (11 against 5 of 24), and the second set was much closer than the first. Two tasks are too few to generalise from, so six new correction tasks on all four sites were written by a worker who did not work on this change. They run now, 4 repeats each.
+
+**Rule, set before the results:** keep it if it is not behind on the six new tasks. Runs without a correction send exactly the same prompt as before (pinned by a test), so other tasks cannot get worse.
