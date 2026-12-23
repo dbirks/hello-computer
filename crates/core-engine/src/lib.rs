@@ -6,8 +6,10 @@ pub mod ledger;
 pub mod policy;
 pub mod safety;
 pub mod screen_diff;
+pub mod split;
 
 pub use direct::DirectPolicy;
 pub use engine::{Engine, EngineConfig};
 pub use ledger::Ledger;
 pub use policy::{LastAction, Policy, Step, StepContext};
+pub use split::{SplitConfig, SplitPolicy};
