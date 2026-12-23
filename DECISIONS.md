@@ -182,4 +182,6 @@ By the rule in section 9, chains do not become the default. The rule needs both 
 
 **Where chains work:** steps that stay on one screen. At checkout one call filled in four fields. **Where they break:** steps after a page change or a popup, where Mistral describes a screen it has not seen.
 
+**The second look was a mistake.** Waiting half a second and asking Valen again let the step go ahead 2 times out of 46. The other 44 only cost time, about two seconds each. It goes.
+
 **Next, experiment 15:** run the first action as soon as it is written, while Mistral is still writing the rest, and ask for shorter plans. An estimate from these numbers: if the extra writing time disappears completely, chains would need about 15% less model time than direct. That is the most to expect, so this is the deciding attempt. The stop rule in section 9 stays.
