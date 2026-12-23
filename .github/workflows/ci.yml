@@ -1,5 +1,7 @@
 name: CI
 
+# Only GitHub's own actions, pinned to a commit. Other tools come from scripts/ci-tools.sh.
+
 on:
   push:
     branches: [main]
@@ -16,21 +18,30 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libpipewire-0.3-dev libclang-dev
       # rustup reads rust-toolchain.toml, so CI uses the same compiler as everyone else.
-      - run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2.9.3
-      - uses: taiki-e/install-action@v2.91.7
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          tool: just@1.59.0,cargo-deny@0.22.3
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: Install just and cargo-deny
+        run: scripts/ci-tools.sh
       - run: just check
 
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact
+          persist-credentials: false
+      - run: just=$(mktemp -d) && scripts/ci-tools.sh "$just" && PATH="$just:$PATH" just secrets
