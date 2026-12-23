@@ -139,3 +139,15 @@ Section 5 says Valen had its fair test. That was wrong. The user asked whether w
 **Measured.** Passes; time per task, on tasks that both arms pass; Mistral calls per run; real follow-ups run, with waits counted apart; why chains stopped; wrong or unwanted actions. Results are also given for the 12 tasks not used in tuning.
 
 **Rule.** Chains become the default only if, in both sets, they are faster on the common tasks and pass no fewer tasks than `direct`, with no new unwanted sends, orders or deletions. If they are faster but pass fewer, they stay an option and the failures decide the next change. Runs where Valen was down do not count.
+
+**Added at 14:20, still before the first run, after a second opinion from Gemini 4 Neon:**
+
+| Advice | Decision |
+|---|---|
+| Timing only the tasks both arms pass hides slow failures | Accepted: median, slowest tenth and total time over all runs are reported too |
+| Set a point for giving up | Accepted: under 10% less total time, or under 0.35 real follow-ups per Mistral call, means this form of chaining is not worth its complexity. The tuning run was at 0.32 |
+| Run the first action while Mistral is still writing the follow-ups | Best next change. Measured after this test, not mixed into it |
+| Give Mistral only a short subgoal and let Valen drive | Not now. It makes Valen choose actions, which the spec rules out |
+| Mix the order of the arms at random | Rejected: both arms run at the same time, so they share the load |
+
+Another project was load-testing a model server on the same cluster at 14:10. Both arms would feel that equally, but absolute times may be higher than usual.
