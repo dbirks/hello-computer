@@ -10,7 +10,7 @@ use crate::policy::{Policy, Step, StepContext};
 
 use super::{
     SplitConfig, executor,
-    plan::{FollowUp, PlanState, SYSTEM_PROMPT},
+    plan::{Alternative, FollowUp, PlanState, SYSTEM_PROMPT},
 };
 
 pub struct SplitPolicy {
@@ -59,6 +59,10 @@ impl SplitPolicy {
             .map_or(&[], |plan| plan.follow_ups.as_slice())
     }
 
+    pub(crate) fn plan(&self) -> Option<&PlanState> {
+        self.plan.as_ref()
+    }
+
     pub(crate) fn clear_follow_ups(&mut self) {
         if let Some(plan) = self.plan.as_mut() {
             plan.follow_ups.clear();
@@ -70,9 +74,39 @@ impl SplitPolicy {
             if plan.follow_ups.is_empty() {
                 None
             } else {
+                // The next follow-up gets its own second-look budget, and
+                // the count feeds the ledger wording.
+                plan.ran += 1;
+                plan.looked_twice = false;
                 Some(plan.follow_ups.remove(0))
             }
         })
+    }
+
+    /// Follow-ups run so far and the total the plan started with, for the
+    /// ledger line that names which follow-up ran.
+    pub(crate) fn follow_up_progress(&self) -> (usize, usize) {
+        self.plan
+            .as_ref()
+            .map_or((0, 0), |plan| (plan.ran, plan.ran + plan.follow_ups.len()))
+    }
+
+    /// Marks the current follow-up as having taken its one second look.
+    pub(crate) fn mark_rechecked(&mut self) {
+        if let Some(plan) = self.plan.as_mut() {
+            plan.looked_twice = true;
+        }
+    }
+
+    /// Marks an alternative as carried out and returns it, so a later check
+    /// can never repeat the same alternative.
+    pub(crate) fn take_alternative(&mut self, index: usize) -> Option<Alternative> {
+        let plan = self.plan.as_mut()?;
+        let alternative = plan.alternatives.get(index).cloned()?;
+        if let Some(used) = plan.alternative_used.get_mut(index) {
+            *used = true;
+        }
+        Some(alternative)
     }
 }
 

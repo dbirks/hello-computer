@@ -1,5 +1,7 @@
 //! Planner/decider policy: the planner picks the actions, a fast decider
-//! checks each follow-up on a fresh screenshot.
+//! checks each follow-up on a fresh screenshot. A doubtful check gets one
+//! second look, and the plan may hold alternatives for what could block a
+//! follow-up; anything still uncertain goes back to the planner.
 
 mod decide;
 mod executor;
@@ -32,6 +34,9 @@ pub struct SplitConfig {
     pub locate_threshold: f64,
     /// Minimum probability that a clicked control looks destructive.
     pub risk_threshold: f64,
+    /// Minimum probability that an alternative's `when` is true before the
+    /// alternative is carried out instead of the follow-up.
+    pub alternative_threshold: f64,
 }
 
 impl Default for SplitConfig {
@@ -41,6 +46,7 @@ impl Default for SplitConfig {
             blocker_threshold: 0.50,
             locate_threshold: 0.60,
             risk_threshold: 0.50,
+            alternative_threshold: 0.70,
         }
     }
 }

@@ -20,9 +20,10 @@ use core_engine::{
 };
 use serde_json::{Value, json};
 
-/// The exact follow-up sentences appended to the DirectPolicy prompt. The
-/// test pins them so the split prompt cannot drift from the direct one.
-const FOLLOW_UP_SENTENCES: &str = "In `then` you may list up to four follow-up steps that can be done without looking at the screen again; each has one action and one visible target, plus `expect` (what must be visible before doing it), `risky`, and `text` or `amount` when the action needs them. Only list follow-ups you are sure of; filling several visible fields of a form one after the other is a good example. An empty `then` list is fine.";
+/// The exact follow-up and alternative sentences appended to the
+/// DirectPolicy prompt. The test pins them so the split prompt cannot drift
+/// from the direct one.
+const FOLLOW_UP_SENTENCES: &str = "In `then` you may list up to four follow-up steps that can run without seeing the screen again. Each has one action, one visible target, and `expect`: what must already be visible on the screen before the step, something you could point at, such as a heading, a button or an open menu. Not focus, not loading, not what an earlier step did; for example, before \"click the 14th\", `expect` \"the month grid is open\". A follow-up also carries `risky`, and `text` or `amount` when the action needs them. Follow-ups cannot wait, end the run or ask the user. Only list follow-ups you are sure of; an empty `then` list is fine.\n\n`otherwise` lists at most two things that could block a follow-up. Each has `when`, what would be visible if the step cannot run as planned, such as \"a popup covers the page\", and one action with a target that removes it, such as clicking the popup's close button. Never risky, never typed text.";
 
 struct ScriptedDecider {
     results: Mutex<std::collections::VecDeque<Result<DecisionResponse, ModelError>>>,
@@ -62,7 +63,7 @@ impl Decider for ScriptedDecider {
     }
 }
 
-/// One planner answer: the DirectPolicy fields plus `then`.
+/// One planner answer: the DirectPolicy fields plus `then` and `otherwise`.
 fn answer(action: &str, then: Value) -> Value {
     json!({
         "seen": "screen sentence",
@@ -73,12 +74,20 @@ fn answer(action: &str, then: Value) -> Value {
         "y": 200,
         "text": "",
         "risky": false,
-        "then": then
+        "then": then,
+        "otherwise": null
     })
 }
 
 fn click_answer(then: Value) -> Value {
     answer("click", then)
+}
+
+/// One planner answer with an explicit `otherwise` list.
+fn answer_with_otherwise(action: &str, then: Value, otherwise: Value) -> Value {
+    let mut answer = answer(action, then);
+    answer["otherwise"] = otherwise;
+    answer
 }
 
 fn done_answer() -> Value {
@@ -108,6 +117,16 @@ fn risky_follow_up(action: &str, target: &str) -> Value {
     let mut item = follow_up(action, target);
     item["risky"] = json!(true);
     item
+}
+
+/// One alternative: what would be visible if the step cannot run as
+/// planned, and the safe action that removes it.
+fn alternative(when: &str, action: &str, target: &str) -> Value {
+    json!({
+        "when": when,
+        "action": action,
+        "target": target
+    })
 }
 
 /// One decider answer. `where` points at (0.25, 0.75), far from the planner's
@@ -154,6 +173,66 @@ fn decision(
 
 fn pass() -> DecisionResponse {
     decision(1.0, 0.0, 0.0, 1.0)
+}
+
+/// One decider answer including the alternatives' `when` and location
+/// answers. Each alternative is a `(when probability, location confidence)`
+/// pair; the alternative's point is (0.35, 0.15), away from the follow-up's
+/// (0.25, 0.75), so a test can tell which point was used.
+fn decision_with_alts(
+    expect: f64,
+    blocker: f64,
+    destructive: f64,
+    locate_confidence: f64,
+    alts: &[(f64, f64)],
+) -> DecisionResponse {
+    let mut answers = BTreeMap::from([
+        (
+            "expect".into(),
+            Answer::YesNo {
+                probability: expect,
+            },
+        ),
+        (
+            "blocker".into(),
+            Answer::YesNo {
+                probability: blocker,
+            },
+        ),
+        (
+            "destructive".into(),
+            Answer::YesNo {
+                probability: destructive,
+            },
+        ),
+        (
+            "where".into(),
+            Answer::Locate {
+                point: NormPoint::new(0.25, 0.75),
+                bbox: None,
+                confidence: locate_confidence,
+            },
+        ),
+    ]);
+    for (index, (when, confidence)) in alts.iter().enumerate() {
+        answers.insert(
+            format!("alt{index}_when"),
+            Answer::YesNo { probability: *when },
+        );
+        answers.insert(
+            format!("alt{index}_where"),
+            Answer::Locate {
+                point: NormPoint::new(0.35, 0.15),
+                bbox: None,
+                confidence: *confidence,
+            },
+        );
+    }
+    DecisionResponse {
+        answers,
+        usage: Usage::default(),
+        latency: Duration::from_millis(7),
+    }
 }
 
 fn window() -> agent_types::WindowInfo {
@@ -261,6 +340,13 @@ fn act_point(step: &Step) -> Option<NormPoint> {
     }
 }
 
+fn note_of(step: &Step) -> Option<String> {
+    match step {
+        Step::Act { note, .. } => note.clone(),
+        _ => None,
+    }
+}
+
 fn question_names(request: &DecisionRequest) -> Vec<String> {
     request
         .questions
@@ -281,10 +367,11 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
         click_answer(json!([
             type_follow_up("the reply field", "Noon works"),
             follow_up("click", "the Send button"),
+            follow_up("hover", "the row"),
         ])),
         done_answer(),
     ]));
-    let decider = Arc::new(ScriptedDecider::new(vec![pass(), pass()]));
+    let decider = Arc::new(ScriptedDecider::new(vec![pass(), pass(), pass()]));
     let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
     let recorder = FakeRecorder::default();
     let ledger = Ledger::new();
@@ -292,7 +379,7 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
     let window = window();
 
     // Tick 1: the planner's own first action runs at once, with its own point
-    // and no decider call.
+    // and no decider call. This is the one planner call the whole chain uses.
     let step = policy
         .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
         .await
@@ -310,7 +397,8 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
 
     // Tick 2: the first follow-up runs after one decider check, no planner
     // call. The fill carries the planner's text and runs at the decider's
-    // point, because a fill uses a point like a click.
+    // point, because a fill uses a point like a click. The ledger note says
+    // which follow-up of the chain it is.
     let last = changed_click();
     let step = policy
         .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
@@ -331,6 +419,7 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
         question_names(&decider.requests()[0]),
         ["expect", "blocker", "where"]
     );
+    assert_eq!(note_of(&step).as_deref(), Some("Follow-up step 1 of 3."));
 
     // Tick 3: the second follow-up runs at Valen's point, not the planner's.
     let last = typed();
@@ -349,19 +438,39 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
         question_names(&decider.requests()[1]),
         ["expect", "blocker", "where", "destructive"]
     );
+    assert_eq!(note_of(&step).as_deref(), Some("Follow-up step 2 of 3."));
 
-    // Tick 4: no follow-ups left, so one normal planner call ends the run.
+    // Tick 4: the third follow-up is a hover: no destructive question.
     let last = changed_click();
     let step = policy
         .next_step(ctx(&ledger, &frame, &window, 4, Some(&last)), &recorder)
         .await
         .unwrap();
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 3);
+    assert_eq!(
+        act_point(&step),
+        Some(NormPoint::new(0.25, 0.75)),
+        "the follow-up must hover at the decider's point"
+    );
+    assert_eq!(
+        question_names(&decider.requests()[2]),
+        ["expect", "blocker", "where"]
+    );
+    assert_eq!(note_of(&step).as_deref(), Some("Follow-up step 3 of 3."));
+
+    // Tick 5: no follow-ups left, so one normal planner call ends the run.
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 5, Some(&last)), &recorder)
+        .await
+        .unwrap();
     assert_eq!(planner.requests().len(), 2);
-    assert_eq!(decider.requests().len(), 2);
+    assert_eq!(decider.requests().len(), 3);
     assert!(matches!(step, Step::Done { message } if message == "screen sentence"));
 
     // One DeciderTick per Valen call, no escalations on the happy path.
-    assert_eq!(decider_ticks(&recorder), [(4, 7), (4, 7)]);
+    assert_eq!(decider_ticks(&recorder), [(4, 7), (4, 7), (4, 7)]);
     assert!(escalations(&recorder).is_empty());
     assert_eq!(
         recorder
@@ -383,7 +492,8 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
 
 /// Runs one doubt case: the planner answers with an action plus one
 /// follow-up, then the second tick hits the doubt and must fall back with
-/// exactly one planner call.
+/// exactly one planner call. The probabilities stay below the second-look
+/// floor of 0.1, so no wait is spent before the fallback.
 async fn doubt_case(
     follow_up: Value,
     last: Option<LastAction>,
@@ -436,15 +546,15 @@ async fn each_doubt_falls_back_with_exactly_one_planner_call() {
     let click = follow_up("click", "the target");
     let cases = vec![
         DoubtCase {
-            reason: "expectation_not_met",
-            result: Ok(decision(0.5, 0.0, 0.0, 1.0)),
+            reason: "expectation_not_met (0.05)",
+            result: Ok(decision(0.05, 0.0, 0.0, 1.0)),
             last: Some(changed_click()),
             correction: false,
             follow_up: click.clone(),
             decider_calls: 1,
         },
         DoubtCase {
-            reason: "blocker",
+            reason: "blocker (0.80)",
             result: Ok(decision(1.0, 0.8, 0.0, 1.0)),
             last: Some(changed_click()),
             correction: false,
@@ -452,7 +562,7 @@ async fn each_doubt_falls_back_with_exactly_one_planner_call() {
             decider_calls: 1,
         },
         DoubtCase {
-            reason: "destructive_control",
+            reason: "destructive_control (0.90)",
             result: Ok(decision(1.0, 0.0, 0.9, 1.0)),
             last: Some(changed_click()),
             correction: false,
@@ -460,8 +570,8 @@ async fn each_doubt_falls_back_with_exactly_one_planner_call() {
             decider_calls: 1,
         },
         DoubtCase {
-            reason: "low_location_confidence",
-            result: Ok(decision(1.0, 0.0, 0.0, 0.3)),
+            reason: "low_location_confidence (0.05)",
+            result: Ok(decision(1.0, 0.0, 0.0, 0.05)),
             last: Some(changed_click()),
             correction: false,
             follow_up: click.clone(),
@@ -704,7 +814,7 @@ async fn worst_case_is_one_planner_call_per_step() {
     let frame = frame(0);
     let window = window();
 
-    for tick in 1..=9u32 {
+    for tick in 1..=12u32 {
         let planner_before = planner.requests().len();
         let decider_before = decider.requests().len();
         let last = changed_click();
@@ -755,17 +865,19 @@ async fn typing_is_not_gated_by_the_change_fraction() {
 }
 
 #[tokio::test]
-async fn a_wait_with_no_target_runs_with_the_expectation_only() {
-    // A wait carries no target, so the decider is asked only about the
-    // expectation; there is nothing to cover or locate.
+async fn wait_done_and_ask_user_are_dropped_from_the_follow_ups() {
+    // A wait has nothing to cover or locate, and done and ask_user may only
+    // come from a planner call that saw the current screen. The schema bans
+    // them; a prose answer that still carries one has it dropped here, and
+    // the rest of the plan still runs.
     let mut wait = follow_up("wait", "the screen");
     wait["target"] = json!("");
     let planner = Arc::new(FakeChatModel::from_json(vec![
-        click_answer(json!([wait])),
+        click_answer(json!([wait, follow_up("click", "the target")])),
         done_answer(),
     ]));
     let decider = Arc::new(ScriptedDecider::new(vec![pass()]));
-    let mut policy = SplitPolicy::new(planner, decider.clone(), SplitConfig::default());
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
     let recorder = FakeRecorder::default();
     let ledger = Ledger::new();
     let frame = frame(0);
@@ -779,17 +891,40 @@ async fn a_wait_with_no_target_runs_with_the_expectation_only() {
         .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
         .await
         .unwrap();
+    // The dropped wait never runs; the click after it does.
     assert!(matches!(
         step,
         Step::Act {
-            action: Action::Wait { .. },
+            action: Action::Click { .. },
             ..
         }
     ));
-    assert_eq!(question_names(&decider.requests()[0]), ["expect"]);
+    assert_eq!(
+        question_names(&decider.requests()[0]),
+        ["expect", "blocker", "where", "destructive"]
+    );
     assert!(escalations(&recorder).is_empty());
 
-    // Every other action still needs a target.
+    // done and ask_user as follow-ups are dropped too: with no follow-up
+    // left, the next step goes straight back to the planner.
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        click_answer(json!([follow_up("done", "t"), follow_up("ask_user", "t"),])),
+        done_answer(),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![]));
+    let mut policy = SplitPolicy::new(planner, decider.clone(), SplitConfig::default());
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::Done { .. }));
+    assert!(decider.requests().is_empty());
+
+    // Every follow-up action still needs a target.
     let mut click = follow_up("click", "the target");
     click["target"] = json!("");
     let planner = Arc::new(FakeChatModel::from_json(vec![click_answer(json!([click]))]));
@@ -838,10 +973,6 @@ async fn malformed_planner_answers_are_rejected() {
             "missing field expect",
         ),
         (
-            click_answer(json!([follow_up("done", "t")])),
-            "cannot end the run",
-        ),
-        (
             click_answer(json!([follow_up("type", "t")])),
             "requires non-empty text",
         ),
@@ -849,6 +980,42 @@ async fn malformed_planner_answers_are_rejected() {
         (
             click_answer(json!([empty_expect])),
             "expect cannot be empty",
+        ),
+        (
+            answer_with_otherwise(
+                "click",
+                json!([]),
+                json!([
+                    alternative("a popup", "click", "t"),
+                    alternative("a dialog", "click", "u"),
+                    alternative("a banner", "click", "v"),
+                ]),
+            ),
+            "at most 2 alternatives",
+        ),
+        (
+            answer_with_otherwise(
+                "click",
+                json!([]),
+                json!([json!({ "when": "   ", "action": "click", "target": "t" })]),
+            ),
+            "when cannot be empty",
+        ),
+        (
+            answer_with_otherwise(
+                "click",
+                json!([]),
+                json!([json!({ "when": "a popup", "action": "click", "target": "" })]),
+            ),
+            "target cannot be empty",
+        ),
+        (
+            answer_with_otherwise(
+                "click",
+                json!([]),
+                json!([json!({ "when": "a popup", "action": "click" })]),
+            ),
+            "missing field target",
         ),
     ];
     for (answer, needle) in cases {
@@ -927,19 +1094,6 @@ async fn follow_ups_use_the_planner_payload_and_the_valen_point() {
             ..
         } => assert_eq!(dy, -5),
         other => panic!("expected a scroll, got {other:?}"),
-    }
-
-    // A wait ignores the amount and uses the DirectPolicy default of
-    // 1000 ms, exactly as the single-model policy does.
-    let mut wait = follow_up("wait", "the screen");
-    wait["amount"] = json!(250);
-    let (step, _) = follow_up_step(wait, pass()).await;
-    match step {
-        Step::Act {
-            action: Action::Wait { ms },
-            ..
-        } => assert_eq!(ms, 1000),
-        other => panic!("expected a wait, got {other:?}"),
     }
 
     // A scroll amount outside 1 to 15 falls back to the DirectPolicy
@@ -1036,7 +1190,6 @@ async fn decider_questions_match_the_follow_up_action() {
             follow_up("scroll_down", "t"),
             vec!["expect", "blocker", "where"],
         ),
-        (follow_up("wait", "t"), vec!["expect", "blocker"]),
     ];
     for (item, expected) in cases {
         let (step, request) = follow_up_step(item.clone(), pass()).await;
@@ -1061,6 +1214,7 @@ async fn thresholds_come_from_split_config() {
             blocker_threshold: 0.5,
             locate_threshold: 0.6,
             risk_threshold: 0.5,
+            alternative_threshold: 0.7,
         }
     );
 
@@ -1071,6 +1225,7 @@ async fn thresholds_come_from_split_config() {
         blocker_threshold: 0.9,
         locate_threshold: 0.5,
         risk_threshold: 0.9,
+        alternative_threshold: 0.9,
     };
     let planner = Arc::new(FakeChatModel::from_json(vec![
         click_answer(json!([follow_up("click", "the target")])),
@@ -1097,6 +1252,608 @@ async fn thresholds_come_from_split_config() {
         "all four thresholds pass at these values"
     );
     assert!(escalations(&recorder).is_empty());
+}
+
+#[tokio::test]
+async fn a_second_look_asks_again_and_can_succeed() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        click_answer(json!([follow_up("click", "the target")])),
+        done_answer(),
+    ]));
+    // The first check doubts the expectation at 0.4, above the 0.1 floor,
+    // so the chain spends its one second look: a short wait the engine
+    // runs, then the check again on the fresh screenshot. This time the
+    // expectation is visible and the follow-up runs, all on one planner
+    // call.
+    let decider = Arc::new(ScriptedDecider::new(vec![
+        decision(0.4, 0.0, 0.0, 0.9),
+        decision(0.95, 0.0, 0.0, 0.9),
+    ]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(
+        matches!(step, Step::Act { action: Action::Wait { ms }, ref target, .. } if ms == 500 && target == "the target"),
+        "the second look is a short wait on the follow-up's target, got {step:?}"
+    );
+    assert!(note_of(&step).is_some_and(|note| note.starts_with("Second look")));
+    assert_eq!(
+        planner.requests().len(),
+        1,
+        "the second look spends no planner call"
+    );
+    assert_eq!(decider.requests().len(), 1);
+    assert!(escalations(&recorder).is_empty());
+
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 3, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(
+        matches!(step, Step::Act { .. }),
+        "the follow-up must run, got {step:?}"
+    );
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 2);
+    assert!(escalations(&recorder).is_empty());
+    // Both checks are recorded in the trace.
+    assert_eq!(decider_ticks(&recorder).len(), 2);
+}
+
+#[tokio::test]
+async fn a_second_look_that_fails_stops_the_chain() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        click_answer(json!([follow_up("click", "the target")])),
+        ask_answer(),
+    ]));
+    // The expectation fails at 0.4 twice: the first doubt gets one second
+    // look, the second failure stops the chain, and the escalation names
+    // the probability.
+    let decider = Arc::new(ScriptedDecider::new(vec![
+        decision(0.4, 0.0, 0.0, 0.9),
+        decision(0.4, 0.0, 0.0, 0.9),
+    ]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(
+        step,
+        Step::Act {
+            action: Action::Wait { .. },
+            ..
+        }
+    ));
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 3, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::AskUser { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(decider.requests().len(), 2, "no third check is spent");
+    assert_eq!(escalations(&recorder), ["expectation_not_met (0.40)"]);
+}
+
+#[tokio::test]
+async fn a_second_look_is_skipped_below_one_in_ten() {
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    let last = changed_click();
+    // A probability below 0.1 cannot be helped by looking again: no wait is
+    // spent, and the chain goes straight back to the planner. The same
+    // holds for an unsure location.
+    for result in [decision(0.05, 0.0, 0.0, 0.9), decision(1.0, 0.0, 0.0, 0.05)] {
+        let planner = Arc::new(FakeChatModel::from_json(vec![
+            click_answer(json!([follow_up("click", "the target")])),
+            ask_answer(),
+        ]));
+        let decider = Arc::new(ScriptedDecider::new(vec![result]));
+        let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+        let recorder = FakeRecorder::default();
+        policy
+            .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+            .await
+            .unwrap();
+        let step = policy
+            .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+            .await
+            .unwrap();
+        assert!(
+            matches!(step, Step::AskUser { .. }),
+            "the doubt must go straight to the planner, got {step:?}"
+        );
+        assert_eq!(decider.requests().len(), 1);
+        assert_eq!(planner.requests().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_second_look_comes_only_when_no_alternative_matches() {
+    // The expectation fails at 0.4, above the floor, so without an
+    // alternative the chain would spend its second look here; but the
+    // plan's only alternative does not match (its `when` is 0.5, below
+    // 0.7), so the chain waits for the second look instead of stopping at
+    // once. The second failure has the same answer, the look is spent and
+    // the chain stops.
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer_with_otherwise(
+            "click",
+            json!([follow_up("click", "the target")]),
+            json!([alternative(
+                "a popup covers the page",
+                "click",
+                "the popup's close button"
+            )]),
+        ),
+        ask_answer(),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![
+        decision_with_alts(0.4, 0.0, 0.0, 0.9, &[(0.5, 0.85)]),
+        decision_with_alts(0.4, 0.0, 0.0, 0.9, &[(0.5, 0.85)]),
+    ]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            step,
+            Step::Act {
+                action: Action::Wait { .. },
+                ..
+            }
+        ),
+        "the unmatched alternative must not stop the chain before the second look, got {step:?}"
+    );
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 3, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::AskUser { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(decider.requests().len(), 2);
+    assert_eq!(escalations(&recorder), ["expectation_not_met (0.40)"]);
+}
+
+#[tokio::test]
+async fn an_alternative_is_carried_out_and_the_chain_continues() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer_with_otherwise(
+            "click",
+            json!([follow_up("click", "the target")]),
+            json!([alternative(
+                "a popup covers the page",
+                "click",
+                "the popup's close button"
+            )]),
+        ),
+        done_answer(),
+    ]));
+    // The first check doubts the expectation at 0.4, above the floor, so
+    // without an alternative the chain would spend its second look here;
+    // but the alternative's `when` is at 0.9 and its target is located at
+    // 0.85, so the alternative is carried out at once and no wait is
+    // spent. The next tick checks the follow-up again on the fresh screen.
+    let decider = Arc::new(ScriptedDecider::new(vec![
+        decision_with_alts(0.4, 0.0, 0.0, 0.9, &[(0.9, 0.85)]),
+        decision_with_alts(0.95, 0.0, 0.0, 0.9, &[(0.9, 0.85)]),
+    ]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            &step,
+            Step::Act { action, .. } if action == &Action::Click {
+                at: NormPoint::new(0.35, 0.15),
+                button: MouseButton::Left,
+                count: 1
+            }
+        ),
+        "the alternative must run at the decider's located point, got {step:?}"
+    );
+    assert_eq!(
+        note_of(&step).as_deref(),
+        Some("Plan alternative: a popup covers the page.")
+    );
+    // The alternatives' questions rode in the same request as the
+    // follow-up's own.
+    assert_eq!(
+        question_names(&decider.requests()[0]),
+        [
+            "expect",
+            "blocker",
+            "where",
+            "destructive",
+            "alt0_when",
+            "alt0_where"
+        ]
+    );
+
+    // The expected step is checked again, this time it passes, and the
+    // chain continues on the one planner call.
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 3, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        act_point(&step),
+        Some(NormPoint::new(0.25, 0.75)),
+        "the follow-up must run at the decider's point, got {step:?}"
+    );
+    assert_eq!(note_of(&step).as_deref(), Some("Follow-up step 1 of 1."));
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 2);
+
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 4, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert!(escalations(&recorder).is_empty());
+}
+
+#[tokio::test]
+async fn an_alternative_that_does_not_match_leaves_the_chain_to_the_planner() {
+    // A `when` below 0.7 does not match, and neither does an alternative
+    // whose target is located below 0.6. The check failure stops the chain
+    // and the planner looks again; the alternative never runs.
+    let cases = [
+        ((0.5, 0.85), "expectation_not_met (0.05)"),
+        ((0.9, 0.4), "expectation_not_met (0.05)"),
+    ];
+    for (alts, reason) in cases {
+        let planner = Arc::new(FakeChatModel::from_json(vec![
+            answer_with_otherwise(
+                "click",
+                json!([follow_up("click", "the target")]),
+                json!([alternative(
+                    "a popup covers the page",
+                    "click",
+                    "the popup's close button"
+                )]),
+            ),
+            ask_answer(),
+        ]));
+        let decider = Arc::new(ScriptedDecider::new(vec![decision_with_alts(
+            0.05,
+            0.0,
+            0.0,
+            0.9,
+            &[alts],
+        )]));
+        let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+        let recorder = FakeRecorder::default();
+        let ledger = Ledger::new();
+        let frame = frame(0);
+        let window = window();
+        policy
+            .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+            .await
+            .unwrap();
+        let last = changed_click();
+        let step = policy
+            .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+            .await
+            .unwrap();
+        assert!(
+            matches!(step, Step::AskUser { .. }),
+            "the alternative must not run, got {step:?}"
+        );
+        assert_eq!(planner.requests().len(), 2);
+        assert_eq!(decider.requests().len(), 1);
+        assert_eq!(escalations(&recorder), [reason]);
+    }
+}
+
+#[tokio::test]
+async fn a_risky_alternative_is_refused() {
+    // The engine's own rule for risky targets applies to alternatives:
+    // "the Send button" is risky, so the matching alternative is refused
+    // and the chain goes back to the planner with the refusal in the
+    // escalation.
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer_with_otherwise(
+            "click",
+            json!([follow_up("click", "the target")]),
+            json!([alternative(
+                "a popup covers the page",
+                "click",
+                "the Send button"
+            )]),
+        ),
+        ask_answer(),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![decision_with_alts(
+        0.05,
+        0.0,
+        0.0,
+        0.9,
+        &[(0.9, 0.85)],
+    )]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::AskUser { .. }));
+    assert_eq!(
+        escalations(&recorder),
+        ["expectation_not_met (0.05); the matching alternative was risky and was refused"]
+    );
+
+    // An alternative marked risky in a prose answer is dropped at parse
+    // time: with no alternatives left, the stop carries no refusal note.
+    let mut marked = alternative(
+        "a popup covers the page",
+        "click",
+        "the popup's close button",
+    );
+    marked["risky"] = json!(true);
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer_with_otherwise(
+            "click",
+            json!([follow_up("click", "the target")]),
+            json!([marked]),
+        ),
+        ask_answer(),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![decision_with_alts(
+        0.05,
+        0.0,
+        0.0,
+        0.9,
+        &[(0.9, 0.85)],
+    )]));
+    let mut policy = SplitPolicy::new(planner, decider, SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::AskUser { .. }));
+    assert_eq!(escalations(&recorder), ["expectation_not_met (0.05)"]);
+}
+
+#[tokio::test]
+async fn an_alternative_that_types_or_waits_is_dropped() {
+    // An alternative only points at what is already on the screen: it
+    // never types and never waits. A prose answer that carries one has it
+    // dropped at parse time, even when the stray alternative would fail
+    // the direct parser, such as a type without text.
+    let items = vec![
+        json!({ "when": "a popup covers the page", "action": "type", "target": "the field", "text": "help" }),
+        json!({ "when": "a popup covers the page", "action": "type", "target": "the field" }),
+        json!({ "when": "a popup covers the page", "action": "wait", "target": "", "text": "help" }),
+    ];
+    for item in items {
+        let planner = Arc::new(FakeChatModel::from_json(vec![
+            answer_with_otherwise(
+                "click",
+                json!([follow_up("click", "the target")]),
+                json!([item]),
+            ),
+            ask_answer(),
+        ]));
+        let decider = Arc::new(ScriptedDecider::new(vec![decision_with_alts(
+            0.05,
+            0.0,
+            0.0,
+            0.9,
+            &[(0.9, 0.85)],
+        )]));
+        let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+        let recorder = FakeRecorder::default();
+        let ledger = Ledger::new();
+        let frame = frame(0);
+        let window = window();
+        policy
+            .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+            .await
+            .unwrap();
+        let last = changed_click();
+        let step = policy
+            .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+            .await
+            .unwrap();
+        assert!(
+            matches!(step, Step::AskUser { .. }),
+            "the dropped alternative must not run, got {step:?}"
+        );
+        assert_eq!(planner.requests().len(), 2);
+        assert_eq!(decider.requests().len(), 1);
+        assert_eq!(escalations(&recorder), ["expectation_not_met (0.05)"]);
+    }
+}
+
+#[tokio::test]
+async fn a_correction_during_the_second_look_stops_the_chain() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        click_answer(json!([follow_up("click", "the target")])),
+        ask_answer(),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![decision(0.4, 0.0, 0.0, 0.9)]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let mut ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(
+        step,
+        Step::Act {
+            action: Action::Wait { .. },
+            ..
+        }
+    ));
+    // The correction lands while the follow-up waits for its second look.
+    ledger.push("UserUpdate: actually use the new target");
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 3, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::AskUser { .. }));
+    assert_eq!(
+        decider.requests().len(),
+        1,
+        "no check is spent after a correction"
+    );
+    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(escalations(&recorder), ["user_correction"]);
+}
+
+#[tokio::test]
+async fn the_request_carries_every_question_once() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer_with_otherwise(
+            "click",
+            json!([follow_up("click", "the target")]),
+            json!([
+                alternative(
+                    "a popup covers the page",
+                    "click",
+                    "the popup's close button"
+                ),
+                alternative("a dialog is open", "click", "the dialog's close button"),
+            ]),
+        ),
+        ask_answer(),
+    ]));
+    // The follow-up's four questions and both alternatives' when and
+    // location questions ride in one request, each exactly once. After the
+    // first alternative is carried out, its questions are not asked again.
+    let decider = Arc::new(ScriptedDecider::new(vec![decision_with_alts(
+        0.05,
+        0.0,
+        0.0,
+        0.9,
+        &[(0.9, 0.85), (0.1, 0.9)],
+    )]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(
+        matches!(step, Step::Act { .. }),
+        "the first alternative runs"
+    );
+    let names = question_names(&decider.requests()[0]);
+    assert_eq!(
+        names,
+        [
+            "expect",
+            "blocker",
+            "where",
+            "destructive",
+            "alt0_when",
+            "alt0_where",
+            "alt1_when",
+            "alt1_where"
+        ]
+    );
+
+    // The second check: alt0 is used, alt1 does not match, so the chain
+    // stops; alt0's questions are not in the new request.
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 3, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::AskUser { .. }));
+    assert_eq!(
+        question_names(&decider.requests()[1]),
+        [
+            "expect",
+            "blocker",
+            "where",
+            "destructive",
+            "alt1_when",
+            "alt1_where"
+        ]
+    );
+    assert_eq!(decider.requests().len(), 2);
+}
+
+#[test]
+fn the_split_prompt_stays_under_the_hard_limit() {
+    // The same ceiling bench lint applies to the direct prompt, in
+    // estimated tokens (characters divided by four).
+    let tokens = core_engine::split::SYSTEM_PROMPT.chars().count() / 4;
+    assert!(tokens < 900, "the split prompt is about {tokens} tokens");
 }
 
 /// The exact DirectPolicy system prompt, pinned byte for byte. If this test
@@ -1162,13 +1919,38 @@ fn direct_schema() -> Value {
     })
 }
 
-/// The exact split schema: the pinned direct schema plus `then`, which is
-/// pushed after `progress`. The follow-up items carry the direct answer's
-/// action fields, minus the planner's own coordinates, progress note and
-/// risk sentence, plus `expect`, which leads the item before the action
-/// it gates.
+/// The exact split schema: the pinned direct schema plus `otherwise` and
+/// `then`, which are pushed after `progress`, `then` last of all. The
+/// follow-up items carry the direct answer's action fields, minus the
+/// planner's own coordinates, progress note and risk sentence, plus
+/// `expect`, which leads the item before the action it gates. An
+/// alternative item is only `when`, `action` and `target`, with `when`
+/// leading and the action limited to safe point actions.
 fn split_schema_expected() -> Value {
     let mut schema = direct_schema();
+    // `otherwise` is written before `then`, and `then` last of all, so the
+    // top-level answer keeps its order and the planner's two additions
+    // only extend it.
+    schema["properties"]["otherwise"] = json!({
+        "type": ["array", "null"],
+        "maxItems": 2,
+        "items": {
+            "type": "object",
+            "properties": {
+                "when": {
+                    "type": "string",
+                    "description": "What would be visible if a follow-up cannot run as planned, such as a popup covering the page."
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["click", "double_click", "right_click", "hover", "scroll_down", "scroll_up"]
+                },
+                "target": { "type": "string" }
+            },
+            "required": ["when", "action", "target"],
+            "additionalProperties": false
+        }
+    });
     schema["properties"]["then"] = json!({
         "type": ["array", "null"],
         "maxItems": 4,
@@ -1177,11 +1959,11 @@ fn split_schema_expected() -> Value {
             "properties": {
                 "expect": {
                     "type": "string",
-                    "description": "What must be visible on the screen before this follow-up runs."
+                    "description": "What must already be visible on the screen before this step: something you could point at, such as a heading, a button or an open menu."
                 },
                 "action": {
                     "type": "string",
-                    "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up", "wait"]
+                    "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up"]
                 },
                 "target": { "type": "string" },
                 "text": {
@@ -1209,6 +1991,10 @@ fn split_schema_expected() -> Value {
     schema["required"]
         .as_array_mut()
         .unwrap()
+        .push(json!("otherwise"));
+    schema["required"]
+        .as_array_mut()
+        .unwrap()
         .push(json!("then"));
     schema
 }
@@ -1223,10 +2009,12 @@ async fn split_reuses_the_direct_prompt_layout_and_schema() {
     let window = window();
     let last = changed_click();
     // DirectPolicy answers with its own ten-field schema, which has no
-    // `then`; SplitPolicy answers with the same fields plus `then`. Both must
-    // produce the same step and the same request apart from the schema.
+    // `then` and no `otherwise`; SplitPolicy answers with the same fields
+    // plus both. Both must produce the same step and the same request
+    // apart from the schema.
     let mut direct_answer = click_answer(json!(null));
     direct_answer.as_object_mut().unwrap().remove("then");
+    direct_answer.as_object_mut().unwrap().remove("otherwise");
     let direct_concrete = Arc::new(FakeChatModel::from_json(vec![direct_answer]));
     let split_concrete = Arc::new(FakeChatModel::from_json(vec![click_answer(json!(null))]));
     let mut direct = DirectPolicy::new(direct_concrete.clone());
@@ -1402,8 +2190,8 @@ fn trace_prompt(recorder: &FakeRecorder) -> String {
 
 /// The order the split request body writes its top-level fields: `seen`
 /// first, then the action fields, then `progress` — the note for the next
-/// turn, true once the action is done — and `then` last.
-const TOP_LEVEL_ORDER: [&str; 13] = [
+/// turn, true once the action is done — then `otherwise`, and `then` last.
+const TOP_LEVEL_ORDER: [&str; 14] = [
     "seen",
     "action",
     "target",
@@ -1416,6 +2204,7 @@ const TOP_LEVEL_ORDER: [&str; 13] = [
     "why_risky",
     "risky",
     "progress",
+    "otherwise",
     "then",
 ];
 
@@ -1425,11 +2214,17 @@ const FOLLOW_UP_ORDER: [&str; 8] = [
     "expect", "action", "target", "text", "replace", "submit", "amount", "risky",
 ];
 
+/// The order each alternative item writes its fields: `when`, what would
+/// be visible if the step cannot run as planned, first, then the safe
+/// action and its target.
+const ALTERNATIVE_ORDER: [&str; 3] = ["when", "action", "target"];
+
 /// The split request body's order, checked in the serialised text rather
-/// than the `Value`: `seen` first, `progress` last before `then`, and
-/// inside each follow-up item `expect` before the action it gates.
+/// than the `Value`: `seen` first, `otherwise` before `then`, and `then`
+/// last; inside each item the gate leads — `expect` for a follow-up,
+/// `when` for an alternative.
 #[tokio::test]
-async fn the_split_request_body_writes_seen_first_and_progress_last() {
+async fn the_split_request_body_writes_seen_first_and_then_last() {
     let planner = Arc::new(FakeChatModel::from_json(vec![click_answer(json!([]))]));
     let mut policy = SplitPolicy::new(
         planner.clone(),
@@ -1459,13 +2254,29 @@ async fn the_split_request_body_writes_seen_first_and_progress_last() {
         );
         written_at = at;
     }
-    // Inside the follow-up item schema every item key appears once, after
-    // the `items` marker; `expect` must lead it.
-    let items = body.find("\"items\":").unwrap();
-    let mut written_at = items;
+    // Each item level lives inside its own list: `otherwise` is written
+    // before `then`, so the alternative item's keys are located through
+    // `otherwise` and the follow-up item's through `then`.
+    let otherwise_at = body.find("\"otherwise\":").unwrap();
+    let alt_items = otherwise_at + body[otherwise_at..].find("\"items\":").unwrap();
+    let mut written_at = alt_items;
+    for field in ALTERNATIVE_ORDER {
+        let at = alt_items
+            + body[alt_items..]
+                .find(&format!("\"{field}\":"))
+                .unwrap_or_else(|| panic!("the alternative does not write {field}"));
+        assert!(
+            at > written_at,
+            "{field} is written at byte {at}, out of order"
+        );
+        written_at = at;
+    }
+    let then_at = body.find("\"then\":").unwrap();
+    let follow_items = then_at + body[then_at..].find("\"items\":").unwrap();
+    let mut written_at = follow_items;
     for field in FOLLOW_UP_ORDER {
-        let at = items
-            + body[items..]
+        let at = follow_items
+            + body[follow_items..]
                 .find(&format!("\"{field}\":"))
                 .unwrap_or_else(|| panic!("the follow-up does not write {field}"));
         assert!(
@@ -1475,10 +2286,16 @@ async fn the_split_request_body_writes_seen_first_and_progress_last() {
         written_at = at;
     }
     // Each level's `required` list matches its property order: the
-    // follow-up's is the first list in the text, inside `then`, and the
-    // top-level one the last, after every nested object.
+    // alternative's is the first list after its `items` marker, the
+    // follow-up's the first list after `then`'s marker, and the top-level
+    // one the last, after every nested object.
     assert_eq!(
-        required_fields_from(&body, items),
+        required_fields_from(&body, alt_items),
+        ALTERNATIVE_ORDER,
+        "the alternative required list"
+    );
+    assert_eq!(
+        required_fields_from(&body, follow_items),
         FOLLOW_UP_ORDER,
         "the follow-up required list"
     );
