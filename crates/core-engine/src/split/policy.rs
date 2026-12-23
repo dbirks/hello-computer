@@ -11,6 +11,7 @@ use crate::policy::{Policy, Step, StepContext};
 use super::{
     SplitConfig, executor,
     plan::{Alternative, FollowUp, PlanState, SYSTEM_PROMPT},
+    planner::PendingPlan,
 };
 
 pub struct SplitPolicy {
@@ -18,6 +19,11 @@ pub struct SplitPolicy {
     pub(crate) decider: Arc<dyn Decider>,
     pub(crate) config: SplitConfig,
     pub(crate) plan: Option<PlanState>,
+    /// The plan whose first action already ran while the rest of the
+    /// answer was still streaming. The next step resolves it — or aborts
+    /// it, if a user correction or a dropped policy ends the run — before
+    /// gating any follow-up.
+    pub(crate) pending: Option<PendingPlan>,
     /// The `UserUpdate:` lines seen at the last planner call. A new line
     /// means the user corrected the run, so the follow-ups are stale.
     pub(crate) updates: Vec<String>,
@@ -49,6 +55,7 @@ impl SplitPolicy {
             decider,
             config,
             plan: None,
+            pending: None,
             updates: Vec::new(),
         }
     }
@@ -74,10 +81,8 @@ impl SplitPolicy {
             if plan.follow_ups.is_empty() {
                 None
             } else {
-                // The next follow-up gets its own second-look budget, and
-                // the count feeds the ledger wording.
+                // The count feeds the ledger wording.
                 plan.ran += 1;
-                plan.looked_twice = false;
                 Some(plan.follow_ups.remove(0))
             }
         })
@@ -89,13 +94,6 @@ impl SplitPolicy {
         self.plan
             .as_ref()
             .map_or((0, 0), |plan| (plan.ran, plan.ran + plan.follow_ups.len()))
-    }
-
-    /// Marks the current follow-up as having taken its one second look.
-    pub(crate) fn mark_rechecked(&mut self) {
-        if let Some(plan) = self.plan.as_mut() {
-            plan.looked_twice = true;
-        }
     }
 
     /// Marks an alternative as carried out and returns it, so a later check

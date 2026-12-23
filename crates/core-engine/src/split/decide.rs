@@ -14,22 +14,9 @@ use crate::{policy::StepContext, safety::is_risky};
 
 use super::{SplitConfig, plan::FollowUp, plan::PlanState};
 
-/// A short wait before the one second look: the screen often needs a moment
-/// after the previous action before the expectation is visible.
-pub(crate) const RECHECK_WAIT_MS: u64 = 500;
-
-/// Below this probability a second look cannot change the answer, so the
-/// wait is skipped and the chain stops or takes an alternative at once.
-pub(crate) const RECHECK_MINIMUM: f64 = 0.1;
-
 pub(crate) enum Gate {
     /// Every threshold passed; act, at `point` when the action uses one.
     Go { point: Option<NormPoint> },
-    /// Doubt about the expectation or the location: wait about half a
-    /// second, take a fresh screenshot and ask once more, one time per
-    /// follow-up. The engine runs the wait as an action, so the second
-    /// check happens on the next tick's fresh screenshot.
-    Recheck,
     /// The check failed but a matching alternative is on screen: carry it
     /// out once, then check the expected step again.
     Alternative { index: usize, point: NormPoint },
@@ -142,17 +129,14 @@ pub(crate) fn interpret(
     let expect = probability(response, "expect")?;
     if expect < config.expect_threshold {
         // An alternative the plan foresaw costs no wait at all, so it is
-        // tried before the second look ever happens.
+        // tried before anything else.
         let scan = scan_alternatives(response, plan, config)?;
         if let Some(gate) = scan.found {
             return Ok(gate);
         }
-        // Nothing the plan foresaw matches: the expectation is the weak
-        // part of a chain, so doubt about it gets one second look before
-        // the chain gives up.
-        if expect >= RECHECK_MINIMUM && !plan.looked_twice {
-            return Ok(Gate::Recheck);
-        }
+        // Nothing the plan foresaw matches: the chain goes back to the
+        // planner at once; a second look was measured to cost about two
+        // seconds a time and to change the answer twice in forty-six.
         return Ok(Gate::Stop {
             reason: stop_reason(
                 format!("expectation_not_met ({expect:.2})"),
@@ -177,7 +161,7 @@ pub(crate) fn interpret(
         let destructive = probability(response, "destructive")?;
         if destructive >= config.risk_threshold {
             // Safety first: a destructive-looking control goes straight
-            // back to the planner, never to an alternative or a second look.
+            // back to the planner, never to an alternative.
             return Ok(Gate::Stop {
                 reason: format!("destructive_control ({destructive:.2})"),
             });
@@ -198,14 +182,10 @@ pub(crate) fn interpret(
         let confidence = unit(*confidence, "where")?;
         if confidence < config.locate_threshold {
             // As with the expectation: an alternative the plan foresaw
-            // comes first, and the second look only follows when none
-            // matches.
+            // comes first; with none, the chain goes back to the planner.
             let scan = scan_alternatives(response, plan, config)?;
             if let Some(gate) = scan.found {
                 return Ok(gate);
-            }
-            if confidence >= RECHECK_MINIMUM && !plan.looked_twice {
-                return Ok(Gate::Recheck);
             }
             return Ok(Gate::Stop {
                 reason: stop_reason(

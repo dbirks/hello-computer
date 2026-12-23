@@ -34,6 +34,14 @@ const ALTERNATIVE_EXCLUDED: [&str; 10] = [
 /// prose answers that still carry one.
 const BANNED_FOLLOW_UP_ACTIONS: [&str; 3] = ["wait", "done", "ask_user"];
 
+/// The target cap the prompt states: short, because a target names one
+/// visible control and the gate locates it on the screen.
+const TARGET_DESCRIPTION: &str = "The visible control to act on, at most 8 words.";
+
+/// The `expect` cap stated in the prompt: one pointable thing, written
+/// before the action it gates.
+const EXPECT_DESCRIPTION: &str = "The screen this step starts from: one thing you could point at, such as a heading, a button or an open menu; at most 8 words; never what this step itself will produce.";
+
 /// The action kinds an alternative may carry. An alternative only points at
 /// a visible target: it never types, never waits and never ends the run.
 /// The parser shares this list, so the schema and the parser cannot drift.
@@ -81,6 +89,11 @@ pub(crate) fn planner_schema() -> Value {
     // two additions only extend it, `then` last of all.
     properties.insert("otherwise".into(), otherwise_schema());
     properties.insert("then".into(), then_schema());
+    // The follow-up rules cap `expect` and `target` at eight words; the
+    // top-level target carries the same cap, written from the same screen.
+    if let Some(target) = properties.get_mut("target") {
+        target["description"] = json!(TARGET_DESCRIPTION);
+    }
     let Some(required) = schema
         .as_object_mut()
         .and_then(|object| object.get_mut("required"))
@@ -145,9 +158,14 @@ fn then_item_schema() -> Value {
             "expect".into(),
             json!({
                 "type": "string",
-                "description": "The screen this step starts from: what the step before it left visible, one thing you could point at, such as a heading, a button or an open menu; never what this step itself will produce."
+                "description": EXPECT_DESCRIPTION
             }),
         );
+        // The item's own target carries the same eight-word cap as the
+        // top-level one.
+        if let Some(target) = properties.get_mut("target") {
+            target["description"] = json!(TARGET_DESCRIPTION);
+        }
     }
     if let Some(required) = object.get_mut("required").and_then(Value::as_array_mut) {
         required.insert(0, json!("expect"));

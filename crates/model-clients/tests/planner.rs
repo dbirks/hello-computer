@@ -569,6 +569,33 @@ async fn streaming_reassembles_a_utf8_character_split_across_chunks() {
 }
 
 #[tokio::test]
+async fn streaming_rejects_a_stream_that_ends_early() {
+    let server = MockServer::start().await;
+    // A content delta arrives, then the body ends: no `[DONE]` and no
+    // finish chunk. The client must report the truncation instead of
+    // returning the partial answer as if it were complete.
+    let body = sse_chunk(&content_delta(r#"{"x": 42}"#));
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let error = ChatClient::new(&config(&server))
+        .unwrap()
+        .complete_streaming(
+            stream_request(),
+            tokio::sync::watch::channel(String::new()).0,
+        )
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("ended early"));
+    server.verify().await;
+}
+
+#[tokio::test]
 async fn streaming_reports_a_stalled_stream() {
     // The server sends one content chunk and then goes silent. The client
     // must give up after the stall timeout instead of waiting forever, and

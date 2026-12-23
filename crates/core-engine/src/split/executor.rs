@@ -3,27 +3,22 @@
 //! Every step makes at most one planner call, the same ceiling as the
 //! single-model policy, plus at most one decider call; the follow-ups only
 //! ever replace planner calls, never add to them, so the split policy is
-//! never slower in planner calls than the single-model policy. A second
-//! look and an alternative each spend a tick of their own: the engine runs
-//! the wait or the alternative action, and the next tick's fresh screenshot
-//! is what the follow-up gets checked against again.
+//! never slower in planner calls than the single-model policy. An
+//! alternative spends a tick of its own: the engine runs the alternative
+//! action, and the next tick's fresh screenshot is what the follow-up gets
+//! checked against again.
 
 use std::time::Duration;
 
-use agent_types::{Action, ModelError, Recorder, TraceEvent};
+use agent_types::{ModelError, Recorder, TraceEvent};
 
 use crate::policy::{Step, StepContext};
 
 use super::{
     SplitPolicy, decide,
-    plan::{PlanState, PlannerOutcome, user_updates},
-    planner,
+    plan::{PlanState, PlannerOutcome, parse_response, user_updates},
+    planner::PlannerCall,
 };
-
-/// The ledger wording for the one second look, carried on the wait step so
-/// the planner can read what happened from the ledger alone.
-const RECHECK_NOTE: &str =
-    "Second look: the plan step was not sure; the screen is checked once more.";
 
 pub(crate) async fn next_step(
     policy: &mut SplitPolicy,
@@ -32,15 +27,28 @@ pub(crate) async fn next_step(
 ) -> Result<Step, ModelError> {
     let mut drop_reason: Option<String> = None;
 
-    // 1. A user correction invalidates everything the plan decided.
+    // 1. A user correction invalidates everything the plan decided, the
+    //    first action included. A pending plan is aborted here: dropping
+    //    it cancels the stream, and nothing of it is parsed or gated.
     if user_updates(ctx.ledger) != policy.updates {
-        if !policy.follow_ups().is_empty() {
+        if policy.pending.is_some() || !policy.follow_ups().is_empty() {
             drop_reason = Some("user_correction".into());
         }
+        policy.pending = None;
         policy.clear_follow_ups();
     }
 
-    // 2. The last action must have done something the decider can see. The
+    // 2. The previous step may have left a plan whose first action already
+    //    ran while the rest was still streaming. Resolve it now: its
+    //    response event is recorded with full latencies, and its follow-ups
+    //    are gated on this tick's screenshot like any others. A tail that
+    //    fails or does not parse escalates and leaves this step to a
+    //    normal planner call.
+    if drop_reason.is_none() {
+        resolve_pending(policy, ctx.tick, recorder).await;
+    }
+
+    // 3. The last action must have done something the decider can see. The
     //    engine only measures a reliable change fraction around a point, so
     //    this gate covers clicks, hovers and scrolls; typing is covered by
     //    the follow-up's own expectation instead. The change decision is
@@ -64,7 +72,7 @@ pub(crate) async fn next_step(
         }
     }
 
-    // 3. A risky follow-up is never run: drop it and everything after it so
+    // 4. A risky follow-up is never run: drop it and everything after it so
     //    the planner looks again before anything destructive happens.
     if drop_reason.is_none()
         && policy
@@ -76,7 +84,7 @@ pub(crate) async fn next_step(
         policy.clear_follow_ups();
     }
 
-    // 4. One batched decider request per follow-up, on the fresh screenshot.
+    // 5. One batched decider request per follow-up, on the fresh screenshot.
     //    The request also carries the plan's `when` questions, so checking
     //    the alternatives costs no extra call.
     let mut gate = None;
@@ -132,26 +140,6 @@ pub(crate) async fn next_step(
             }
             return Ok(step);
         }
-        Some(decide::Gate::Recheck) => {
-            // One second look per follow-up: the engine waits about half a
-            // second, settles, and the next tick's fresh screenshot is what
-            // the follow-up gets checked against again.
-            policy.mark_rechecked();
-            let target = policy
-                .follow_ups()
-                .first()
-                .map_or("the screen", |follow_up| follow_up.target.as_str())
-                .to_owned();
-            return Ok(Step::Act {
-                action: Action::Wait {
-                    ms: decide::RECHECK_WAIT_MS,
-                },
-                target,
-                note: Some(RECHECK_NOTE.to_owned()),
-                risk: false,
-                why_risky: String::new(),
-            });
-        }
         Some(decide::Gate::Alternative { index, point }) => {
             match policy.take_alternative(index) {
                 Some(alternative) => {
@@ -188,38 +176,108 @@ pub(crate) async fn next_step(
     plan_call(policy, ctx, recorder).await
 }
 
-/// One normal planner call on the current screen, replacing any plan. This is
-/// the only place the planner is called, so a step can never replan twice.
+/// One normal planner call on the current screen, replacing any plan. This
+/// is the only place the planner is called, so a step can never replan
+/// twice. The call streams: when the first action is ready before the rest
+/// of the answer, the step returns at once and the tail is kept as a
+/// pending plan for the next step.
 async fn plan_call(
     policy: &mut SplitPolicy,
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
-    let outcome = planner::request(&policy.planner, &ctx, recorder).await?;
-    policy.updates = user_updates(ctx.ledger);
-    match outcome {
-        PlannerOutcome::Act {
-            step,
+    match super::planner::request(&policy.planner, &ctx, recorder).await? {
+        PlannerCall::Early { step, pending } => {
+            policy.updates = user_updates(ctx.ledger);
+            // The tail fills the plan at the start of the next step; until
+            // then there is nothing to gate.
+            policy.plan = None;
+            policy.pending = Some(pending);
+            Ok(step)
+        }
+        PlannerCall::Complete(outcome) => {
+            policy.updates = user_updates(ctx.ledger);
+            match outcome {
+                PlannerOutcome::Act {
+                    step,
+                    follow_ups,
+                    alternatives,
+                } => {
+                    let count = alternatives.len();
+                    policy.plan = Some(PlanState {
+                        follow_ups,
+                        alternatives,
+                        alternative_used: vec![false; count],
+                        ran: 0,
+                    });
+                    Ok(step)
+                }
+                PlannerOutcome::Done(message) => {
+                    policy.plan = None;
+                    policy.pending = None;
+                    Ok(Step::Done { message })
+                }
+                PlannerOutcome::AskUser(question) => {
+                    policy.plan = None;
+                    policy.pending = None;
+                    Ok(Step::AskUser { question })
+                }
+            }
+        }
+    }
+}
+
+/// Waits for the pending plan's tail, records its response event with full
+/// latencies, and parses `then` and `otherwise` into the plan. The first
+/// action already ran; the tail only ever adds follow-ups and alternatives,
+/// never repeats it.
+async fn resolve_pending(policy: &mut SplitPolicy, tick: u32, recorder: &dyn Recorder) {
+    let Some(mut pending) = policy.pending.take() else {
+        return;
+    };
+    let response = match pending.task.join().await {
+        Ok(Ok(response)) => response,
+        Ok(Err(error)) | Err(error) => {
+            // The stream broke after the first action ran: no follow-ups,
+            // and this step goes back to the planner at once.
+            tracing::warn!("the plan tail failed: {error}");
+            recorder.record(&TraceEvent::Escalation {
+                tick,
+                reason: "plan_tail_failed".into(),
+            });
+            return;
+        }
+    };
+    recorder.record(&TraceEvent::PlannerResponse {
+        tick: pending.tick,
+        text: response.text.clone(),
+        latency_ms: duration_millis(response.latency),
+        usage: response.usage,
+        action_ready_ms: Some(duration_millis(pending.action_ready)),
+    });
+    match parse_response(&response) {
+        // The main action already ran; the tail only fills the plan. A
+        // tail that parses to done or ask_user contradicts the action that
+        // already ran, so it counts as a failed tail.
+        Ok(PlannerOutcome::Act {
             follow_ups,
             alternatives,
-        } => {
+            ..
+        }) => {
             let count = alternatives.len();
             policy.plan = Some(PlanState {
                 follow_ups,
                 alternatives,
                 alternative_used: vec![false; count],
-                looked_twice: false,
                 ran: 0,
             });
-            Ok(step)
         }
-        PlannerOutcome::Done(message) => {
-            policy.plan = None;
-            Ok(Step::Done { message })
-        }
-        PlannerOutcome::AskUser(question) => {
-            policy.plan = None;
-            Ok(Step::AskUser { question })
+        Ok(_) | Err(_) => {
+            tracing::warn!("the plan tail did not parse");
+            recorder.record(&TraceEvent::Escalation {
+                tick,
+                reason: "plan_tail_failed".into(),
+            });
         }
     }
 }

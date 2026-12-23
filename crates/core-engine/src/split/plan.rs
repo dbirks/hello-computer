@@ -12,8 +12,8 @@ use super::schema::validate_shape;
 /// to the direct prompt reaches both policies. A test pins the prefix.
 pub const SYSTEM_PROMPT: &str = concat!(
     crate::planner_instructions!(),
-    "\n\nIn `then` you list up to four steps that come after your action. Your action runs first and `then` never repeats it. Most tasks have a predictable middle: two or three steps in a row, each starting from a screen you can describe — even a screen you have not seen yet, when the step before it clearly leads there. They run one after another without another look at the screen, and each is checked before it runs, so a step the screen does not match never runs and the run looks again instead. Plan boldly: a step that turns out wrong costs one quick check, while an empty list gives the run nothing. Each step has one action, one visible target, and `expect`: the screen the step starts from — what the step before it left visible, one thing you could point at, such as a heading, a button or an open menu. Not focus, not loading, not what the step itself will produce, and not a list of several things; for example, before \"click the 14th\", `expect` \"the month grid is open\", not \"the 14th is selected\". A follow-up also carries `risky`, and `text` or `amount` when the action needs them. Follow-ups cannot wait, end the run or ask the user.",
-    "\n\n`otherwise` lists at most two things that could block a follow-up. Each has `when`, what would be visible if the step cannot run as planned, such as \"a popup covers the page\", and one action with a target that removes it, such as clicking the popup's close button. Never risky, never typed text."
+    "\n\nIn `then` you list up to four steps that come after your action. Your action runs first and `then` never repeats it. Prefer steps on the screen as it is now, or on a menu it opens: the fields of one form, an option and its button. After a step that loads a new page, plan further only if you are certain what the next page shows. Each step has one action, one visible target, and `expect`: the screen the step starts from, one thing you could point at, such as a heading, a button or an open menu. `expect` and `target` are at most 8 words. Each step is checked before it runs, so a step the screen does not match never runs and the run looks again instead. A follow-up also carries `risky`, and `text` or `amount` when the action needs them. Follow-ups cannot wait, end the run or ask the user.",
+    "\n\n`otherwise` lists at most two things that could block a follow-up, and only when something on the screen now suggests one; otherwise it is an empty list. Each has `when`, what would be visible if the step cannot run as planned, such as \"a popup covers the page\", and one action with a target that removes it, such as clicking the popup's close button. Never risky, never typed text."
 );
 
 /// The planner may never list more follow-ups than this.
@@ -151,9 +151,6 @@ pub(crate) struct PlanState {
     /// One flag per alternative: true once it has been carried out. An
     /// alternative runs at most once, so a later check cannot repeat it.
     pub alternative_used: Vec<bool>,
-    /// True once the current follow-up has taken its one second look: a
-    /// short wait, a fresh screenshot and one more check.
-    pub looked_twice: bool,
     /// Follow-ups executed from this plan so far, for the ledger wording.
     pub ran: usize,
 }
@@ -175,6 +172,15 @@ pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, 
         None => direct::response_json(&response.text)?,
     };
     validate_shape(&value)?;
+    parse_answer(value)
+}
+
+/// Parses an answer that passed the strict shape check, or a complete
+/// prefix of one: the tail fields `then` and `otherwise` may be absent
+/// while the first action is the only part that has arrived. The main
+/// action goes through DirectPolicy's own parser either way, so the first
+/// action parses exactly as the full answer would.
+pub(crate) fn parse_answer(value: Value) -> Result<PlannerOutcome, ModelError> {
     // The main action is read first: a follow-up that repeats it would run
     // the same action twice in a row, and the repeat has nothing left to
     // do — the screen already shows the action's result, so clicking the

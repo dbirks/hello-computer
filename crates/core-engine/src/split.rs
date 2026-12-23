@@ -1,13 +1,14 @@
 //! Planner/decider policy: the planner picks the actions, a fast decider
-//! checks each follow-up on a fresh screenshot. A doubtful check gets one
-//! second look, and the plan may hold alternatives for what could block a
-//! follow-up; anything still uncertain goes back to the planner.
+//! checks each follow-up on a fresh screenshot. A doubtful check takes a
+//! matching plan alternative if there is one, and goes back to the planner
+//! otherwise; anything still uncertain goes back to the planner too.
 
 mod decide;
 mod executor;
 mod plan;
 mod planner;
 mod policy;
+mod prefix;
 mod schema;
 
 pub use plan::SYSTEM_PROMPT;

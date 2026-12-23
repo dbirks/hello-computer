@@ -67,6 +67,8 @@ struct Accumulator {
     text: String,
     finish_reason: Option<String>,
     usage: Option<UsageResponse>,
+    /// True once the protocol terminator `[DONE]` arrived.
+    saw_done: bool,
 }
 
 /// Runs one streaming planner call, retrying only while nothing has been
@@ -108,6 +110,15 @@ async fn stream_attempt(
     let mut response = send_stream_request(client, body).await?;
     let mut acc = Accumulator::default();
     read_stream(client, &mut response, &mut acc, partial, sent_any).await?;
+    if !acc.saw_done && acc.finish_reason.is_none() {
+        // The connection ended without the protocol terminator and without
+        // a finish reason: the answer is truncated. Returning the text
+        // collected so far would pass a partial answer off as complete,
+        // and a retry is no safer once any text was sent.
+        return Err(Failure::Fatal(ModelError::Transport(
+            "the answer ended early".into(),
+        )));
+    }
     let text = std::mem::take(&mut acc.text);
     let json = if has_schema {
         Some(
@@ -228,6 +239,7 @@ fn process_sse_line(
         .map_err(|_| Failure::Fatal(ModelError::BadResponse("stream line was not UTF-8".into())))?;
     let payload = payload.trim();
     if payload == "[DONE]" {
+        acc.saw_done = true;
         return Ok(true);
     }
     let chunk: StreamChunk = serde_json::from_str(payload).map_err(|_| {
