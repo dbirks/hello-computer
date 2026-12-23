@@ -241,3 +241,9 @@ By the rule of sections 9 and 14, chains do not become the default: they pass fe
 **What could change this:** a planner that starts answering much faster or slower than now, or plans limited to one visible form. The option is `engine.policy = "split"`.
 
 The improved version replaces the old split policy on main. Direct is unchanged by it.
+
+**Result of section 15 (18:06):** 20 of 30 for both. Where something must be undone it passed 5 of 10 against 1, elsewhere 15 of 20 against 19. By the rule it is not kept in this form.
+
+One of the four extra failures comes from the change: it told the agent to discard a half-written draft that only needed another recipient. The others had the same restated goal that main would write. In two runs the correction never arrived, because the agent was done first; that task now sends it one turn earlier.
+
+**Experiment 16b:** only finished results are undone, never drafts or open windows. Same tasks, same rule, fresh runs of both arms.
