@@ -5,3 +5,5 @@
 /evals/grounding/data/
 __pycache__/
 *.log
+/sandbox/bin/*
+!/sandbox/bin/.gitkeep
