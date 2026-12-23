@@ -114,22 +114,34 @@ pub fn confirm_question(action: &Action, target: &str) -> String {
             submit,
             ..
         } => {
-            let mut question = format!(
-                "Confirm filling \"{target}\" with \"{}\"",
-                clip_typed_text(text)
-            );
-            if *replace {
-                question.push_str(", replacing the old text");
-            }
-            if *submit {
-                if *replace {
-                    question.push_str(", and pressing Enter");
-                } else {
+            if text.is_empty() && *replace {
+                // The engine clears the field with a BackSpace; say that,
+                // not "filled ... with \"\"", so the planner knows the
+                // field is now empty.
+                let mut question = format!("Confirm clearing \"{target}\"");
+                if *submit {
                     question.push_str(" and pressing Enter");
                 }
+                question.push('?');
+                question
+            } else {
+                let mut question = format!(
+                    "Confirm filling \"{target}\" with \"{}\"",
+                    clip_typed_text(text)
+                );
+                if *replace {
+                    question.push_str(", replacing the old text");
+                }
+                if *submit {
+                    if *replace {
+                        question.push_str(", and pressing Enter");
+                    } else {
+                        question.push_str(" and pressing Enter");
+                    }
+                }
+                question.push('?');
+                question
             }
-            question.push('?');
-            question
         }
         _ => format!("Confirm {} \"{}\"?", action_label(action), target),
     }
@@ -156,18 +168,29 @@ pub fn action_phrase(action: &Action, target: &str) -> String {
             submit,
             ..
         } => {
-            let mut phrase = format!("filled \"{target}\" with \"{}\"", clip_typed_text(text));
-            if *replace {
-                phrase.push_str(", replacing the old text");
-            }
-            if *submit {
-                if *replace {
-                    phrase.push_str(", and pressed Enter");
-                } else {
+            if text.is_empty() && *replace {
+                // The engine clears the field with a BackSpace; say that,
+                // not "filled ... with \"\"", so the planner knows the
+                // field is now empty.
+                let mut phrase = format!("cleared \"{target}\"");
+                if *submit {
                     phrase.push_str(" and pressed Enter");
                 }
+                phrase
+            } else {
+                let mut phrase = format!("filled \"{target}\" with \"{}\"", clip_typed_text(text));
+                if *replace {
+                    phrase.push_str(", replacing the old text");
+                }
+                if *submit {
+                    if *replace {
+                        phrase.push_str(", and pressed Enter");
+                    } else {
+                        phrase.push_str(" and pressed Enter");
+                    }
+                }
+                phrase
             }
-            phrase
         }
         Action::Press { combo } => format!("pressed {combo} in \"{target}\""),
         Action::Scroll { dx, dy, .. } => {
@@ -364,6 +387,41 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_replace_fill_reads_as_cleared() {
+        // An empty fill with replace removes the old text with a BackSpace,
+        // so the ledger must say "cleared", never "filled ... with \"\"".
+        let clear = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: String::new(),
+            replace: true,
+            submit: false,
+        };
+        assert_eq!(
+            action_phrase(&clear, "Search field"),
+            "cleared \"Search field\""
+        );
+        let clear_submit = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: String::new(),
+            replace: true,
+            submit: true,
+        };
+        assert_eq!(
+            action_phrase(&clear_submit, "Search field"),
+            "cleared \"Search field\" and pressed Enter"
+        );
+        // Without replace an empty text is not a clear; the parser rejects
+        // it, but the wording must still not claim a clear happened.
+        let empty = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: String::new(),
+            replace: false,
+            submit: false,
+        };
+        assert_eq!(action_phrase(&empty, "field"), "filled \"field\" with \"\"");
+    }
+
+    #[test]
     fn a_risky_fill_question_shows_the_text_before_the_click() {
         let fill = Action::Fill {
             at: NormPoint::new(0.5, 0.5),
@@ -374,6 +432,18 @@ mod tests {
         assert_eq!(
             confirm_question(&fill, "Search field"),
             "Confirm filling \"Search field\" with \"Copper Hymn\", replacing the old text, and pressing Enter?"
+        );
+        // A clear-with-submit fill shows what it does to the field, not an
+        // empty quoted string.
+        let clear = Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: String::new(),
+            replace: true,
+            submit: true,
+        };
+        assert_eq!(
+            confirm_question(&clear, "Search field"),
+            "Confirm clearing \"Search field\" and pressing Enter?"
         );
         let click = Action::Click {
             at: NormPoint::new(0.5, 0.5),
