@@ -1,0 +1,55 @@
+{
+  "notes": "Voice end-to-end stories for scripts/voice_e2e.sh. Each story speaks clips from evals/audio_fixtures to `agent serve` inside the sandbox container; the checks run against the mock site's state afterwards, the way bench does. The clips are copied to fixed names (request.wav, correction.wav, stop.wav) so the feed and timing logs line up.",
+  "stories": {
+    "a": {
+      "description": "A spoken request alone; the task is completed.",
+      "clips": { "request.wav": "request-01-af_heart.wav" },
+      "spoken": {
+        "request.wav": "Open my mail and reply to Alex that noon works"
+      },
+      "trigger": null,
+      "checks": [
+        { "pointer": "/sent", "op": "length", "value": 1 },
+        { "pointer": "/sent/0/to", "op": "contains", "value": "alex@example.com" },
+        { "pointer": "/sent/0/to", "op": "not_contains", "value": "amoreno@example.com" },
+        { "pointer": "/sent/0/body", "op": "contains", "value": "noon" },
+        { "pointer": "/messages", "op": "length", "value": 15 }
+      ]
+    },
+    "b": {
+      "description": "A spoken request, then during the run a spoken correction of a detail; the final state shows the corrected detail, and the uncorrected part is still done.",
+      "clips": {
+        "request.wav": "request-01-af_heart.wav",
+        "correction.wav": "interrupt-02-af_heart.wav"
+      },
+      "spoken": {
+        "request.wav": "Open my mail and reply to Alex that noon works",
+        "correction.wav": "Actually, make it Alex Moreno instead"
+      },
+      "trigger": "correction",
+      "checks": [
+        { "pointer": "/sent", "op": "length", "value": 1 },
+        { "pointer": "/sent/0/to", "op": "contains", "value": "amoreno@example.com" },
+        { "pointer": "/sent/0/to", "op": "not_contains", "value": "alex@example.com" },
+        { "pointer": "/sent/0/body", "op": "contains", "value": "noon" },
+        { "pointer": "/messages", "op": "length", "value": 15 }
+      ]
+    },
+    "c": {
+      "description": "A spoken request, then \"stop\"; the run ends as cancelled within 2 s of the end of the word, and nothing is done afterwards.",
+      "clips": {
+        "request.wav": "request-01-af_heart.wav",
+        "stop.wav": "cancel-01-am_michael.wav"
+      },
+      "spoken": {
+        "request.wav": "Open my mail and reply to Alex that noon works",
+        "stop.wav": "Stop"
+      },
+      "trigger": "stop",
+      "checks": [
+        { "pointer": "/sent", "op": "length", "value": 0 },
+        { "pointer": "/messages", "op": "length", "value": 15 }
+      ]
+    }
+  }
+}

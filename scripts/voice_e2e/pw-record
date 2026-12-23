@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+// The test microphone for `agent serve`, used by scripts/voice_e2e.sh.
+//
+// `agent serve` starts `pw-record --rate 16000 --channels 1 --format s16 -`
+// and reads raw PCM16 from its stdout (crates/mcp-cli/src/cli/serve/voice.rs).
+// The voice e2e test mounts this script as /usr/local/bin/pw-record inside the
+// sandbox container, so the service is fed from a file plan instead of a real
+// microphone. The arguments are accepted and ignored: the format is fixed at
+// 16 kHz mono signed 16-bit little-endian, which is what the voice model
+// expects. No product code changed; the command was replaced, as the task
+// allows.
+//
+// The plan file (VOICE_FEED_PLAN, required) holds one directive per line,
+// `#` starts a comment, paths are relative to the plan file's directory:
+//
+//   delay SECONDS        send silence before anything else
+//   play FILE            play a 16 kHz mono WAV at real speed
+//   silence SECONDS      send silence at real speed
+//   wait NAME [SECONDS]  wait until triggers/NAME appears; the test script
+//                        touches it when the next clip should be spoken.
+//                        Default timeout 300 s; on timeout the feed fails.
+//
+// Clip starts and ends are appended as JSON lines to VOICE_FEED_LOG when set,
+// so the test can measure delays from the end of speech. Exits when the plan
+// ends or on SIGTERM, the way a killed recorder would.
+
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const PLAN = process.env.VOICE_FEED_PLAN;
+const LOG = process.env.VOICE_FEED_LOG;
+const CHUNK_BYTES = 640; // 20 ms of 16 kHz mono PCM16, the wire frame size.
+const CHUNK_MS = 20;
+
+if (!PLAN) {
+  console.error("pw-record shim: VOICE_FEED_PLAN is not set");
+  process.exit(2);
+}
+const planDir = path.dirname(path.resolve(PLAN));
+const triggerDir = path.join(planDir, "triggers");
+
+function log(event, extra) {
+  if (!LOG) return;
+  const line = JSON.stringify({ ts_ms: Date.now(), event, ...extra });
+  fs.appendFileSync(LOG, line + "\n");
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Writes raw bytes at real speed, 640 bytes every 20 ms.
+async function stream(bytes) {
+  for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+    const chunk = bytes.subarray(offset, Math.min(offset + CHUNK_BYTES, bytes.length));
+    if (!process.stdout.write(chunk)) {
+      await new Promise((resolve) => process.stdout.once("drain", resolve));
+    }
+    await sleep(CHUNK_MS);
+  }
+}
+
+// Reads a WAV file and returns the raw PCM16 samples, checking the format the
+// voice model expects.
+function readWav(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
+    throw new Error(`${file} is not a RIFF WAV file`);
+  }
+  let offset = 12;
+  let data = null;
+  let format = null;
+  while (offset + 8 <= buf.length) {
+    const id = buf.toString("ascii", offset, offset + 4);
+    const size = buf.readUInt32LE(offset + 4);
+    const body = offset + 8;
+    if (id === "fmt ") format = buf.subarray(body, body + size);
+    if (id === "data") data = buf.subarray(body, body + size);
+    offset = body + size + (size % 2); // Chunks are word aligned.
+  }
+  if (!data || !format || format.length < 16) {
+    throw new Error(`${file} has no fmt or data chunk`);
+  }
+  const audioFormat = format.readUInt16LE(0);
+  const channels = format.readUInt16LE(2);
+  const sampleRate = format.readUInt32LE(4);
+  const bits = format.readUInt16LE(14);
+  if (audioFormat !== 1 || channels !== 1 || sampleRate !== 16000 || bits !== 16) {
+    throw new Error(
+      `${file} must be 16 kHz mono signed PCM16 (got format ${audioFormat}, ` +
+        `${channels} channels, ${sampleRate} Hz, ${bits} bits)`,
+    );
+  }
+  return data;
+}
+
+async function waitTrigger(name, timeoutSecs) {
+  const file = path.join(triggerDir, name);
+  const deadline = Date.now() + timeoutSecs * 1000;
+  log("wait_start", { name });
+  while (!fs.existsSync(file)) {
+    if (Date.now() >= deadline) {
+      log("wait_timeout", { name });
+      throw new Error(`trigger ${name} did not appear within ${timeoutSecs} s`);
+    }
+    await sleep(100);
+  }
+  log("wait_done", { name });
+}
+
+async function main() {
+  const text = fs.readFileSync(PLAN, "utf8");
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  log("feed_start", { plan: PLAN });
+  for (const line of lines) {
+    const [directive, ...rest] = line.split(/\s+/);
+    if (directive === "delay" || directive === "silence") {
+      await stream(new Uint8Array(Math.round(Number(rest[0]) * 32000)));
+    } else if (directive === "play") {
+      const file = path.resolve(planDir, rest[0]);
+      const pcm = readWav(file);
+      log("clip_start", { file: path.basename(file) });
+      await stream(pcm);
+      log("clip_end", { file: path.basename(file) });
+    } else if (directive === "wait") {
+      await waitTrigger(rest[0], rest[1] ? Number(rest[1]) : 300);
+    } else {
+      throw new Error(`unknown plan directive: ${line}`);
+    }
+  }
+  log("feed_end", {});
+}
+
+process.on("SIGTERM", () => process.exit(0));
+process.on("SIGINT", () => process.exit(0));
+
+main().catch((error) => {
+  console.error(`pw-record shim: ${error.message}`);
+  log("feed_error", { message: error.message });
+  process.exit(1);
+});
