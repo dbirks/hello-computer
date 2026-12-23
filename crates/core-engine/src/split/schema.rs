@@ -37,8 +37,9 @@ pub(crate) fn planner_schema() -> Value {
         // schema unchanged rather than panicking if that stops being true.
         return schema;
     };
-    // `then` is written last, after every action field, so the top-level
-    // answer keeps the observation-first order and `then` only extends it.
+    // `then` is written last, after every other field, so the top-level
+    // answer keeps its order — `seen` first, `progress` last — and `then`
+    // only extends it.
     properties.insert("then".into(), then_schema());
     let Some(required) = schema
         .as_object_mut()

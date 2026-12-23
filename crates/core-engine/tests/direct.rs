@@ -206,13 +206,13 @@ fn serde_json_keeps_keys_in_the_order_written() {
     );
 }
 
-/// The order the answer fields are written in: what the model observes
-/// first, then the action it chooses. The order is behaviour, not style:
-/// the server makes the model fill the fields in the order the schema
-/// writes them, so the model looks before it chooses.
+/// The order the answer fields are written in: `seen` first so the model
+/// looks before it chooses, `progress` last because it is the note for
+/// the next turn, true once the action is done. The order is behaviour,
+/// not style: the server makes the model fill the fields in the order
+/// the schema writes them.
 const FIELD_ORDER: [&str; 12] = [
     "seen",
-    "progress",
     "action",
     "target",
     "x",
@@ -223,6 +223,7 @@ const FIELD_ORDER: [&str; 12] = [
     "amount",
     "why_risky",
     "risky",
+    "progress",
 ];
 
 #[tokio::test]
