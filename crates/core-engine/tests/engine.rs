@@ -910,13 +910,25 @@ async fn each_fill_flag_combination_runs_the_exact_backend_calls() {
                 pressed("enter"),
             ],
         ),
-        // An empty text with replace clears the field; submit still presses
-        // Enter, and nothing is typed.
+        // An empty text with replace clears the field: the selection is
+        // removed with a BackSpace, since nothing is typed over it. Submit
+        // still presses Enter afterwards.
+        (
+            true,
+            false,
+            "",
+            vec![left_click(), pressed("ctrl+a"), pressed("backspace")],
+        ),
         (
             true,
             true,
             "",
-            vec![left_click(), pressed("ctrl+a"), pressed("enter")],
+            vec![
+                left_click(),
+                pressed("ctrl+a"),
+                pressed("backspace"),
+                pressed("enter"),
+            ],
         ),
     ];
     for (replace, submit, text, expected) in cases {
@@ -999,6 +1011,32 @@ async fn correction_stops_a_fill_part_way_and_the_ledger_says_what_happened() {
         TraceEvent::Ledger { line, .. }
             if line == "Fill interrupted: clicked the field and selected the old text; typed 40 of 44 characters."
     )));
+}
+
+#[tokio::test]
+async fn an_empty_replace_fill_clears_the_field_and_the_ledger_says_so() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(fill_step("", true, false)), Ok(done())]);
+    let (handle, _commands, _events, _) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(
+        backend.actions(),
+        vec![left_click(), pressed("ctrl+a"), pressed("backspace")]
+    );
+    let lines: Vec<String> = recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::Ledger { line, .. } => Some(line.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        vec!["Did: cleared \"Search field\". Screen changed."]
+    );
 }
 
 #[tokio::test]

@@ -33,6 +33,13 @@ fn enter() -> KeyCombo {
     }
 }
 
+fn backspace() -> KeyCombo {
+    KeyCombo {
+        modifiers: Vec::new(),
+        key: Key::Backspace,
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // one argument per backend call plus the run plumbing
 pub(super) async fn perform_fill(
     backend: &Arc<dyn DesktopBackend>,
@@ -67,11 +74,19 @@ pub(super) async fn perform_fill(
             .await
             .map_err(|error| failed(io, format!("desktop action failed: {error}")))?;
         replaced = true;
+        // With no text to type, the selection is the whole edit: one
+        // BackSpace removes it and leaves the field empty. Typing over a
+        // selection would replace it, but nothing is typed here.
+        if text.is_empty() {
+            backend
+                .press(&backspace())
+                .await
+                .map_err(|error| failed(io, format!("desktop action failed: {error}")))?;
+        }
     }
     // The typing part keeps every plain-typing guarantee: chunks of at most
     // 20 graphemes, cancel, corrections, takeover and the deadline between
-    // them. An empty text simply types nothing, which is how `replace` alone
-    // clears the field.
+    // them.
     if let ActionOutcome::Interrupted { typed, .. } =
         perform_typing(backend, text, commands, io, takeover, state).await?
     {

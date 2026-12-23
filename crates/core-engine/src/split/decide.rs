@@ -69,7 +69,7 @@ pub(crate) fn request(ctx: &StepContext<'_>, follow_up: &FollowUp) -> DecisionRe
             kind: QuestionKind::Locate,
         });
     }
-    if follow_up.is_click() {
+    if follow_up.asks_destructive() {
         questions.push(Question {
             name: "destructive".into(),
             instructions: format!(
@@ -107,7 +107,7 @@ pub(crate) fn interpret(
             return Ok(Gate::Stop { reason: "blocker" });
         }
     }
-    if follow_up.is_click() {
+    if follow_up.asks_destructive() {
         let destructive = probability(response, "destructive")?;
         if destructive >= config.risk_threshold {
             return Ok(Gate::Stop {

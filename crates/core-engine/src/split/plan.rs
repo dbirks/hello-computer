@@ -12,7 +12,7 @@ use super::schema::validate_shape;
 /// to the direct prompt reaches both policies. A test pins the prefix.
 pub const SYSTEM_PROMPT: &str = concat!(
     crate::planner_instructions!(),
-    "\n\nIn `then` you may list up to four follow-up steps that can be done without looking at the screen again; each has one action and one visible target, plus `expect` (what must be visible before doing it), `risky`, and `text` or `amount` when the action needs them. Only list follow-ups you are sure of; clicking a field and then typing into it is a good example. An empty `then` list is fine."
+    "\n\nIn `then` you may list up to four follow-up steps that can be done without looking at the screen again; each has one action and one visible target, plus `expect` (what must be visible before doing it), `risky`, and `text` or `amount` when the action needs them. Only list follow-ups you are sure of; filling several visible fields of a form one after the other is a good example. An empty `then` list is fine."
 );
 
 /// The planner may never list more follow-ups than this.
@@ -75,9 +75,14 @@ impl FollowUp {
     }
 
     /// True when the decider should also ask whether the control looks
-    /// destructive. Only clicks can send, delete, pay or submit.
-    pub(crate) fn is_click(&self) -> bool {
-        matches!(self.action, Action::Click { .. })
+    /// destructive. A click always can: it may send, delete, pay or submit.
+    /// A fill only when it submits; typing text into a field cannot.
+    pub(crate) fn asks_destructive(&self) -> bool {
+        match &self.action {
+            Action::Click { .. } => true,
+            Action::Fill { submit, .. } => *submit,
+            _ => false,
+        }
     }
 }
 

@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 /// The exact follow-up sentences appended to the DirectPolicy prompt. The
 /// test pins them so the split prompt cannot drift from the direct one.
-const FOLLOW_UP_SENTENCES: &str = "In `then` you may list up to four follow-up steps that can be done without looking at the screen again; each has one action and one visible target, plus `expect` (what must be visible before doing it), `risky`, and `text` or `amount` when the action needs them. Only list follow-ups you are sure of; clicking a field and then typing into it is a good example. An empty `then` list is fine.";
+const FOLLOW_UP_SENTENCES: &str = "In `then` you may list up to four follow-up steps that can be done without looking at the screen again; each has one action and one visible target, plus `expect` (what must be visible before doing it), `risky`, and `text` or `amount` when the action needs them. Only list follow-ups you are sure of; filling several visible fields of a form one after the other is a good example. An empty `then` list is fine.";
 
 struct ScriptedDecider {
     results: Mutex<std::collections::VecDeque<Result<DecisionResponse, ModelError>>>,
@@ -97,6 +97,8 @@ fn follow_up(action: &str, target: &str) -> Value {
         "target": target,
         "text": "",
         "amount": null,
+        "replace": false,
+        "submit": false,
         "expect": format!("{target} is ready"),
         "risky": false
     })
@@ -306,7 +308,8 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
     ));
 
     // Tick 2: the first follow-up runs after one decider check, no planner
-    // call. The type action carries the planner's text.
+    // call. The fill carries the planner's text and runs at the decider's
+    // point, because a fill uses a point like a click.
     let last = changed_click();
     let step = policy
         .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
@@ -316,11 +319,16 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
     assert_eq!(decider.requests().len(), 1);
     assert!(matches!(
         &step,
-        Step::Act { action, .. } if action == &Action::Type { text: "Noon works".into() }
+        Step::Act { action, .. } if action == &Action::Fill {
+            at: NormPoint::new(0.25, 0.75),
+            text: "Noon works".into(),
+            replace: false,
+            submit: false
+        }
     ));
     assert_eq!(
         question_names(&decider.requests()[0]),
-        ["expect", "blocker"]
+        ["expect", "blocker", "where"]
     );
 
     // Tick 3: the second follow-up runs at Valen's point, not the planner's.
@@ -822,6 +830,8 @@ async fn malformed_planner_answers_are_rejected() {
                 "target": "t",
                 "text": "",
                 "amount": null,
+                "replace": false,
+                "submit": false,
                 "risky": false
             }])),
             "missing field expect",
@@ -965,21 +975,61 @@ async fn follow_ups_use_the_planner_payload_and_the_valen_point() {
         } => assert_eq!((at.x, at.y), (0.25, 0.75)),
         other => panic!("expected a hover, got {other:?}"),
     }
+
+    // A fill follows the decider's point, which replaces the placeholder,
+    // and carries the planner's text, replace and submit flags.
+    let mut fill = type_follow_up("the field", "Copper Hymn");
+    fill["replace"] = json!(true);
+    fill["submit"] = json!(true);
+    let (step, _) = follow_up_step(fill, pass()).await;
+    match step {
+        Step::Act {
+            action:
+                Action::Fill {
+                    at,
+                    text,
+                    replace,
+                    submit,
+                },
+            ..
+        } => {
+            assert_eq!((at.x, at.y), (0.25, 0.75));
+            assert_eq!(text, "Copper Hymn");
+            assert!(replace);
+            assert!(submit);
+        }
+        other => panic!("expected a fill, got {other:?}"),
+    }
 }
 
 #[tokio::test]
 async fn decider_questions_match_the_follow_up_action() {
     // Clicks also get the destructive question; only point actions get a
-    // locate question; type, key and wait get the two yes/no checks.
+    // locate question. A fill uses a point like a click, and gets the
+    // destructive question only when it submits; key and wait get the two
+    // yes/no checks.
     let mut key = follow_up("key", "the field");
     key["text"] = json!("ctrl+a");
+    let mut filling = type_follow_up("t", "text");
+    filling["replace"] = json!(true);
+    let mut submitting = type_follow_up("t", "text");
+    submitting["replace"] = json!(true);
+    submitting["submit"] = json!(true);
     let cases = vec![
         (
             follow_up("click", "the target"),
             vec!["expect", "blocker", "where", "destructive"],
         ),
         (follow_up("hover", "t"), vec!["expect", "blocker", "where"]),
-        (type_follow_up("t", "text"), vec!["expect", "blocker"]),
+        (
+            type_follow_up("t", "text"),
+            vec!["expect", "blocker", "where"],
+        ),
+        (filling, vec!["expect", "blocker", "where"]),
+        (
+            submitting,
+            vec!["expect", "blocker", "where", "destructive"],
+        ),
         (key, vec!["expect", "blocker"]),
         (
             follow_up("scroll_down", "t"),
@@ -1055,7 +1105,7 @@ const DIRECT_PROMPT: &str = r#"You operate a Linux desktop for a user. Each turn
 
 - Judge from the screenshot, not from what you expected to happen.
 - If something covers what you need, such as a cookie banner or popup, deal with it first.
-- Click a text field before typing in it. Typing goes to whatever has focus.
+- "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
 - Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide.
@@ -1092,9 +1142,17 @@ fn direct_schema() -> Value {
                 "type": "integer",
                 "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
             },
+            "replace": {
+                "type": "boolean",
+                "description": "For type only: select and clear the field's old text before typing. False for every other action."
+            },
+            "submit": {
+                "type": "boolean",
+                "description": "For type only: press Enter after the text is typed. False for every other action."
+            },
             "risky": { "type": "boolean" }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "replace", "submit", "risky"],
         "additionalProperties": false
     })
 }
@@ -1123,13 +1181,21 @@ fn split_schema_expected() -> Value {
                     "type": "integer",
                     "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
                 },
+                "replace": {
+                    "type": "boolean",
+                    "description": "For type only: select and clear the field's old text before typing. False for every other action."
+                },
+                "submit": {
+                    "type": "boolean",
+                    "description": "For type only: press Enter after the text is typed. False for every other action."
+                },
                 "risky": { "type": "boolean" },
                 "expect": {
                     "type": "string",
                     "description": "What must be visible on the screen before this follow-up runs."
                 }
             },
-            "required": ["action", "target", "text", "amount", "risky", "expect"],
+            "required": ["action", "target", "text", "amount", "replace", "submit", "risky", "expect"],
             "additionalProperties": false
         }
     });
