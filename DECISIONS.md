@@ -151,3 +151,9 @@ Section 5 says Valen had its fair test. That was wrong. The user asked whether w
 | Mix the order of the arms at random | Rejected: both arms run at the same time, so they share the load |
 
 Another project was load-testing a model server on the same cluster at 14:10. Both arms would feel that equally, but absolute times may be higher than usual.
+
+## 10. The agent sees how many turns are left: kept (23 December 2026, 14:55)
+
+Experiment 8 passed 43 and 47 of 48 against 41 and 41, side by side on the same main: +8.3 points (+2.1 to +15.6). It also won its targeted test, 21 against 16 of 24. An earlier pair of full sets was level (80 against 81 of 96), but those were not run at the same time as their baseline and came before experiment 12b was merged. All sets are logged.
+
+The cost is time: 27 s and 35 s per passed task against 24 s and 32 s. Part of that is that it now finishes longer tasks. One of them, forwarding an invoice, needs a question to the user; without the turn count the agent never asked and ran out of turns in all 6 runs, with it 4 of 6 passed.

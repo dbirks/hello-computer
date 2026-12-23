@@ -56,6 +56,7 @@ pub struct StepContext<'a> {
     pub tick: u32,
     pub last: Option<&'a LastAction>,   // action, target, fraction of screen changed
     pub effort: Effort,
+    pub turn_limit: Option<u32>, // shown to the model as "Turn N of M."
 }
 pub enum Step {
     Act { action: Action, target: String, note: Option<String>, risk: bool },
