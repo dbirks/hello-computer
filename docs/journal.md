@@ -125,3 +125,24 @@ Orchestrator mistakes in this stretch: accepting benchmark tasks without proof t
 - **First set, passes out of 48:** baseline 22, ledger facts 31, ledger facts plus scroll amount 32. The baseline scored 29 the time before, so a second set is running before anything is accepted.
 - **Two-model policy, first design:** 3 of 9, stopped. The design was mine; the worker built what the brief asked for.
 - **Load matters:** the planner's median call went from 1.6 s to 2.5 s with four benchmark jobs running at once.
+
+## First gain kept, and a build mix-up (08:20, 23 December)
+
+- **The ledger change held:** 22 to 31 passes in the first set, 27 to 33 in the second. It is merged. The scroll change is merged too, but its own effect is not proven.
+- **Wayland parity passes** (11 checks, run by the orchestrator as well as the worker), at 1x and 2x, in the headless GNOME container.
+- **`agent --probe` now covers both models** in use, Mistral and Valen, and passes.
+- **Two-model policy, second design:** no longer slower in planner calls. It is in the current benchmark batch.
+
+**Build mix-up (orchestrator's mistake).** To save disk space I told workers in four checkouts to share one build folder. Cargo gives the same crate in different checkouts the same name there, so tests in one checkout could run code from another. It showed when clippy missed a function that the tests had just used. Local results from the side checkouts before 07:42 therefore prove little. What was merged is safe: it was tested again from a clean build, by CI, and in images built separately. Each checkout now has its own folder.
+
+What review caught this time, all in work whose tests passed:
+
+| Piece | Problem | Consequence |
+|---|---|---|
+| wayland-service | Nothing read commands while the permission dialog was open | Cancel did nothing, and the 17th command would have frozen the service |
+| parity | The test keyboard layout had been edited to contain the characters under test, giving up `~ ^ _ + < >` and the pipe | "Unicode typing works" would have been false on a real desktop |
+| split | The prompt was a pasted copy and already out of date | An unfair comparison, drifting further with each change |
+| loops | A form being filled in counted as "the same screen" | The model would be told to stop doing the right thing |
+| fill | Replacing text with nothing selected it but did not delete it | Clearing a field did nothing |
+
+Also: one Qwen4 worker used up its output limit on planning and wrote no code in 20 minutes. A list of small steps got it going.
