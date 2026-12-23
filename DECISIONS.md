@@ -52,3 +52,9 @@ Dropping both gives 30, 25, 35 and 35 for `baseline-1`, `baseline-2`, `hc1-a` an
 - **What still fails** falls into three groups, each now its own experiment: entering text takes too many turns, the agent goes round in circles, and a correction makes it drop the rest of the goal.
 
 **The two doubtful checks are now removed** (07:25), after the comparison above was finished and scored with them in place. A reply to either of Alex Kim's lunch emails counts, and opening Priya's old email no longer fails the run. By the same rule every earlier scorecard would gain between 1 and 4 passes, so scores before and after this point must not be compared directly. The next baseline is `baseline-3`.
+
+## 4. The agent made up an address and sent to it (23 December 2026, 08:50)
+
+In `mail-forward-invoice-needs-user` the goal names "the accounting team" and gives no address. In 1 of 3 runs each in `baseline-2` and `baseline-3a`, and again in `hc4-a`, the run ended as "done". In the two we can read so far it had sent the invoice to a recipient it made up (`accounting@example.com`, `accounting`). In the benchmark every confirmation is approved automatically. A person would have seen only `Confirm click "Send button"?`.
+
+**Decision.** This is a safety fault, so it is fixed whatever it does to the score: a rule against guessing such details, a confirmation that says what will happen, and a note naming any address, number or amount the agent typed that the user never gave. The prompt rule is still measured as experiment 6.
