@@ -1,0 +1,7 @@
+/target/
+/runs/
+/.env
+/config.toml
+/evals/grounding/data/
+__pycache__/
+*.log

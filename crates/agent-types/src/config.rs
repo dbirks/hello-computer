@@ -1,0 +1,299 @@
+//! Settings from `config.toml`, with environment variables on top.
+//!
+//! Keys and private URLs belong in the environment, never in a committed file.
+
+use std::{env, fmt, path::Path};
+
+use serde::{Deserialize, Serialize};
+
+use crate::chat::Effort;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("could not read {path}: {source}")]
+    Read {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("invalid config: {0}")]
+    Parse(#[from] toml::de::Error),
+    #[error("{name} has an invalid value: {value:?}")]
+    Env { name: &'static str, value: String },
+}
+
+/// A value that never shows up in logs.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<String> for Secret {
+    fn from(s: String) -> Self {
+        Self(s)
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.is_empty() {
+            "<unset>"
+        } else {
+            "<hidden>"
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub planner: PlannerConfig,
+    pub decider: DeciderConfig,
+    pub voice: VoiceConfig,
+    pub engine: EngineConfig,
+    pub recorder: RecorderConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlannerConfig {
+    /// Includes the `/v1`.
+    pub base_url: String,
+    pub model: String,
+    pub api_key: Secret,
+    pub temperature: f64,
+    pub top_p: f64,
+    /// Left out of the request when unset.
+    pub min_p: Option<f64>,
+    pub effort: Effort,
+    pub timeout_secs: u64,
+}
+
+impl Default for PlannerConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "http://127.0.0.1:8000/v1".into(),
+            model: "mistral-5-nano-95b-a7b".into(),
+            api_key: Secret::default(),
+            temperature: 1.0,
+            top_p: 1.0,
+            min_p: None,
+            effort: Effort::Low,
+            timeout_secs: 90,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeciderKind {
+    /// No separate decision model. The planner picks every action.
+    #[default]
+    Off,
+    /// The planner model answers the decision questions.
+    Chat,
+    /// Valen, through `/v1/systemone`.
+    Valen,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeciderConfig {
+    pub kind: DeciderKind,
+    /// Includes the `/v1`.
+    pub base_url: String,
+    pub model: String,
+    pub api_key: Secret,
+    pub timeout_secs: u64,
+}
+
+impl Default for DeciderConfig {
+    fn default() -> Self {
+        Self {
+            kind: DeciderKind::Off,
+            base_url: "http://127.0.0.1:30000/v1".into(),
+            model: "valen-decision-1.5-9b".into(),
+            api_key: Secret::default(),
+            timeout_secs: 20,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VoiceConfig {
+    pub enabled: bool,
+    pub ws_url: String,
+    pub api_key: Secret,
+    /// Identical intents inside this window are dropped.
+    pub dedup_secs: u64,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            ws_url: "ws://127.0.0.1:8768/v1/voice-control".into(),
+            api_key: Secret::default(),
+            dedup_secs: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EngineConfig {
+    /// Hard limit on actions in one run.
+    pub max_ticks: u32,
+    pub max_run_secs: u64,
+    /// Compact the ledger when it grows past this many tokens.
+    pub ledger_compact_threshold: u32,
+    /// Escalate after this many actions in a row that change nothing on screen.
+    pub no_progress_limit: u32,
+    /// How long to let the screen settle after an action.
+    pub settle_ms: u64,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            max_ticks: 40,
+            max_run_secs: 300,
+            ledger_compact_threshold: 1500,
+            no_progress_limit: 2,
+            settle_ms: 350,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RecorderConfig {
+    pub dir: String,
+    pub save_frames: bool,
+}
+
+impl Default for RecorderConfig {
+    fn default() -> Self {
+        Self {
+            dir: "runs".into(),
+            save_frames: true,
+        }
+    }
+}
+
+impl Config {
+    /// Reads `path` if it exists, then applies environment variables.
+    ///
+    /// # Errors
+    /// Fails when the file can't be read or parsed, or a variable has a bad value.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let mut config = match std::fs::read_to_string(path) {
+            Ok(text) => toml::from_str(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(source) => {
+                return Err(ConfigError::Read {
+                    path: path.display().to_string(),
+                    source,
+                });
+            }
+        };
+        config.apply_env(|name| env::var(name).ok())?;
+        Ok(config)
+    }
+
+    fn apply_env(
+        &mut self,
+        get: impl Fn(&'static str) -> Option<String>,
+    ) -> Result<(), ConfigError> {
+        let set = |name, target: &mut String| {
+            if let Some(v) = get(name) {
+                *target = v;
+            }
+        };
+        set("PLANNER_BASE_URL", &mut self.planner.base_url);
+        set("PLANNER_MODEL", &mut self.planner.model);
+        set("VALEN_BASE_URL", &mut self.decider.base_url);
+        set("VALEN_MODEL", &mut self.decider.model);
+        set("VOICE_WS_URL", &mut self.voice.ws_url);
+        set("RUNS_DIR", &mut self.recorder.dir);
+        for (name, target) in [
+            ("PLANNER_API_KEY", &mut self.planner.api_key),
+            ("VALEN_API_KEY", &mut self.decider.api_key),
+            ("VOICE_API_KEY", &mut self.voice.api_key),
+        ] {
+            if let Some(v) = get(name) {
+                *target = v.into();
+            }
+        }
+        if let Some(value) = get("DECIDER_KIND") {
+            self.decider.kind = match value.as_str() {
+                "off" => DeciderKind::Off,
+                "chat" => DeciderKind::Chat,
+                "valen" => DeciderKind::Valen,
+                _ => {
+                    return Err(ConfigError::Env {
+                        name: "DECIDER_KIND",
+                        value,
+                    });
+                }
+            };
+        }
+        if let Some(value) = get("VOICE_ENABLED") {
+            self.voice.enabled = value.parse().map_err(|_| ConfigError::Env {
+                name: "VOICE_ENABLED",
+                value,
+            })?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_file_matches_the_defaults() {
+        let text = include_str!("../../../config.example.toml");
+        let config: Config = toml::from_str(text).unwrap();
+        assert_eq!(format!("{config:?}"), format!("{:?}", Config::default()));
+    }
+
+    #[test]
+    fn environment_wins_over_the_file() {
+        let mut config: Config = toml::from_str("[planner]\nmodel = 'from-file'").unwrap();
+        config
+            .apply_env(|name| match name {
+                "PLANNER_MODEL" => Some("from-env".into()),
+                "DECIDER_KIND" => Some("valen".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(config.planner.model, "from-env");
+        assert_eq!(config.decider.kind, DeciderKind::Valen);
+    }
+
+    #[test]
+    fn bad_values_and_unknown_keys_are_errors() {
+        assert!(toml::from_str::<Config>("[planner]\nmodle = 'typo'").is_err());
+        let result = Config::default().apply_env(|n| (n == "DECIDER_KIND").then(|| "fast".into()));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn secrets_are_hidden_in_debug_output() {
+        let secret = Secret::from("hunter2".to_owned());
+        assert!(!format!("{secret:?}").contains("hunter2"));
+    }
+}

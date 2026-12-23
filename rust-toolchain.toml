@@ -1,0 +1,5 @@
+# rustup reads this file and installs exactly this compiler, so everyone builds with the same one.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

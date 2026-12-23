@@ -1,0 +1,36 @@
+# Copy to config.toml and edit. Every value here is the default.
+# Put API keys and private URLs in the environment instead: PLANNER_BASE_URL, PLANNER_API_KEY,
+# VALEN_BASE_URL, VALEN_API_KEY, VOICE_WS_URL, VOICE_API_KEY.
+
+[planner]
+base_url = "http://127.0.0.1:8000/v1"
+model = "mistral-5-nano-95b-a7b"
+temperature = 1.0
+top_p = 1.0
+# min_p = 0.005
+effort = "low"
+timeout_secs = 90
+
+[decider]
+# "off": the planner picks every action. "chat": the planner model also answers the fast
+# questions. "valen": use Valen-Decision through /v1/systemone.
+kind = "off"
+base_url = "http://127.0.0.1:30000/v1"
+model = "valen-decision-1.5-9b"
+timeout_secs = 20
+
+[voice]
+enabled = false
+ws_url = "ws://127.0.0.1:8768/v1/voice-control"
+dedup_secs = 30
+
+[engine]
+max_ticks = 40
+max_run_secs = 300
+ledger_compact_threshold = 1500
+no_progress_limit = 2
+settle_ms = 350
+
+[recorder]
+dir = "runs"
+save_frames = true

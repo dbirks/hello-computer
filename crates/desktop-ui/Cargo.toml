@@ -1,0 +1,15 @@
+[package]
+name = "desktop-ui"
+description = "GTK4 pill and trace drawer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent-types.workspace = true
