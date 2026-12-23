@@ -1,26 +1,40 @@
 //! XDG Desktop Portal screen capture and remote input.
 
 use std::{
+    collections::HashMap,
     fmt,
     fs::{self, OpenOptions},
     os::fd::OwnedFd,
     os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use agent_types::BackendError;
-use ashpd::desktop::{
-    PersistMode, ResponseError, Session,
-    remote_desktop::{
-        Axis, DeviceType, KeyState, NotifyKeyboardKeycodeOptions, NotifyKeyboardKeysymOptions,
-        NotifyPointerAxisDiscreteOptions, NotifyPointerButtonOptions,
-        NotifyPointerMotionAbsoluteOptions, RemoteDesktop, SelectDevicesOptions,
+use ashpd::{
+    desktop::{
+        PersistMode, ResponseError, Session,
+        clipboard::{Clipboard, RequestClipboardOptions, SetSelectionOptions},
+        remote_desktop::{
+            Axis, DeviceType, KeyState, NotifyKeyboardKeycodeOptions, NotifyKeyboardKeysymOptions,
+            NotifyPointerAxisDiscreteOptions, NotifyPointerButtonOptions,
+            NotifyPointerMotionAbsoluteOptions, RemoteDesktop, SelectDevicesOptions,
+        },
+        screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType},
     },
-    screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType},
+    wire::OwnedFd as ZbusOwnedFd,
+};
+use futures_util::StreamExt as _;
+use tokio::sync::mpsc;
+use zbus::{
+    Proxy,
+    proxy::SignalStream,
+    wire::{OwnedObjectPath, OwnedVariant, Variant},
 };
 
 use super::{
+    clipboard::{ClipboardRoute, SelectionContent, SETTLE},
     coords::StreamGeometry,
     input::{Input, RemoteControl, ScrollAxis},
     source::{SessionSource, geometry_handle},
@@ -49,7 +63,7 @@ impl fmt::Debug for PortalSource {
 
 struct PortalControl {
     remote: RemoteDesktop,
-    session: Session<RemoteDesktop>,
+    session: Arc<Session<RemoteDesktop>>,
 }
 
 #[async_trait::async_trait]
@@ -133,10 +147,32 @@ impl PortalSource {
         let screencast = Screencast::new()
             .await
             .map_err(|error| connect_error("ScreenCast portal is unavailable", error))?;
-        let session = remote
-            .create_session(Default::default())
-            .await
-            .map_err(|error| connect_error("could not create RemoteDesktop session", error))?;
+        let session = Arc::new(
+            remote
+                .create_session(Default::default())
+                .await
+                .map_err(|error| connect_error("could not create RemoteDesktop session", error))?,
+        );
+        // The clipboard must be requested on this session before it starts,
+        // or the portal will never offer a clipboard toggle for it. The
+        // request is fire-and-forget: a portal without the Clipboard
+        // interface, or one that declines, simply leaves us without a route
+        // and untypeable text is refused as before.
+        let clipboard_proxy = if std::env::var("HELLO_WAYLAND_NO_CLIPBOARD").ok().as_deref()
+            == Some("1")
+        {
+            tracing::debug!("wayland: portal clipboard is disabled by HELLO_WAYLAND_NO_CLIPBOARD");
+            None
+        } else {
+            Clipboard::new().await.ok()
+        };
+        if let Some(proxy) = &clipboard_proxy
+            && let Err(error) = proxy
+                .request::<RemoteDesktop>(&session, RequestClipboardOptions {})
+                .await
+        {
+            tracing::debug!(%error, "portal clipboard request was declined; untypeable text will be refused");
+        }
         let token_path = token_path();
         let saved_token = if remote.version() >= 2 {
             read_token(&token_path).unwrap_or_else(|error| {
@@ -219,9 +255,39 @@ impl PortalSource {
                 error
             })
             .ok();
-        let control = Arc::new(PortalControl { remote, session });
+        let control = Arc::new(PortalControl {
+            remote,
+            session: Arc::clone(&session),
+        });
         let remote_control: Arc<dyn RemoteControl> = control.clone();
-        let input = Input::new(remote_control, node_id, Arc::clone(&geometry), eis_fd);
+        let clipboard: Option<Arc<dyn ClipboardRoute>> = match clipboard_proxy {
+            Some(proxy) if selected.is_clipboard_enabled() => {
+                match PortalClipboard::new(proxy, Arc::clone(&session)).await {
+                    Ok(route) => Some(Arc::new(route)),
+                    Err(error) => {
+                        tracing::debug!(
+                            %error,
+                            "portal clipboard is unavailable; untypeable text will be refused"
+                        );
+                        None
+                    }
+                }
+            }
+            Some(_) => {
+                tracing::debug!(
+                    "portal clipboard was not enabled; untypeable text will be refused"
+                );
+                None
+            }
+            None => None,
+        };
+        let input = Input::new(
+            remote_control,
+            node_id,
+            Arc::clone(&geometry),
+            eis_fd,
+            clipboard,
+        );
         Ok(Self {
             node_id,
             geometry,
@@ -250,6 +316,344 @@ impl SessionSource for PortalSource {
 
     fn input(&self) -> Input {
         self.input.clone()
+    }
+}
+
+/// The clipboard of a combined portal RemoteDesktop session: it owns the
+/// selection through `org.freedesktop.portal.Clipboard` and answers every
+/// selection transfer for as long as it owns it. The route only exists when
+/// the portal exported the Clipboard interface and the user allowed the
+/// clipboard for this session; otherwise untypeable text is refused.
+///
+/// Clipboard content is never logged or traced.
+///
+/// NOT TESTED ON A REAL DESKTOP: the container sandbox has no portal
+/// Clipboard interface (the portal there exports no RemoteDesktop clipboard
+/// support), so only the signal-shape parsing below has unit tests; the
+/// method calls and signal subscriptions follow the portal documentation
+/// and ashpd 0.14's clipboard module, which agree on the shapes.
+pub(super) struct PortalClipboard {
+    clipboard: Arc<Clipboard>,
+    session: Arc<Session<RemoteDesktop>>,
+    shared: Arc<Mutex<PortalClipboardShared>>,
+    served: tokio::sync::Mutex<mpsc::Receiver<(String, u32)>>,
+}
+
+#[derive(Default)]
+struct PortalClipboardShared {
+    /// The selection this session currently offers; empty while it offers
+    /// nothing.
+    content: Vec<SelectionContent>,
+    /// Whether this session currently owns the selection.
+    owns: bool,
+    /// The mime types of the current clipboard owner, as last reported by
+    /// the SelectionOwnerChanged signal.
+    owner_mime_types: Vec<String>,
+}
+
+impl PortalClipboard {
+    async fn new(
+        clipboard: Clipboard,
+        session: Arc<Session<RemoteDesktop>>,
+    ) -> Result<Self, BackendError> {
+        let clipboard = Arc::new(clipboard);
+        // ashpd's own signal streams borrow the Clipboard and so cannot be
+        // moved into a worker. A raw proxy on the same connection yields the
+        // two clipboard signals as independent 'static streams instead. The
+        // portal emits them on the Desktop path with the Clipboard interface.
+        let connection = clipboard.connection().clone();
+        let path = zbus::wire::ObjectPath::try_from("/org/freedesktop/portal/desktop".to_owned())
+            .map_err(|error| connect_error("portal clipboard object path", error))?;
+        let signals = Proxy::new_owned(
+            connection,
+            "org.freedesktop.portal.Desktop",
+            path,
+            "org.freedesktop.portal.Clipboard",
+        )
+        .await
+        .map_err(|error| connect_error("could not create the portal clipboard proxy", error))?;
+        let transfers = signals
+            .receive_signal("SelectionTransfer")
+            .await
+            .map_err(|error| {
+                connect_error("could not subscribe to portal clipboard transfers", error)
+            })?;
+        let owners = signals
+            .receive_signal("SelectionOwnerChanged")
+            .await
+            .map_err(|error| {
+                connect_error(
+                    "could not subscribe to portal clipboard owner changes",
+                    error,
+                )
+            })?;
+        let shared = Arc::new(Mutex::new(PortalClipboardShared::default()));
+        let (served_sender, served_receiver) = mpsc::channel(32);
+        tokio::spawn(portal_clipboard_worker(
+            Arc::clone(&clipboard),
+            Arc::clone(&session),
+            transfers,
+            owners,
+            Arc::clone(&shared),
+            served_sender,
+        ));
+        Ok(Self {
+            clipboard,
+            session,
+            shared,
+            served: tokio::sync::Mutex::new(served_receiver),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl ClipboardRoute for PortalClipboard {
+    async fn owner_mime_types(&self) -> Result<Vec<String>, BackendError> {
+        Ok(portal_shared(&self.shared).owner_mime_types.clone())
+    }
+
+    async fn read_selection(&self, mime_type: &str) -> Result<Vec<u8>, BackendError> {
+        let fd = self
+            .clipboard
+            .selection_read::<RemoteDesktop>(&self.session, mime_type)
+            .await
+            .map_err(|error| {
+                connect_error("portal SelectionRead could not open the transfer", error)
+            })?;
+        tokio::task::spawn_blocking(move || read_portal_selection_fd(fd))
+            .await
+            .map_err(|error| BackendError::Input(format!("clipboard read task ended: {error}")))?
+    }
+
+    async fn set_selection(&self, content: Vec<SelectionContent>) -> Result<(), BackendError> {
+        if content.is_empty() {
+            return self.clear_selection().await;
+        }
+        let mime_types: Vec<String> = content
+            .iter()
+            .map(|entry| entry.mime_type.clone())
+            .collect();
+        let mime_refs: Vec<&str> = mime_types.iter().map(String::as_str).collect();
+        let options = SetSelectionOptions::default().set_mime_types(&mime_refs);
+        // See MutterClipboard::set_selection: the offering must be in place
+        // before the call, because the portal can deliver the first transfer
+        // for the new ownership while the call is still running.
+        let previous = {
+            let mut shared = portal_shared(&self.shared);
+            std::mem::replace(&mut shared.content, content)
+        };
+        if let Err(error) = self
+            .clipboard
+            .set_selection::<RemoteDesktop>(&self.session, options)
+            .await
+        {
+            portal_shared(&self.shared).content = previous;
+            return Err(connect_error("portal SetSelection", error));
+        }
+        portal_shared(&self.shared).owns = true;
+        Ok(())
+    }
+
+    async fn clear_selection(&self) -> Result<(), BackendError> {
+        self.clipboard
+            .set_selection::<RemoteDesktop>(&self.session, SetSelectionOptions::default())
+            .await
+            .map_err(|error| connect_error("portal SetSelection (clear)", error))?;
+        {
+            let mut shared = portal_shared(&self.shared);
+            shared.content = Vec::new();
+            shared.owns = false;
+        }
+        Ok(())
+    }
+
+    fn owns_selection(&self) -> bool {
+        portal_shared(&self.shared).owns
+    }
+
+    async fn wait_transfer_settled(&self, mime_type: &str, timeout: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut served_paste = false;
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            // See MutterClipboard::wait_transfer_settled: after the paste's
+            // transfer was served, every transfer resets a SETTLE window so
+            // the restore never races a late read.
+            let wait = if served_paste {
+                SETTLE.min(remaining)
+            } else {
+                remaining
+            };
+            let received = {
+                let mut served = self.served.lock().await;
+                tokio::time::timeout(wait, served.recv()).await
+            };
+            match received {
+                Ok(Some((served_mime, _))) => {
+                    if !served_paste && served_mime == mime_type {
+                        served_paste = true;
+                    }
+                }
+                Ok(None) | Err(_) => return served_paste,
+            }
+        }
+    }
+}
+
+/// Consumes the clipboard signals of one portal session: it answers every
+/// incoming selection transfer from the current offering and tracks whether
+/// the session still owns the selection.
+async fn portal_clipboard_worker(
+    clipboard: Arc<Clipboard>,
+    session: Arc<Session<RemoteDesktop>>,
+    mut transfers: SignalStream<'static>,
+    mut owners: SignalStream<'static>,
+    shared: Arc<Mutex<PortalClipboardShared>>,
+    served: mpsc::Sender<(String, u32)>,
+) {
+    loop {
+        tokio::select! {
+            transfer = transfers.next() => {
+                let Some(message) = transfer else { break };
+                let Ok((_handle, mime_type, serial)) = message
+                    .body()
+                    .deserialize::<(OwnedObjectPath, String, u32)>()
+                else {
+                    tracing::debug!("portal clipboard transfer signal had an unexpected shape");
+                    continue;
+                };
+                serve_portal_transfer(&clipboard, &shared, &session, &mime_type, serial).await;
+                if served.send((mime_type, serial)).await.is_err() {
+                    break;
+                }
+            }
+            owner = owners.next() => {
+                let Some(message) = owner else { break };
+                let Ok((_handle, options)) = message
+                    .body()
+                    .deserialize::<(OwnedObjectPath, HashMap<String, OwnedVariant>)>()
+                else {
+                    tracing::debug!("portal clipboard owner signal had an unexpected shape");
+                    continue;
+                };
+                let is_owner = options
+                    .get("session_is_owner")
+                    .and_then(|value| bool::try_from(value).ok());
+                let mime_types = portal_mime_types(&options);
+                let mut shared = portal_shared(&shared);
+                shared.owns = is_owner.unwrap_or(false);
+                shared.owner_mime_types = mime_types;
+            }
+        }
+    }
+}
+
+/// Answers one selection transfer: writes the offered content of the mime
+/// type through the fd the portal hands out, or reports the transfer failed
+/// when this session offers nothing for it.
+async fn serve_portal_transfer(
+    clipboard: &Clipboard,
+    shared: &Mutex<PortalClipboardShared>,
+    session: &Session<RemoteDesktop>,
+    mime_type: &str,
+    serial: u32,
+) {
+    let data = portal_shared(shared)
+        .content
+        .iter()
+        .find(|entry| entry.mime_type == mime_type)
+        .map(|entry| entry.data.clone());
+    let Some(data) = data else {
+        tracing::debug!(
+            mime_type,
+            "portal clipboard transfer for a mime type this session does not offer"
+        );
+        let _ = clipboard
+            .selection_write_done::<RemoteDesktop>(session, serial, false)
+            .await;
+        return;
+    };
+    let fd = match clipboard
+        .selection_write::<RemoteDesktop>(session, serial)
+        .await
+    {
+        Ok(fd) => fd,
+        Err(error) => {
+            tracing::debug!(
+                %error,
+                serial,
+                "portal SelectionWrite could not open the transfer"
+            );
+            let _ = clipboard
+                .selection_write_done::<RemoteDesktop>(session, serial, false)
+                .await;
+            return;
+        }
+    };
+    // The pipe may hold more than its buffer, so the write runs off the
+    // runtime; closing the fd ends the transfer either way.
+    let success = tokio::task::spawn_blocking(move || {
+        use std::io::Write as _;
+        let mut file = std::fs::File::from(OwnedFd::from(fd));
+        file.write_all(&data).and_then(|()| file.flush()).is_ok()
+    })
+    .await
+    .unwrap_or(false);
+    let _ = clipboard
+        .selection_write_done::<RemoteDesktop>(session, serial, success)
+        .await;
+}
+
+fn read_portal_selection_fd(fd: ZbusOwnedFd) -> Result<Vec<u8>, BackendError> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::from(OwnedFd::from(fd));
+    let mut data = Vec::new();
+    file.read_to_end(&mut data).map_err(|error| {
+        BackendError::Input(format!("could not read the clipboard content: {error}"))
+    })?;
+    Ok(data)
+}
+
+fn portal_shared(
+    shared: &Mutex<PortalClipboardShared>,
+) -> std::sync::MutexGuard<'_, PortalClipboardShared> {
+    shared.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// The mime types of a portal SelectionOwnerChanged options dict. The portal
+/// spells its keys in snake_case and may wrap the array for older clients,
+/// so both shapes are accepted.
+fn portal_mime_types(options: &HashMap<String, OwnedVariant>) -> Vec<String> {
+    let Some(value) = options.get("mime_types") else {
+        return Vec::new();
+    };
+    let Ok(cloned) = value.try_clone() else {
+        return Vec::new();
+    };
+    portal_strings_from_variant(&Variant::from(cloned))
+}
+
+fn portal_strings_from_variant(variant: &Variant) -> Vec<String> {
+    match variant {
+        Variant::Array(array) => array
+            .inner()
+            .iter()
+            .filter_map(portal_string_from_variant)
+            .collect(),
+        Variant::Structure(structure) => structure
+            .fields()
+            .first()
+            .map(portal_strings_from_variant)
+            .unwrap_or_default(),
+        Variant::Variant(inner) => portal_strings_from_variant(inner),
+        _ => Vec::new(),
+    }
+}
+
+fn portal_string_from_variant(variant: &Variant) -> Option<String> {
+    match variant {
+        Variant::Str(string) => Some(string.to_string()),
+        _ => None,
     }
 }
 
@@ -321,5 +725,57 @@ fn start_error(error: ashpd::Error) -> BackendError {
             "the user declined the screen sharing or remote input permission prompt".into(),
         ),
         other => BackendError::Connect(format!("portal Start was not granted: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OwnedVariant, portal_mime_types, portal_strings_from_variant};
+    use std::collections::HashMap;
+    use zbus::wire::{StructureBuilder, Variant};
+
+    fn options_with_mime_types(value: OwnedVariant) -> HashMap<String, OwnedVariant> {
+        let mut options = HashMap::new();
+        options.insert("mime_types".to_owned(), value);
+        options
+    }
+
+    #[test]
+    fn plain_string_array_mime_types_are_read() {
+        // The portal spells its option keys in snake_case and may send the
+        // array unwrapped.
+        let variant = Variant::from(vec!["text/plain;charset=utf-8".to_string()]);
+        let value = OwnedVariant::try_from(variant).unwrap();
+        let options = options_with_mime_types(value);
+        assert_eq!(
+            portal_mime_types(&options),
+            vec!["text/plain;charset=utf-8"]
+        );
+    }
+
+    #[test]
+    fn wrapped_string_array_mime_types_are_unwrapped() {
+        // Older portals wrap the array in a (as) tuple; the parser must
+        // unwrap it instead of dropping the list.
+        let structure = StructureBuilder::new()
+            .add_field(vec!["text/plain".to_string(), "text/html".to_string()])
+            .build()
+            .unwrap();
+        let value = OwnedVariant::try_from(Variant::Structure(structure)).unwrap();
+        let options = options_with_mime_types(value);
+        assert_eq!(
+            portal_mime_types(&options),
+            vec!["text/plain", "text/html"]
+        );
+    }
+
+    #[test]
+    fn missing_or_odd_mime_types_yield_nothing() {
+        assert!(portal_mime_types(&HashMap::new()).is_empty());
+        let variant = Variant::from(42u32);
+        let value = OwnedVariant::try_from(variant).unwrap();
+        let options = options_with_mime_types(value);
+        assert!(portal_mime_types(&options).is_empty());
+        assert!(portal_strings_from_variant(&Variant::Bool(true)).is_empty());
     }
 }

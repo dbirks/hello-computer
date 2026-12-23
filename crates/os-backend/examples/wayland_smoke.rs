@@ -65,6 +65,16 @@ async fn main() -> anyhow::Result<()> {
     println!("CLICKED={x},{y}");
     backend.type_text(&text).await?;
     println!("TYPED_TEXT={text}");
+    // Test hook: keep the backend session (and with it any clipboard state
+    // type_text restored) alive for a while, so a checker can inspect the
+    // clipboard while this session still owns it. Unset in normal runs.
+    if let Ok(seconds) = env::var("HELLO_SMOKE_HOLD_SECONDS") {
+        let seconds: u64 = seconds
+            .parse()
+            .context("HELLO_SMOKE_HOLD_SECONDS is not a number")?;
+        println!("HOLDING={seconds}");
+        tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
+    }
     Ok(())
 }
 

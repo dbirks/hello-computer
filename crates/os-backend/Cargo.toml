@@ -18,7 +18,7 @@ wayland = ["dep:ashpd", "dep:evdev", "dep:futures-util", "dep:pipewire", "dep:re
 
 [dependencies]
 agent-types.workspace = true
-ashpd = { workspace = true, optional = true }
+ashpd = { workspace = true, optional = true, features = ["clipboard"] }
 async-trait.workspace = true
 evdev = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }

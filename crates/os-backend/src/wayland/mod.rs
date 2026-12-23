@@ -14,6 +14,7 @@ use agent_types::{
 use async_trait::async_trait;
 use tokio::sync::{broadcast, oneshot};
 
+mod clipboard;
 mod coords;
 pub use coords::StreamGeometry;
 mod eis;

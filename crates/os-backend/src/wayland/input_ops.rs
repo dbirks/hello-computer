@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
-use agent_types::{BackendError, Key, KeyCombo, MouseButton, NormPoint};
+use agent_types::{BackendError, Key, KeyCombo, Modifier, MouseButton, NormPoint};
 
 use super::{
+    clipboard::paste_text,
     input::{Input, RemoteControl, ScrollAxis},
     keys::{button_code, key_symbol, modifier_symbol},
     keysym::keysym_for_char,
@@ -82,15 +83,47 @@ impl Input {
 
     /// Types `text` into the focused window.
     ///
-    /// Every character is resolved to a route before the first keystroke:
-    /// a character no supported route can produce fails the whole call
-    /// naming that character, so a failure never leaves half a sentence in
-    /// a field. Characters the server layout lacks go through the EIS text
-    /// interface when the server offers one; Mutter does not offer one, so
-    /// there the call fails with `cannot type "<char>" with this keyboard
-    /// layout` instead of claiming text was typed.
+    /// Every character is resolved to a route before the first keystroke.
+    /// When every character has a keyboard route, the string is typed
+    /// character by character, exactly as before. When a character no
+    /// supported route can produce, the whole string goes through the
+    /// clipboard instead: the current selection is saved, the text is
+    /// offered, the paste combo is pressed, and the selection is restored
+    /// afterwards. Without a clipboard route the call fails with
+    /// `cannot type "<char>" with this keyboard layout` instead of claiming
+    /// text was typed.
     pub async fn type_text(&self, text: &str) -> Result<(), BackendError> {
-        let plan = self.plan_text(text).await?;
+        let decision = {
+            let mut eis = self.eis().await?;
+            if let Some(session) = eis.as_mut() {
+                plan_decision(text, |character| session.plan_char(character))
+            } else {
+                // Without EIS the remote keysym call is the only route; it
+                // accepts any keysym, so whether the server delivers one is
+                // its problem. A forbidden Notify path is a session-setup
+                // failure with its own message rather than an unavailable
+                // character.
+                self.ensure_notify_allowed()?;
+                TypeDecision::Keyboard(vec![TextStep::Notify; text.chars().count()])
+            }
+        };
+        match decision {
+            TypeDecision::Keyboard(plan) => self.type_planned(text, plan).await,
+            TypeDecision::Untypeable(character) => {
+                let Some(clipboard) = self.inner.clipboard.clone() else {
+                    return Err(untypeable_error(character));
+                };
+                let combo = KeyCombo {
+                    modifiers: vec![Modifier::Ctrl],
+                    key: Key::Char('v'),
+                };
+                paste_text(clipboard.as_ref(), text, || self.press(&combo)).await
+            }
+        }
+    }
+
+    /// Sends the planned keystrokes of `text`, one character at a time.
+    async fn type_planned(&self, text: &str, plan: Vec<TextStep>) -> Result<(), BackendError> {
         for (character, step) in text.chars().zip(plan) {
             match step {
                 TextStep::Keymap => {
@@ -129,22 +162,6 @@ impl Input {
             tokio::time::sleep(KEY_DELAY).await;
         }
         Ok(())
-    }
-
-    /// Resolves every character of `text` to the route that will type it,
-    /// failing with the first character no route supports before any
-    /// keystroke is sent.
-    async fn plan_text(&self, text: &str) -> Result<Vec<TextStep>, BackendError> {
-        let mut eis = self.eis().await?;
-        if let Some(session) = eis.as_mut() {
-            return plan_or_error(text, |character| session.plan_char(character));
-        }
-        // Without EIS the remote keysym call is the only route; it accepts
-        // any keysym, so whether the server delivers one is its problem.
-        // A forbidden Notify path is a session-setup failure with its own
-        // message rather than an unavailable character.
-        self.ensure_notify_allowed()?;
-        plan_or_error(text, |_| Some(TextStep::Notify))
     }
 
     async fn tap_keysym(&self, keysym: u32) -> Result<(), BackendError> {
@@ -211,7 +228,7 @@ enum RemoteKey {
 }
 
 /// The route one character of a `type_text` string will take.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum TextStep {
     /// Present in the server keymap; `tap_char` resolves the choice.
     Keymap,
@@ -230,21 +247,30 @@ fn untypeable_error(character: char) -> BackendError {
     ))
 }
 
-/// Resolves every character of `text` through `route` before any keystroke,
-/// so a character no route supports fails the whole call instead of leaving
-/// part of the text in the field.
-fn plan_or_error(
-    text: &str,
-    mut route: impl FnMut(char) -> Option<TextStep>,
-) -> Result<Vec<TextStep>, BackendError> {
+/// What `type_text` will do with a string: type it character by character,
+/// or paste the whole string through the clipboard because at least one of
+/// its characters has no keyboard route.
+#[derive(Debug)]
+pub(super) enum TypeDecision {
+    /// Every character has a keyboard route; the plan types them in order.
+    Keyboard(Vec<TextStep>),
+    /// The first character no keyboard route can produce; with a clipboard
+    /// route the whole string is pasted, without one the call refuses it.
+    Untypeable(char),
+}
+
+/// Resolves every character of `text` through `route` before any keystroke:
+/// a string whose characters all have a route is typed, and the first
+/// character without one marks the string for the clipboard paste.
+fn plan_decision(text: &str, mut route: impl FnMut(char) -> Option<TextStep>) -> TypeDecision {
     let mut plan = Vec::new();
     for character in text.chars() {
         match route(character) {
             Some(step) => plan.push(step),
-            None => return Err(untypeable_error(character)),
+            None => return TypeDecision::Untypeable(character),
         }
     }
-    Ok(plan)
+    TypeDecision::Keyboard(plan)
 }
 
 async fn release_keys(remote: &dyn RemoteControl, keys: &[RemoteKey]) -> Result<(), BackendError> {
@@ -274,24 +300,23 @@ fn merge(
 
 #[cfg(test)]
 mod tests {
-    use super::{TextStep, plan_or_error, untypeable_error};
+    use super::{TextStep, TypeDecision, plan_decision, untypeable_error};
 
     #[test]
     fn plan_covers_the_whole_string_when_every_route_exists() {
-        let plan = plan_or_error("hello parity", |_| Some(TextStep::Keymap)).unwrap();
-        assert_eq!(plan.len(), "hello parity".chars().count());
+        let decision = plan_decision("hello parity", |_| Some(TextStep::Keymap));
+        match decision {
+            TypeDecision::Keyboard(plan) => assert_eq!(plan.len(), "hello parity".chars().count()),
+            TypeDecision::Untypeable(_) => panic!("every character has a route"),
+        }
     }
 
     #[test]
-    fn plan_stops_at_the_first_character_no_route_supports() {
-        let error = plan_or_error("abücd", |character| {
+    fn decision_stops_at_the_first_character_no_route_supports() {
+        let decision = plan_decision("abücd", |character| {
             (character != 'ü').then_some(TextStep::Keymap)
-        })
-        .unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "input failed: cannot type \"ü\" with this keyboard layout"
-        );
+        });
+        assert!(matches!(decision, TypeDecision::Untypeable('ü')));
     }
 
     #[test]

@@ -13,11 +13,13 @@
 # The container keymap is the stock US layout: every printable ASCII
 # character (0x20 to 0x7e) must arrive exactly, which scripts/check_wayland_parity.sh
 # checks at both scales. Characters the layout lacks (ü, €, …) have no
-# supported route on this Mutter: its EIS server offers no ei_text, the
-# portal exposes no RemoteDesktop or Clipboard interface, and
+# keyboard route on this Mutter: its EIS server offers no ei_text and
 # NotifyKeyboardKeysym drops keysyms the keymap has no keycode for. The
-# backend therefore refuses the whole string before typing anything, naming
-# the first character it cannot produce; with
+# backend pastes such strings through the clipboard instead (checked by
+# scripts/check_wayland_parity.sh step (c2) with hello-check-paste); with
+# clipboard access switched off (HELLO_WAYLAND_NO_CLIPBOARD=1) there is no
+# route at all, and the backend refuses the whole string before typing
+# anything, naming the first character it cannot produce; with
 # HELLO_EXPECT_UNTYPEABLE=1 this script checks exactly that refusal: the
 # smoke run fails with `cannot type "<char>" with this keyboard layout`
 # and the entry keeps whatever it had (nothing).

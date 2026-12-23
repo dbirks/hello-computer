@@ -72,7 +72,11 @@ screen, no idle blank, no welcome tour package installed. Logs are in
 
 Environment knobs: `SCREEN` (default `1280x800`), `SCALE` (default `1`),
 `HELLO_WAYLAND_DIRECT` and `HELLO_SMOKE_TEXT` (passed through to the
-command).
+command). The smoke example also understands `HELLO_SMOKE_HOLD_SECONDS`
+(keep the backend session alive after typing, so a checker can inspect
+the restored clipboard) and the backend understands
+`HELLO_WAYLAND_NO_CLIPBOARD=1` (refuse untypeable text instead of
+pasting it).
 
 ## Files
 
@@ -89,6 +93,7 @@ command).
 | `ring-check.py` | verifies the extension's accent ring is centred on an expected 0-1 point of a captured frame (overlay position check) |
 | `socket-probe.py` | binds `$XDG_RUNTIME_DIR/hello-computer.sock` and feeds the extension sample `action_exec` lines |
 | `check-parity.sh` | in-container half of the parity check (frame size/blank, click, typed text, or the refusal of untypeable text) |
+| `check-paste.sh` | in-container clipboard-paste check: a holder session puts a value on the clipboard, the smoke pastes untypeable text, and a reader session must read the holder's value back afterwards |
 | `check-extension.sh` | in-container extension check: loads without errors, ring at the right place, click-through, typed+ring frame, GetActiveWindow, clean disable |
 
 ## Parity check
@@ -105,18 +110,37 @@ lines. `HELLO_WAYLAND_DIRECT=1` selects Mutter's direct D-Bus over the
 portal consent flow. The container runs the stock US layout: every
 printable ASCII character (0x20 to 0x7e) is typed into the target app's
 entry at scale 1 and scale 2 and compared exactly, on top of the default
-`hello parity` run. Characters the layout lacks cannot be typed on this
-GNOME at all, and the README and the parity step say so plainly:
-Mutter 51's EIS server offers no `ei_text` (neither its UTF-8 nor its
-keysym request), the desktop portal exports no RemoteDesktop or Clipboard
-interface, and `NotifyKeyboardKeysym` drops keysyms the keymap has no
-keycode for. `type_text` therefore checks the whole string before typing
-anything and fails with `cannot type "<char>" with this keyboard layout`,
-naming the first character the layout lacks; step (c2) asserts that
-refusal end to end (`HELLO_EXPECT_UNTYPEABLE=1`). The
-parity check runs it at scale 1 on 1280x800 and at scale 2 on 2560x1600 (Mutter rejects
-scale 2 for 1280x800: the logical desktop would drop under ~800x480).
-Until that example exists the parity step SKIPs. The extension step uses
+`hello parity` run.
+
+Characters the layout lacks (ü, €, 日本語, …) have no keyboard route on
+this Mutter: its EIS server offers no `ei_text`, and
+`NotifyKeyboardKeysym` drops keysyms the keymap has no keycode for. The
+backend therefore pastes the whole string through the clipboard instead:
+it saves the user's clipboard, offers the text as
+`text/plain;charset=utf-8`, presses ctrl+v, answers the selection
+transfer, and restores the saved clipboard afterwards. Step (c2) proves
+this live at both scales with `check-paste.sh`: a holder session puts a
+known value on the clipboard, the smoke types
+`Grüße, naïve café — 5 € 日本語` into the entry, and a reader session
+must read the holder's value back — the paste must not leave its own
+text on the clipboard. With clipboard access switched off
+(`HELLO_WAYLAND_NO_CLIPBOARD=1`) there is no route at all and step (c3)
+asserts the old refusal end to end: the smoke run fails with
+`cannot type "<char>" with this keyboard layout` (`HELLO_EXPECT_UNTYPEABLE=1`)
+and the entry keeps whatever it had (nothing).
+
+The paste runs over Mutter's own `org.gnome.Mutter.RemoteDesktop.Session`
+interface (`EnableClipboard`, `SetSelection`, `SelectionTransfer`,
+`SelectionWrite`, `SelectionWriteDone`, `SelectionRead`), which the
+direct session uses. The portal path (`org.freedesktop.portal.Clipboard`,
+requested on the RemoteDesktop session before it starts) is what a real
+desktop user session gets, but the container's portal exports no
+RemoteDesktop clipboard support, so that path is **not tested on a real
+desktop**; only its signal-shape parsing has unit tests, and the code
+says so. The parity check runs at scale 1 on 1280x800 and at scale 2 on
+2560x1600 (Mutter rejects scale 2 for 1280x800: the logical desktop
+would drop under ~800x480). Until the example exists the parity step
+SKIPs. The extension step uses
 `org.gnome.Shell.Extensions` over D-Bus directly: the `gnome-extensions`
 CLI cannot talk to this headless shell at all (it makes no bus call and
 reports "Failed to connect to GNOME Shell").

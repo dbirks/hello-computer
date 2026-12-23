@@ -25,10 +25,14 @@
 #       (2560x1600): frame size, not blank, click lands on the button,
 #       typed text arrives, and every printable ASCII character (0x20 to
 #       0x7e) arrives in the entry exactly.
-#   (c2) characters the stock US layout lacks have no supported route on
-#       this Mutter, so type_text refuses the whole string and names the
-#       first character it cannot produce; this step asserts exactly that
-#       refusal and that nothing was typed.
+#   (c2) characters the stock US layout lacks have no keyboard route on
+#       this Mutter, so type_text pastes the whole string through the
+#       clipboard and restores the user's clipboard afterwards; this step
+#       types such a string at both scales and checks the entry got it and
+#       a clipboard value set beforehand is intact afterwards.
+#   (c3) with clipboard access switched off (HELLO_WAYLAND_NO_CLIPBOARD=1)
+#       the same text must be refused as a whole string, naming the first
+#       character it cannot produce, and nothing may be typed.
 #   (d) the GNOME extension loads without errors, shows the overlay ring
 #       at the right place for a sample socket message (screenshot-checked)
 #       at scale 1 and 2, a click through the visible overlay reaches the
@@ -216,16 +220,18 @@ run_c() {
     done
 }
 
-# ------------------------------------------- (c2) untypeable text gate --
+# ------------------------------------------- (c2) clipboard paste gate --
 # The container runs the stock US layout. Mutter 51 offers no ei_text on
-# its EIS server, the portal exposes no RemoteDesktop or Clipboard
-# interface, and NotifyKeyboardKeysym drops keysyms the keymap has no
-# keycode for, so there is no supported way to type characters the layout
-# lacks. type_text therefore checks the whole string first and refuses it
-# with the character named; this step asserts that refusal end to end.
+# its EIS server and NotifyKeyboardKeysym drops keysyms the keymap has no
+# keycode for, so characters the layout lacks have no keyboard route. The
+# backend pastes the whole string through Mutter's clipboard instead and
+# restores the user's clipboard afterwards; this step proves that live:
+# a holder session puts a known value on the clipboard, the smoke types
+# the untypeable string into the target app, and a reader session must
+# read the holder's value back afterwards.
 run_c2() {
-    local label="untypeable characters are refused as a whole string"
-    local text='Grüße, naïve café — 5 €'
+    local label="untypeable text is pasted and the clipboard is restored"
+    local text='Grüße, naïve café — 5 € 日本語'
     if [[ ! -x "$SCRATCH/wayland_smoke" ]]; then
         skip "(c2) $label: wayland_smoke is not built yet (step c)"
         return
@@ -234,10 +240,52 @@ run_c2() {
         skip "(c2) $label: build the image first (scripts/gnome.sh build)"
         return
     fi
-    printf -- '--- (c2) typing "%s" must be refused in %s\n' "$text" "$RUNTIME_IMAGE"
+    printf -- '--- (c2) typing "%s" must paste in %s\n' "$text" "$RUNTIME_IMAGE"
+    local scale screen
+    for scale in 1 2; do
+        screen=1280x800
+        if (( scale == 2 )); then
+            screen=2560x1600
+        fi
+        if docker run --rm \
+            -e "SCALE=$scale" \
+            -e "SCREEN=$screen" \
+            -e HELLO_WAYLAND_DIRECT=1 \
+            -e "HELLO_SMOKE_TEXT=$text" \
+            -e HELLO_CLIP_KEEP='parity keep' \
+            -e "HELLO_TARGET_STATE=/work/state-paste-$scale.json" \
+            -e "HELLO_TARGET_FRAME=/work/frame-paste-$scale.png" \
+            -v "$SCRATCH:/work" \
+            -v "$ROOT/sandbox/gnome/check-paste.sh:/usr/local/bin/hello-check-paste:ro" \
+            "$RUNTIME_IMAGE" \
+            /usr/local/bin/hello-check-paste /work/wayland_smoke; then
+            pass "$label (scale $scale)"
+        else
+            fail "$label at scale $scale (see output above)"
+        fi
+    done
+}
+
+# ------------------------------------------- (c3) clipboard-off gate --
+# With the clipboard switched off there is no route for characters the
+# layout lacks, so type_text must refuse the whole string with the
+# character named and must not type anything.
+run_c3() {
+    local label="untypeable text is refused when clipboard access is off"
+    local text='Grüße, naïve café — 5 € 日本語'
+    if [[ ! -x "$SCRATCH/wayland_smoke" ]]; then
+        skip "(c3) $label: wayland_smoke is not built yet (step c)"
+        return
+    fi
+    if ! have_image "$RUNTIME_IMAGE"; then
+        skip "(c3) $label: build the image first (scripts/gnome.sh build)"
+        return
+    fi
+    printf -- '--- (c3) typing "%s" with HELLO_WAYLAND_NO_CLIPBOARD=1 must be refused\n' "$text"
     if docker run --rm \
         -e SCALE=1 \
         -e HELLO_WAYLAND_DIRECT=1 \
+        -e HELLO_WAYLAND_NO_CLIPBOARD=1 \
         -e HELLO_EXPECT_UNTYPEABLE=1 \
         -e "HELLO_SMOKE_TEXT=$text" \
         -e "HELLO_TARGET_STATE=/work/state-unicode.json" \
@@ -301,6 +349,7 @@ run_b
 if (( HOST_ONLY == 0 )); then
     run_c
     run_c2
+    run_c3
     run_d
 fi
 
