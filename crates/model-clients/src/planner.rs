@@ -18,6 +18,8 @@ use tokio::task::spawn_blocking;
 
 use crate::encode::jpeg_data_url;
 
+mod stream;
+
 const MAX_ATTEMPTS: usize = 3;
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(10);
 
@@ -30,6 +32,9 @@ pub struct ChatClient {
     temperature: f64,
     top_p: f64,
     min_p: Option<f64>,
+    /// How long a streaming answer may go without a chunk before the stream
+    /// counts as stalled. See `stream`.
+    stall_timeout: Duration,
 }
 
 impl fmt::Debug for ChatClient {
@@ -130,7 +135,17 @@ impl ChatClient {
             temperature: config.temperature,
             top_p: config.top_p,
             min_p: config.min_p,
+            stall_timeout: stream::DEFAULT_STALL_TIMEOUT,
         })
+    }
+
+    /// Override how long a streaming answer may go without a chunk before it
+    /// counts as stalled. The tests use a short value to exercise the stall
+    /// path without waiting a minute.
+    #[must_use]
+    pub fn with_stall_timeout(mut self, timeout: Duration) -> Self {
+        self.stall_timeout = timeout;
+        self
     }
 
     /// List model IDs advertised by the planner server.
@@ -226,7 +241,7 @@ impl ChatClient {
         Err(ModelError::Transport("request attempt loop ended".into()))
     }
 
-    async fn make_body(&self, request: &ChatRequest) -> Result<Value, ModelError> {
+    async fn make_body(&self, request: &ChatRequest, stream: bool) -> Result<Value, ModelError> {
         let messages = self.make_messages(&request.turns).await?;
         let mut body = Map::new();
         body.insert("model".into(), json!(self.model.as_str()));
@@ -238,7 +253,11 @@ impl ChatClient {
             body.insert("min_p".into(), json!(min_p));
         }
         body.insert("reasoning_effort".into(), json!(request.effort));
-        body.insert("stream".into(), json!(false));
+        body.insert("stream".into(), json!(stream));
+        if stream {
+            // Ask the server to report token usage in the final stream chunk.
+            body.insert("stream_options".into(), json!({"include_usage": true}));
+        }
         if let Some((name, schema)) = &request.schema {
             body.insert(
                 "response_format".into(),
@@ -343,11 +362,19 @@ impl ChatModel for ChatClient {
 
     async fn complete(&self, request: ChatRequest) -> Result<ChatResponse, ModelError> {
         let has_schema = request.schema.is_some();
-        let body = self.make_body(&request).await?;
+        let body = self.make_body(&request, false).await?;
         let response = self
             .send(Method::POST, "/chat/completions", Some(&body))
             .await?;
         self.parse_response(response, has_schema)
+    }
+
+    async fn complete_streaming(
+        &self,
+        request: ChatRequest,
+        partial: tokio::sync::watch::Sender<String>,
+    ) -> Result<ChatResponse, ModelError> {
+        stream::stream_complete(self, request, partial).await
     }
 }
 

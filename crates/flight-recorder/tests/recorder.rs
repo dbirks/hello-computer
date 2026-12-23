@@ -59,6 +59,7 @@ fn trace_lines_have_time_and_parse_back() {
         text: "hello".to_owned(),
         latency_ms: 12,
         usage: usage(10, 2, 3),
+        action_ready_ms: None,
     });
     recorder.finish(None);
     let trace = fs::read_to_string(recorder.run_dir().join("trace.jsonl")).unwrap();
@@ -81,6 +82,7 @@ fn summary_uses_running_event_totals() {
             text: "answer".to_owned(),
             latency_ms: latency,
             usage: usage(100, 25, 5),
+            action_ready_ms: None,
         });
     }
     recorder.record(&TraceEvent::DeciderTick {

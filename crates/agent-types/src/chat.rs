@@ -81,4 +81,22 @@ pub struct ChatResponse {
 pub trait ChatModel: Send + Sync {
     fn name(&self) -> &str;
     async fn complete(&self, request: ChatRequest) -> Result<ChatResponse, ModelError>;
+
+    /// Like `complete`, but sends the answer's text so far to `partial` as
+    /// it grows. The default sends the whole text once, at the end.
+    ///
+    /// The channel is a `watch` so a slow or absent reader never blocks the
+    /// model: each send replaces the previous text. A dropped receiver is not
+    /// an error; the answer is still returned whole.
+    async fn complete_streaming(
+        &self,
+        request: ChatRequest,
+        partial: tokio::sync::watch::Sender<String>,
+    ) -> Result<ChatResponse, ModelError> {
+        let response = self.complete(request).await?;
+        // Nothing grows incrementally here, so the whole text goes once, at
+        // the end. A dropped receiver is not an error.
+        let _ = partial.send(response.text.clone());
+        Ok(response)
+    }
 }

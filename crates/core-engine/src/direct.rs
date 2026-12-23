@@ -133,6 +133,7 @@ impl Policy for DirectPolicy {
             text: response.text.clone(),
             latency_ms: duration_millis(response.latency),
             usage: response.usage,
+            action_ready_ms: None,
         });
         parse_step(&response)
     }

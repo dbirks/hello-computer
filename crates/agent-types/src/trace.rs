@@ -90,6 +90,11 @@ pub enum TraceEvent {
         text: String,
         latency_ms: u64,
         usage: Usage,
+        /// Time from the planner request until the first action was ready to
+        /// run, in milliseconds. Only set when the run acted on the first
+        /// action before the rest of the plan arrived; skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action_ready_ms: Option<u64>,
     },
     DeciderTick {
         tick: u32,
