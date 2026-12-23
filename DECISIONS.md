@@ -220,3 +220,24 @@ Experiment 16: the call that restates the goal also gets the agent's own action 
 Experiment 10 is the delete-and-simplify pass. Two statements on when to ask the user became one, and the model leaves out fields that do not apply. In 60 paired calls the answers were 20% shorter (157 to 125 tokens) and 9% faster (1,686 to 1,542 ms).
 
 **Test:** all 16 tasks, 3 repeats, two sets, side by side with main. This change is meant to simplify, not to pass more, so **it is kept if** it is faster on the common tasks and at most 2 of 96 passes behind over both sets.
+
+## 17. One model per step stays the default; chains stay an option (23 December 2026, 17:50)
+
+| Two full sets, side by side, same build | Direct | Chains |
+|---|---:|---:|
+| Passed | 88 of 96 (44, 44) | 77 of 96 (39, 38) |
+| Time on the tasks both pass | 28.3 s | 26.7 s (-6%) |
+| Total time, all runs | 2,703 s | 2,747 s |
+| Mistral calls per run | 10.4, at 2.1 s | 7.8, at 2.7 s |
+| Valen checks per run | 0 | 3.8, at 0.37 s |
+| Real follow-ups per Mistral call | - | 0.32 |
+
+By the rule of sections 9 and 14, chains do not become the default: they pass fewer tasks in both sets, total time is no better, and 0.32 is under the 0.35 limit. This line of work ends here. No runs were lost to a failing model this time.
+
+**Which is faster, several Valen checks or Mistral directly?** One Valen check is about six times faster than one Mistral call. But Mistral has to write the plan first, and that costs most of what the checks save.
+
+**Where chains win:** long forms. Checkout took 49 s instead of 60 s, the throws order 30 s instead of 36 s. **Where they lose:** short tasks, and tasks where a new page holds a surprise. In the blanket task Mistral planned "add to cart" before it had seen the page. The button was there, so Valen agreed, and the preselected colour was wrong. Valen can tell whether the screen is what Mistral expected. It cannot tell what Mistral did not think of.
+
+**What could change this:** a planner that starts answering much faster or slower than now, or plans limited to one visible form. The option is `engine.policy = "split"`.
+
+The improved version replaces the old split policy on main. Direct is unchanged by it.
