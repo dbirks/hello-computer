@@ -21,3 +21,5 @@ Step-back reviews and second opinions: what was said, what changed, and what was
 | Holdout slowly becomes a second training set if checked often | Taken | Totals only, at audits only |
 | Add more tasks | Later | Worth doing once the present tasks are proven |
 | Drop the two-model design | Partly rejected | The goal asks for a fair test of Valen now that it is live. It gets one comparison, and the winner stays |
+
+**Holdout exposure (05:16).** While checking on workers, the orchestrator saw the file names of 5 of the 12 holdout tasks (two news, three shop). Not their contents, checks or results. The names give away the general topic of each, so holdout is slightly less blind than intended. No change will be designed around them, and that worker's session will not be opened again. This should be weighed when reading the holdout totals.
