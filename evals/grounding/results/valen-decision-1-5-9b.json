@@ -1,0 +1,6408 @@
+{
+  "model": "valen-decision-1-5-9b",
+  "backend": "valen",
+  "seed": 1,
+  "requested": 1000,
+  "sample": 374,
+  "hits": 369,
+  "misses": 5,
+  "errors": 0,
+  "no_answers": 0,
+  "hit_rate": 0.9866310160427807,
+  "hit_rate_ci_low": 0.9690906068096868,
+  "hit_rate_ci_high": 0.9942764126126058,
+  "hit_rate_by_size": {
+    "large": {
+      "hits": 9,
+      "total": 9,
+      "errors": 0,
+      "hit_rate": 1.0,
+      "hit_rate_ci_low": 0.7008549514820552,
+      "hit_rate_ci_high": 1.0
+    },
+    "medium": {
+      "hits": 271,
+      "total": 274,
+      "errors": 0,
+      "hit_rate": 0.9890510948905109,
+      "hit_rate_ci_low": 0.9683093389943522,
+      "hit_rate_ci_high": 0.9962695296014087
+    },
+    "small": {
+      "hits": 89,
+      "total": 91,
+      "errors": 0,
+      "hit_rate": 0.978021978021978,
+      "hit_rate_ci_low": 0.9233683539560931,
+      "hit_rate_ci_high": 0.993951993918638
+    }
+  },
+  "median_miss_distance_px": 247.87295132789296,
+  "latency_p50_ms": 226,
+  "latency_p95_ms": 420,
+  "prompt_tokens": 391767,
+  "completion_tokens": 0,
+  "cached_tokens": 0,
+  "tokens_per_target": 1047.5053475935829,
+  "date": "2026-12-23",
+  "results": [
+    {
+      "target_index": 0,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Compose button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0843,
+        0.2109
+      ],
+      "confidence": 0.9172,
+      "no_answer": false,
+      "latency_ms": 286
+    },
+    {
+      "target_index": 1,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Inbox folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0898,
+        0.2692
+      ],
+      "confidence": 0.9683,
+      "no_answer": false,
+      "latency_ms": 290
+    },
+    {
+      "target_index": 2,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Sent folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0849,
+        0.3135
+      ],
+      "confidence": 0.9851,
+      "no_answer": false,
+      "latency_ms": 296
+    },
+    {
+      "target_index": 3,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Archive folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0823,
+        0.3702
+      ],
+      "confidence": 0.9968,
+      "no_answer": false,
+      "latency_ms": 295
+    },
+    {
+      "target_index": 4,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Spam folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0862,
+        0.4156
+      ],
+      "confidence": 0.9866,
+      "no_answer": false,
+      "latency_ms": 330
+    },
+    {
+      "target_index": 5,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Trash folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.086,
+        0.4572
+      ],
+      "confidence": 0.9684,
+      "no_answer": false,
+      "latency_ms": 295
+    },
+    {
+      "target_index": 6,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Search mail",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4493,
+        0.1424
+      ],
+      "confidence": 0.9668,
+      "no_answer": false,
+      "latency_ms": 305
+    },
+    {
+      "target_index": 7,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1894,
+        0.2631
+      ],
+      "confidence": 0.2887,
+      "no_answer": false,
+      "latency_ms": 298
+    },
+    {
+      "target_index": 8,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Priya Shah about Q4 report",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1869,
+        0.2623
+      ],
+      "confidence": 0.9188,
+      "no_answer": false,
+      "latency_ms": 295
+    },
+    {
+      "target_index": 9,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Alex Moreno about Team offsite venue",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1925,
+        0.3125
+      ],
+      "confidence": 0.8104,
+      "no_answer": false,
+      "latency_ms": 294
+    },
+    {
+      "target_index": 10,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Alex Moreno about Team offsite venue",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1872,
+        0.3107
+      ],
+      "confidence": 0.8922,
+      "no_answer": false,
+      "latency_ms": 296
+    },
+    {
+      "target_index": 11,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Alex Kim about Re: Lunch on Friday?",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1894,
+        0.3778
+      ],
+      "confidence": 0.7059,
+      "no_answer": false,
+      "latency_ms": 295
+    },
+    {
+      "target_index": 12,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Alex Kim about Re: Lunch on Friday?",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1862,
+        0.3773
+      ],
+      "confidence": 0.9608,
+      "no_answer": false,
+      "latency_ms": 277
+    },
+    {
+      "target_index": 13,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Alex Kim about Lunch on Friday?",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.188,
+        0.4239
+      ],
+      "confidence": 0.7733,
+      "no_answer": false,
+      "latency_ms": 289
+    },
+    {
+      "target_index": 14,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Alex Kim about Lunch on Friday?",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1867,
+        0.424
+      ],
+      "confidence": 0.9578,
+      "no_answer": false,
+      "latency_ms": 279
+    },
+    {
+      "target_index": 15,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Jordan Blake about Invoice 2214 for December",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1908,
+        0.4919
+      ],
+      "confidence": 0.4138,
+      "no_answer": false,
+      "latency_ms": 270
+    },
+    {
+      "target_index": 16,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Jordan Blake about Invoice 2214 for December",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1876,
+        0.4914
+      ],
+      "confidence": 0.7809,
+      "no_answer": false,
+      "latency_ms": 275
+    },
+    {
+      "target_index": 17,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Archive button for the message from Jordan Blake about Invoice 2214 for December",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2147,
+        0.4955
+      ],
+      "confidence": 0.5317,
+      "no_answer": false,
+      "latency_ms": 290
+    },
+    {
+      "target_index": 18,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Delete button for the message from Jordan Blake about Invoice 2214 for December",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.985,
+        0.4949
+      ],
+      "confidence": 0.9392,
+      "no_answer": false,
+      "latency_ms": 295
+    },
+    {
+      "target_index": 19,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Sam Lee about Weekend hike photos",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1892,
+        0.5406
+      ],
+      "confidence": 0.768,
+      "no_answer": false,
+      "latency_ms": 254
+    },
+    {
+      "target_index": 20,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Sam Lee about Weekend hike photos",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1864,
+        0.5403
+      ],
+      "confidence": 0.9205,
+      "no_answer": false,
+      "latency_ms": 273
+    },
+    {
+      "target_index": 21,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Dana Fox about Book club: December pick",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.191,
+        0.5912
+      ],
+      "confidence": 0.7723,
+      "no_answer": false,
+      "latency_ms": 253
+    },
+    {
+      "target_index": 22,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Dana Fox about Book club: December pick",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1864,
+        0.5887
+      ],
+      "confidence": 0.8912,
+      "no_answer": false,
+      "latency_ms": 281
+    },
+    {
+      "target_index": 23,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Priya Shah about Slides for Monday",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1936,
+        0.6542
+      ],
+      "confidence": 0.627,
+      "no_answer": false,
+      "latency_ms": 296
+    },
+    {
+      "target_index": 24,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Priya Shah about Slides for Monday",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1876,
+        0.6542
+      ],
+      "confidence": 0.8341,
+      "no_answer": false,
+      "latency_ms": 299
+    },
+    {
+      "target_index": 25,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Morgan Ives about Building maintenance window",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1911,
+        0.7028
+      ],
+      "confidence": 0.6209,
+      "no_answer": false,
+      "latency_ms": 277
+    },
+    {
+      "target_index": 26,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Morgan Ives about Building maintenance window",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1864,
+        0.7016
+      ],
+      "confidence": 0.9488,
+      "no_answer": false,
+      "latency_ms": 292
+    },
+    {
+      "target_index": 27,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Riley Chen about Basketball next week?",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1922,
+        0.7536
+      ],
+      "confidence": 0.5267,
+      "no_answer": false,
+      "latency_ms": 309
+    },
+    {
+      "target_index": 28,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Riley Chen about Basketball next week?",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1883,
+        0.7529
+      ],
+      "confidence": 0.9132,
+      "no_answer": false,
+      "latency_ms": 273
+    },
+    {
+      "target_index": 29,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from Northwind Analytics about Your December analytics summary",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2067,
+        0.8149
+      ],
+      "confidence": 0.1492,
+      "no_answer": false,
+      "latency_ms": 288
+    },
+    {
+      "target_index": 30,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Northwind Analytics about Your December analytics summary",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1871,
+        0.8171
+      ],
+      "confidence": 0.8022,
+      "no_answer": false,
+      "latency_ms": 304
+    },
+    {
+      "target_index": 31,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Open message from City Transit Alerts about Holiday schedule changes",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1888,
+        0.8648
+      ],
+      "confidence": 0.5882,
+      "no_answer": false,
+      "latency_ms": 279
+    },
+    {
+      "target_index": 32,
+      "image": "mail-inbox.png",
+      "app": "mail",
+      "label": "Checkbox for the message from City Transit Alerts about Holiday schedule changes",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1871,
+        0.8655
+      ],
+      "confidence": 0.8872,
+      "no_answer": false,
+      "latency_ms": 255
+    },
+    {
+      "target_index": 33,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Compose button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0846,
+        0.2117
+      ],
+      "confidence": 0.9134,
+      "no_answer": false,
+      "latency_ms": 250
+    },
+    {
+      "target_index": 34,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Inbox folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0873,
+        0.2697
+      ],
+      "confidence": 0.9831,
+      "no_answer": false,
+      "latency_ms": 190
+    },
+    {
+      "target_index": 35,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Sent folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0855,
+        0.3124
+      ],
+      "confidence": 0.9902,
+      "no_answer": false,
+      "latency_ms": 190
+    },
+    {
+      "target_index": 36,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Archive folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0857,
+        0.3699
+      ],
+      "confidence": 0.9948,
+      "no_answer": false,
+      "latency_ms": 191
+    },
+    {
+      "target_index": 37,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Spam folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0844,
+        0.4143
+      ],
+      "confidence": 0.9759,
+      "no_answer": false,
+      "latency_ms": 188
+    },
+    {
+      "target_index": 38,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Trash folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0863,
+        0.4567
+      ],
+      "confidence": 0.9775,
+      "no_answer": false,
+      "latency_ms": 190
+    },
+    {
+      "target_index": 39,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Search mail",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4478,
+        0.1419
+      ],
+      "confidence": 0.9675,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 40,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Back button",
+      "size": "medium",
+      "hit": false,
+      "error": null,
+      "distance_px": 247.87295132789296,
+      "point": [
+        0.0155,
+        0.0681
+      ],
+      "confidence": 0.9403,
+      "no_answer": false,
+      "latency_ms": 188
+    },
+    {
+      "target_index": 41,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Reply button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.436,
+        0.219
+      ],
+      "confidence": 0.995,
+      "no_answer": false,
+      "latency_ms": 186
+    },
+    {
+      "target_index": 42,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Archive button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5118,
+        0.2192
+      ],
+      "confidence": 0.9873,
+      "no_answer": false,
+      "latency_ms": 187
+    },
+    {
+      "target_index": 43,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Delete button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5898,
+        0.219
+      ],
+      "confidence": 0.9921,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 44,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Mark as spam button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6842,
+        0.2191
+      ],
+      "confidence": 0.9954,
+      "no_answer": false,
+      "latency_ms": 188
+    },
+    {
+      "target_index": 45,
+      "image": "mail-message.png",
+      "app": "mail",
+      "label": "Mark as unread button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8014,
+        0.2185
+      ],
+      "confidence": 0.9723,
+      "no_answer": false,
+      "latency_ms": 191
+    },
+    {
+      "target_index": 46,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Compose button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0829,
+        0.2111
+      ],
+      "confidence": 0.8879,
+      "no_answer": false,
+      "latency_ms": 335
+    },
+    {
+      "target_index": 47,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Inbox folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0887,
+        0.269
+      ],
+      "confidence": 0.9579,
+      "no_answer": false,
+      "latency_ms": 249
+    },
+    {
+      "target_index": 48,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Sent folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0848,
+        0.3136
+      ],
+      "confidence": 0.9845,
+      "no_answer": false,
+      "latency_ms": 587
+    },
+    {
+      "target_index": 49,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Archive folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0816,
+        0.3704
+      ],
+      "confidence": 0.996,
+      "no_answer": false,
+      "latency_ms": 247
+    },
+    {
+      "target_index": 50,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Spam folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0859,
+        0.4159
+      ],
+      "confidence": 0.9865,
+      "no_answer": false,
+      "latency_ms": 285
+    },
+    {
+      "target_index": 51,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Trash folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0856,
+        0.4574
+      ],
+      "confidence": 0.9854,
+      "no_answer": false,
+      "latency_ms": 279
+    },
+    {
+      "target_index": 52,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Search mail",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4657,
+        0.1418
+      ],
+      "confidence": 0.9741,
+      "no_answer": false,
+      "latency_ms": 294
+    },
+    {
+      "target_index": 53,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.19,
+        0.2628
+      ],
+      "confidence": 0.1284,
+      "no_answer": false,
+      "latency_ms": 277
+    },
+    {
+      "target_index": 54,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Priya Shah about Q4 report",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.187,
+        0.2618
+      ],
+      "confidence": 0.9411,
+      "no_answer": false,
+      "latency_ms": 258
+    },
+    {
+      "target_index": 55,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Alex Moreno about Team offsite venue",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2055,
+        0.3128
+      ],
+      "confidence": 0.6087,
+      "no_answer": false,
+      "latency_ms": 285
+    },
+    {
+      "target_index": 56,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Alex Moreno about Team offsite venue",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.187,
+        0.3103
+      ],
+      "confidence": 0.8586,
+      "no_answer": false,
+      "latency_ms": 301
+    },
+    {
+      "target_index": 57,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Alex Kim about Re: Lunch on Friday?",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1921,
+        0.3777
+      ],
+      "confidence": 0.474,
+      "no_answer": false,
+      "latency_ms": 290
+    },
+    {
+      "target_index": 58,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Alex Kim about Re: Lunch on Friday?",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1861,
+        0.3771
+      ],
+      "confidence": 0.9635,
+      "no_answer": false,
+      "latency_ms": 302
+    },
+    {
+      "target_index": 59,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Alex Kim about Lunch on Friday?",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.188,
+        0.4241
+      ],
+      "confidence": 0.2549,
+      "no_answer": false,
+      "latency_ms": 289
+    },
+    {
+      "target_index": 60,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Alex Kim about Lunch on Friday?",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1867,
+        0.4234
+      ],
+      "confidence": 0.8305,
+      "no_answer": false,
+      "latency_ms": 249
+    },
+    {
+      "target_index": 61,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Jordan Blake about Invoice 2214 for December",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1951,
+        0.492
+      ],
+      "confidence": 0.4212,
+      "no_answer": false,
+      "latency_ms": 264
+    },
+    {
+      "target_index": 62,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Jordan Blake about Invoice 2214 for December",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1864,
+        0.4909
+      ],
+      "confidence": 0.8401,
+      "no_answer": false,
+      "latency_ms": 288
+    },
+    {
+      "target_index": 63,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Sam Lee about Weekend hike photos",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1957,
+        0.5397
+      ],
+      "confidence": 0.7657,
+      "no_answer": false,
+      "latency_ms": 304
+    },
+    {
+      "target_index": 64,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Sam Lee about Weekend hike photos",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1862,
+        0.5395
+      ],
+      "confidence": 0.9147,
+      "no_answer": false,
+      "latency_ms": 301
+    },
+    {
+      "target_index": 65,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Dana Fox about Book club: December pick",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1905,
+        0.5918
+      ],
+      "confidence": 0.4951,
+      "no_answer": false,
+      "latency_ms": 286
+    },
+    {
+      "target_index": 66,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Dana Fox about Book club: December pick",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1861,
+        0.5892
+      ],
+      "confidence": 0.7622,
+      "no_answer": false,
+      "latency_ms": 305
+    },
+    {
+      "target_index": 67,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Priya Shah about Slides for Monday",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1974,
+        0.6546
+      ],
+      "confidence": 0.5913,
+      "no_answer": false,
+      "latency_ms": 292
+    },
+    {
+      "target_index": 68,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Priya Shah about Slides for Monday",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1876,
+        0.6549
+      ],
+      "confidence": 0.8772,
+      "no_answer": false,
+      "latency_ms": 307
+    },
+    {
+      "target_index": 69,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Morgan Ives about Building maintenance window",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1938,
+        0.703
+      ],
+      "confidence": 0.582,
+      "no_answer": false,
+      "latency_ms": 275
+    },
+    {
+      "target_index": 70,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Morgan Ives about Building maintenance window",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1866,
+        0.7023
+      ],
+      "confidence": 0.8437,
+      "no_answer": false,
+      "latency_ms": 314
+    },
+    {
+      "target_index": 71,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Riley Chen about Basketball next week?",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1914,
+        0.7532
+      ],
+      "confidence": 0.3729,
+      "no_answer": false,
+      "latency_ms": 302
+    },
+    {
+      "target_index": 72,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Riley Chen about Basketball next week?",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1876,
+        0.7525
+      ],
+      "confidence": 0.8729,
+      "no_answer": false,
+      "latency_ms": 294
+    },
+    {
+      "target_index": 73,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from Northwind Analytics about Your December analytics summary",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5247,
+        0.8127
+      ],
+      "confidence": 0.9539,
+      "no_answer": false,
+      "latency_ms": 296
+    },
+    {
+      "target_index": 74,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Northwind Analytics about Your December analytics summary",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1866,
+        0.8175
+      ],
+      "confidence": 0.871,
+      "no_answer": false,
+      "latency_ms": 301
+    },
+    {
+      "target_index": 75,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Open message from City Transit Alerts about Holiday schedule changes",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1887,
+        0.8636
+      ],
+      "confidence": 0.3014,
+      "no_answer": false,
+      "latency_ms": 282
+    },
+    {
+      "target_index": 76,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Checkbox for the message from City Transit Alerts about Holiday schedule changes",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1864,
+        0.8642
+      ],
+      "confidence": 0.886,
+      "no_answer": false,
+      "latency_ms": 279
+    },
+    {
+      "target_index": 77,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Discard draft button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9618,
+        0.589
+      ],
+      "confidence": 0.9815,
+      "no_answer": false,
+      "latency_ms": 287
+    },
+    {
+      "target_index": 78,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "To field",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7719,
+        0.6496
+      ],
+      "confidence": 0.9781,
+      "no_answer": false,
+      "latency_ms": 290
+    },
+    {
+      "target_index": 79,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Subject field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7881,
+        0.7015
+      ],
+      "confidence": 0.9654,
+      "no_answer": false,
+      "latency_ms": 303
+    },
+    {
+      "target_index": 80,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Body field",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7933,
+        0.7544
+      ],
+      "confidence": 0.9697,
+      "no_answer": false,
+      "latency_ms": 264
+    },
+    {
+      "target_index": 81,
+      "image": "mail-compose.png",
+      "app": "mail",
+      "label": "Send button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6544,
+        0.9527
+      ],
+      "confidence": 0.9955,
+      "no_answer": false,
+      "latency_ms": 262
+    },
+    {
+      "target_index": 82,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Compose button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0833,
+        0.2113
+      ],
+      "confidence": 0.8765,
+      "no_answer": false,
+      "latency_ms": 280
+    },
+    {
+      "target_index": 83,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Inbox folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0851,
+        0.2706
+      ],
+      "confidence": 0.9868,
+      "no_answer": false,
+      "latency_ms": 226
+    },
+    {
+      "target_index": 84,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Sent folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0845,
+        0.3125
+      ],
+      "confidence": 0.9879,
+      "no_answer": false,
+      "latency_ms": 216
+    },
+    {
+      "target_index": 85,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Archive folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0844,
+        0.3709
+      ],
+      "confidence": 0.9443,
+      "no_answer": false,
+      "latency_ms": 204
+    },
+    {
+      "target_index": 86,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Spam folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0832,
+        0.4146
+      ],
+      "confidence": 0.9858,
+      "no_answer": false,
+      "latency_ms": 227
+    },
+    {
+      "target_index": 87,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Trash folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0836,
+        0.4563
+      ],
+      "confidence": 0.9701,
+      "no_answer": false,
+      "latency_ms": 199
+    },
+    {
+      "target_index": 88,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Search mail",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4404,
+        0.1418
+      ],
+      "confidence": 0.9711,
+      "no_answer": false,
+      "latency_ms": 203
+    },
+    {
+      "target_index": 89,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Back button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2051,
+        0.2194
+      ],
+      "confidence": 0.9103,
+      "no_answer": false,
+      "latency_ms": 224
+    },
+    {
+      "target_index": 90,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Reply button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4357,
+        0.2192
+      ],
+      "confidence": 0.9881,
+      "no_answer": false,
+      "latency_ms": 224
+    },
+    {
+      "target_index": 91,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Archive button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5114,
+        0.2193
+      ],
+      "confidence": 0.9877,
+      "no_answer": false,
+      "latency_ms": 225
+    },
+    {
+      "target_index": 92,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Delete button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": false,
+      "error": null,
+      "distance_px": 506.81160207714265,
+      "point": [
+        0.9605,
+        0.5834
+      ],
+      "confidence": 0.5075,
+      "no_answer": false,
+      "latency_ms": 202
+    },
+    {
+      "target_index": 93,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Mark as spam button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.684,
+        0.219
+      ],
+      "confidence": 0.9933,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 94,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Mark as unread button for the message from Priya Shah about Q4 report",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8006,
+        0.2187
+      ],
+      "confidence": 0.9756,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 95,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Discard draft button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9608,
+        0.5831
+      ],
+      "confidence": 0.9906,
+      "no_answer": false,
+      "latency_ms": 206
+    },
+    {
+      "target_index": 96,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Remove recipient Priya Shah",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6858,
+        0.6546
+      ],
+      "confidence": 0.9912,
+      "no_answer": false,
+      "latency_ms": 206
+    },
+    {
+      "target_index": 97,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "To field",
+      "size": "small",
+      "hit": false,
+      "error": null,
+      "distance_px": 54.0,
+      "point": [
+        0.6617,
+        0.6497
+      ],
+      "confidence": 0.567,
+      "no_answer": false,
+      "latency_ms": 207
+    },
+    {
+      "target_index": 98,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Subject field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8054,
+        0.7038
+      ],
+      "confidence": 0.843,
+      "no_answer": false,
+      "latency_ms": 206
+    },
+    {
+      "target_index": 99,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Body field",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7884,
+        0.8714
+      ],
+      "confidence": 0.8397,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 100,
+      "image": "mail-reply.png",
+      "app": "mail",
+      "label": "Send button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6546,
+        0.9531
+      ],
+      "confidence": 0.9908,
+      "no_answer": false,
+      "latency_ms": 202
+    },
+    {
+      "target_index": 101,
+      "image": "mail-popup.png",
+      "app": "mail",
+      "label": "Close what's new dialog",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6184,
+        0.4708
+      ],
+      "confidence": 0.8979,
+      "no_answer": false,
+      "latency_ms": 291
+    },
+    {
+      "target_index": 102,
+      "image": "mail-popup.png",
+      "app": "mail",
+      "label": "Got it button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6119,
+        0.6287
+      ],
+      "confidence": 0.9675,
+      "no_answer": false,
+      "latency_ms": 235
+    },
+    {
+      "target_index": 103,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Compose button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0849,
+        0.2112
+      ],
+      "confidence": 0.9345,
+      "no_answer": false,
+      "latency_ms": 486
+    },
+    {
+      "target_index": 104,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Inbox folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0865,
+        0.2716
+      ],
+      "confidence": 0.9882,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 105,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Sent folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0851,
+        0.3126
+      ],
+      "confidence": 0.9918,
+      "no_answer": false,
+      "latency_ms": 179
+    },
+    {
+      "target_index": 106,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Archive folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0897,
+        0.37
+      ],
+      "confidence": 0.9842,
+      "no_answer": false,
+      "latency_ms": 185
+    },
+    {
+      "target_index": 107,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Spam folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0897,
+        0.4157
+      ],
+      "confidence": 0.9939,
+      "no_answer": false,
+      "latency_ms": 178
+    },
+    {
+      "target_index": 108,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Trash folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0882,
+        0.4571
+      ],
+      "confidence": 0.9695,
+      "no_answer": false,
+      "latency_ms": 176
+    },
+    {
+      "target_index": 109,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Search mail",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4637,
+        0.1424
+      ],
+      "confidence": 0.9754,
+      "no_answer": false,
+      "latency_ms": 173
+    },
+    {
+      "target_index": 110,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Open message from Dana Fox about Receipt for the printing",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1899,
+        0.265
+      ],
+      "confidence": 0.1897,
+      "no_answer": false,
+      "latency_ms": 193
+    },
+    {
+      "target_index": 111,
+      "image": "mail-archive.png",
+      "app": "mail",
+      "label": "Checkbox for the message from Dana Fox about Receipt for the printing",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.187,
+        0.2636
+      ],
+      "confidence": 0.995,
+      "no_answer": false,
+      "latency_ms": 209
+    },
+    {
+      "target_index": 112,
+      "image": "mail-sent.png",
+      "app": "mail",
+      "label": "Compose button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0851,
+        0.2113
+      ],
+      "confidence": 0.9295,
+      "no_answer": false,
+      "latency_ms": 226
+    },
+    {
+      "target_index": 113,
+      "image": "mail-sent.png",
+      "app": "mail",
+      "label": "Inbox folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0877,
+        0.2696
+      ],
+      "confidence": 0.9889,
+      "no_answer": false,
+      "latency_ms": 172
+    },
+    {
+      "target_index": 114,
+      "image": "mail-sent.png",
+      "app": "mail",
+      "label": "Sent folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0876,
+        0.313
+      ],
+      "confidence": 0.9847,
+      "no_answer": false,
+      "latency_ms": 173
+    },
+    {
+      "target_index": 115,
+      "image": "mail-sent.png",
+      "app": "mail",
+      "label": "Archive folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0938,
+        0.3728
+      ],
+      "confidence": 0.9925,
+      "no_answer": false,
+      "latency_ms": 172
+    },
+    {
+      "target_index": 116,
+      "image": "mail-sent.png",
+      "app": "mail",
+      "label": "Spam folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0924,
+        0.4161
+      ],
+      "confidence": 0.9935,
+      "no_answer": false,
+      "latency_ms": 173
+    },
+    {
+      "target_index": 117,
+      "image": "mail-sent.png",
+      "app": "mail",
+      "label": "Trash folder",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0925,
+        0.4568
+      ],
+      "confidence": 0.964,
+      "no_answer": false,
+      "latency_ms": 182
+    },
+    {
+      "target_index": 118,
+      "image": "mail-sent.png",
+      "app": "mail",
+      "label": "Search mail",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.461,
+        0.1416
+      ],
+      "confidence": 0.9811,
+      "no_answer": false,
+      "latency_ms": 178
+    },
+    {
+      "target_index": 119,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Home",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0993,
+        0.2249
+      ],
+      "confidence": 0.9952,
+      "no_answer": false,
+      "latency_ms": 247
+    },
+    {
+      "target_index": 120,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Search",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1037,
+        0.2887
+      ],
+      "confidence": 0.9988,
+      "no_answer": false,
+      "latency_ms": 194
+    },
+    {
+      "target_index": 121,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Your Library",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1047,
+        0.34
+      ],
+      "confidence": 0.9878,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 122,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "New playlist button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1652,
+        0.4224
+      ],
+      "confidence": 0.9924,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 123,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Open playlist Late Night Drive",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1133,
+        0.4672
+      ],
+      "confidence": 0.5092,
+      "no_answer": false,
+      "latency_ms": 193
+    },
+    {
+      "target_index": 124,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Open playlist Sunday Morning",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4827,
+        0.5068
+      ],
+      "confidence": 0.4175,
+      "no_answer": false,
+      "latency_ms": 186
+    },
+    {
+      "target_index": 125,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Open playlist Deep Focus",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6888,
+        0.4322
+      ],
+      "confidence": 0.9474,
+      "no_answer": false,
+      "latency_ms": 186
+    },
+    {
+      "target_index": 126,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Open playlist Local Noise",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.115,
+        0.6922
+      ],
+      "confidence": 0.5723,
+      "no_answer": false,
+      "latency_ms": 188
+    },
+    {
+      "target_index": 127,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Open playlist Road Trip",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1103,
+        0.7654
+      ],
+      "confidence": 0.9641,
+      "no_answer": false,
+      "latency_ms": 191
+    },
+    {
+      "target_index": 133,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Shuffle button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.433,
+        0.9309
+      ],
+      "confidence": 0.9393,
+      "no_answer": false,
+      "latency_ms": 217
+    },
+    {
+      "target_index": 134,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Previous button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4637,
+        0.934
+      ],
+      "confidence": 0.9845,
+      "no_answer": false,
+      "latency_ms": 187
+    },
+    {
+      "target_index": 135,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Play/pause button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.503,
+        0.9341
+      ],
+      "confidence": 0.9723,
+      "no_answer": false,
+      "latency_ms": 186
+    },
+    {
+      "target_index": 136,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Next button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.537,
+        0.9341
+      ],
+      "confidence": 0.9543,
+      "no_answer": false,
+      "latency_ms": 186
+    },
+    {
+      "target_index": 137,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Repeat button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5679,
+        0.9335
+      ],
+      "confidence": 0.9195,
+      "no_answer": false,
+      "latency_ms": 205
+    },
+    {
+      "target_index": 138,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Queue button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8623,
+        0.9452
+      ],
+      "confidence": 0.9828,
+      "no_answer": false,
+      "latency_ms": 190
+    },
+    {
+      "target_index": 139,
+      "image": "music-home.png",
+      "app": "music",
+      "label": "Volume slider",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9451,
+        0.9414
+      ],
+      "confidence": 0.9426,
+      "no_answer": false,
+      "latency_ms": 185
+    },
+    {
+      "target_index": 140,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Home",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0964,
+        0.2224
+      ],
+      "confidence": 0.962,
+      "no_answer": false,
+      "latency_ms": 247
+    },
+    {
+      "target_index": 141,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Search",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1021,
+        0.287
+      ],
+      "confidence": 0.9599,
+      "no_answer": false,
+      "latency_ms": 180
+    },
+    {
+      "target_index": 142,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Your Library",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1039,
+        0.3403
+      ],
+      "confidence": 0.9901,
+      "no_answer": false,
+      "latency_ms": 181
+    },
+    {
+      "target_index": 143,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "New playlist button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1652,
+        0.422
+      ],
+      "confidence": 0.9901,
+      "no_answer": false,
+      "latency_ms": 183
+    },
+    {
+      "target_index": 144,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Open playlist Late Night Drive",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1153,
+        0.4874
+      ],
+      "confidence": 0.9698,
+      "no_answer": false,
+      "latency_ms": 206
+    },
+    {
+      "target_index": 145,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Open playlist Sunday Morning",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1084,
+        0.5648
+      ],
+      "confidence": 0.996,
+      "no_answer": false,
+      "latency_ms": 191
+    },
+    {
+      "target_index": 146,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Open playlist Deep Focus",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1125,
+        0.6264
+      ],
+      "confidence": 0.8361,
+      "no_answer": false,
+      "latency_ms": 202
+    },
+    {
+      "target_index": 147,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Open playlist Local Noise",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1144,
+        0.698
+      ],
+      "confidence": 0.9793,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 148,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Open playlist Road Trip",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1144,
+        0.7664
+      ],
+      "confidence": 0.9897,
+      "no_answer": false,
+      "latency_ms": 205
+    },
+    {
+      "target_index": 149,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Search input",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4045,
+        0.1699
+      ],
+      "confidence": 0.9469,
+      "no_answer": false,
+      "latency_ms": 205
+    },
+    {
+      "target_index": 150,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Shuffle button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4328,
+        0.9302
+      ],
+      "confidence": 0.9541,
+      "no_answer": false,
+      "latency_ms": 181
+    },
+    {
+      "target_index": 151,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Previous button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4635,
+        0.9338
+      ],
+      "confidence": 0.9813,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 152,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Play/pause button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5028,
+        0.9343
+      ],
+      "confidence": 0.972,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 153,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Next button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5368,
+        0.934
+      ],
+      "confidence": 0.9238,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 154,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Repeat button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5675,
+        0.9334
+      ],
+      "confidence": 0.9356,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 155,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Queue button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8619,
+        0.9449
+      ],
+      "confidence": 0.9868,
+      "no_answer": false,
+      "latency_ms": 198
+    },
+    {
+      "target_index": 156,
+      "image": "music-search.png",
+      "app": "music",
+      "label": "Volume slider",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9437,
+        0.9414
+      ],
+      "confidence": 0.9464,
+      "no_answer": false,
+      "latency_ms": 194
+    },
+    {
+      "target_index": 157,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Home",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0939,
+        0.223
+      ],
+      "confidence": 0.9669,
+      "no_answer": false,
+      "latency_ms": 273
+    },
+    {
+      "target_index": 158,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Search",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1033,
+        0.2908
+      ],
+      "confidence": 0.8395,
+      "no_answer": false,
+      "latency_ms": 235
+    },
+    {
+      "target_index": 159,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Your Library",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1039,
+        0.3409
+      ],
+      "confidence": 0.9955,
+      "no_answer": false,
+      "latency_ms": 205
+    },
+    {
+      "target_index": 160,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "New playlist button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1651,
+        0.4224
+      ],
+      "confidence": 0.9773,
+      "no_answer": false,
+      "latency_ms": 215
+    },
+    {
+      "target_index": 161,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Open playlist Late Night Drive",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1087,
+        0.4847
+      ],
+      "confidence": 0.8806,
+      "no_answer": false,
+      "latency_ms": 233
+    },
+    {
+      "target_index": 162,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Open playlist Sunday Morning",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1118,
+        0.5661
+      ],
+      "confidence": 0.9888,
+      "no_answer": false,
+      "latency_ms": 253
+    },
+    {
+      "target_index": 163,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Open playlist Deep Focus",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1127,
+        0.6269
+      ],
+      "confidence": 0.8506,
+      "no_answer": false,
+      "latency_ms": 216
+    },
+    {
+      "target_index": 164,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Open playlist Local Noise",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1159,
+        0.6987
+      ],
+      "confidence": 0.9835,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 165,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Open playlist Road Trip",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1111,
+        0.7701
+      ],
+      "confidence": 0.984,
+      "no_answer": false,
+      "latency_ms": 193
+    },
+    {
+      "target_index": 166,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Unlike Neon Ferry by Glass Coyote",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9162,
+        0.577
+      ],
+      "confidence": 0.9519,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 167,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Shuffle button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4331,
+        0.9296
+      ],
+      "confidence": 0.9528,
+      "no_answer": false,
+      "latency_ms": 197
+    },
+    {
+      "target_index": 168,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Previous button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4637,
+        0.9337
+      ],
+      "confidence": 0.9817,
+      "no_answer": false,
+      "latency_ms": 207
+    },
+    {
+      "target_index": 169,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Play/pause button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5031,
+        0.9338
+      ],
+      "confidence": 0.9709,
+      "no_answer": false,
+      "latency_ms": 204
+    },
+    {
+      "target_index": 170,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Next button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5369,
+        0.933
+      ],
+      "confidence": 0.9259,
+      "no_answer": false,
+      "latency_ms": 200
+    },
+    {
+      "target_index": 171,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Repeat button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5675,
+        0.9331
+      ],
+      "confidence": 0.938,
+      "no_answer": false,
+      "latency_ms": 207
+    },
+    {
+      "target_index": 172,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Queue button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8622,
+        0.9457
+      ],
+      "confidence": 0.9846,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 173,
+      "image": "music-playlist.png",
+      "app": "music",
+      "label": "Volume slider",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9432,
+        0.9417
+      ],
+      "confidence": 0.9354,
+      "no_answer": false,
+      "latency_ms": 197
+    },
+    {
+      "target_index": 174,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Home",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0939,
+        0.2231
+      ],
+      "confidence": 0.9689,
+      "no_answer": false,
+      "latency_ms": 299
+    },
+    {
+      "target_index": 175,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Search",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1015,
+        0.2908
+      ],
+      "confidence": 0.8322,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 176,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Your Library",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1039,
+        0.3409
+      ],
+      "confidence": 0.9959,
+      "no_answer": false,
+      "latency_ms": 229
+    },
+    {
+      "target_index": 177,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "New playlist button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1652,
+        0.4224
+      ],
+      "confidence": 0.9704,
+      "no_answer": false,
+      "latency_ms": 199
+    },
+    {
+      "target_index": 178,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Open playlist Late Night Drive",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1081,
+        0.486
+      ],
+      "confidence": 0.9207,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 179,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Open playlist Sunday Morning",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1125,
+        0.5658
+      ],
+      "confidence": 0.9921,
+      "no_answer": false,
+      "latency_ms": 202
+    },
+    {
+      "target_index": 180,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Open playlist Deep Focus",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1143,
+        0.6265
+      ],
+      "confidence": 0.8545,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 181,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Open playlist Local Noise",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1169,
+        0.6992
+      ],
+      "confidence": 0.9848,
+      "no_answer": false,
+      "latency_ms": 203
+    },
+    {
+      "target_index": 182,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Open playlist Road Trip",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1114,
+        0.7696
+      ],
+      "confidence": 0.9814,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 183,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Play Velvet Static by Glass Coyote",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2537,
+        0.5012
+      ],
+      "confidence": 0.2147,
+      "no_answer": false,
+      "latency_ms": 197
+    },
+    {
+      "target_index": 184,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Like Velvet Static by Glass Coyote",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9173,
+        0.5022
+      ],
+      "confidence": 0.9916,
+      "no_answer": false,
+      "latency_ms": 204
+    },
+    {
+      "target_index": 185,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "More options for Velvet Static by Glass Coyote",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9442,
+        0.5044
+      ],
+      "confidence": 0.9959,
+      "no_answer": false,
+      "latency_ms": 209
+    },
+    {
+      "target_index": 186,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Unlike Neon Ferry by Glass Coyote",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.916,
+        0.5775
+      ],
+      "confidence": 0.8601,
+      "no_answer": false,
+      "latency_ms": 199
+    },
+    {
+      "target_index": 187,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Shuffle button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4328,
+        0.9298
+      ],
+      "confidence": 0.9488,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 188,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Previous button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4637,
+        0.9334
+      ],
+      "confidence": 0.9794,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 189,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Play/pause button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.503,
+        0.9335
+      ],
+      "confidence": 0.9684,
+      "no_answer": false,
+      "latency_ms": 199
+    },
+    {
+      "target_index": 190,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Next button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.537,
+        0.933
+      ],
+      "confidence": 0.9066,
+      "no_answer": false,
+      "latency_ms": 202
+    },
+    {
+      "target_index": 191,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Repeat button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5672,
+        0.9334
+      ],
+      "confidence": 0.9317,
+      "no_answer": false,
+      "latency_ms": 199
+    },
+    {
+      "target_index": 192,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Queue button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8621,
+        0.9457
+      ],
+      "confidence": 0.9882,
+      "no_answer": false,
+      "latency_ms": 204
+    },
+    {
+      "target_index": 193,
+      "image": "music-hover.png",
+      "app": "music",
+      "label": "Volume slider",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9389,
+        0.9425
+      ],
+      "confidence": 0.9333,
+      "no_answer": false,
+      "latency_ms": 200
+    },
+    {
+      "target_index": 194,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Home",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0933,
+        0.2231
+      ],
+      "confidence": 0.9692,
+      "no_answer": false,
+      "latency_ms": 272
+    },
+    {
+      "target_index": 195,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Search",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1015,
+        0.2908
+      ],
+      "confidence": 0.8155,
+      "no_answer": false,
+      "latency_ms": 219
+    },
+    {
+      "target_index": 196,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Your Library",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.104,
+        0.3409
+      ],
+      "confidence": 0.996,
+      "no_answer": false,
+      "latency_ms": 203
+    },
+    {
+      "target_index": 197,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "New playlist button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1652,
+        0.4225
+      ],
+      "confidence": 0.9793,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 198,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Open playlist Late Night Drive",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1081,
+        0.4862
+      ],
+      "confidence": 0.9315,
+      "no_answer": false,
+      "latency_ms": 223
+    },
+    {
+      "target_index": 199,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Open playlist Sunday Morning",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1118,
+        0.5675
+      ],
+      "confidence": 0.9936,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 200,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Open playlist Deep Focus",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.113,
+        0.627
+      ],
+      "confidence": 0.7704,
+      "no_answer": false,
+      "latency_ms": 223
+    },
+    {
+      "target_index": 201,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Open playlist Local Noise",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1167,
+        0.6989
+      ],
+      "confidence": 0.9898,
+      "no_answer": false,
+      "latency_ms": 216
+    },
+    {
+      "target_index": 202,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Open playlist Road Trip",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1107,
+        0.7691
+      ],
+      "confidence": 0.9812,
+      "no_answer": false,
+      "latency_ms": 218
+    },
+    {
+      "target_index": 203,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Play Velvet Static by Glass Coyote",
+      "size": "small",
+      "hit": false,
+      "error": null,
+      "distance_px": 4.0,
+      "point": [
+        0.261,
+        0.5013
+      ],
+      "confidence": 0.2182,
+      "no_answer": false,
+      "latency_ms": 216
+    },
+    {
+      "target_index": 204,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Like Velvet Static by Glass Coyote",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9168,
+        0.5012
+      ],
+      "confidence": 0.9986,
+      "no_answer": false,
+      "latency_ms": 219
+    },
+    {
+      "target_index": 205,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "More options for Velvet Static by Glass Coyote",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9443,
+        0.5044
+      ],
+      "confidence": 0.9941,
+      "no_answer": false,
+      "latency_ms": 222
+    },
+    {
+      "target_index": 206,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Shuffle button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4325,
+        0.9299
+      ],
+      "confidence": 0.9478,
+      "no_answer": false,
+      "latency_ms": 225
+    },
+    {
+      "target_index": 207,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Previous button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4637,
+        0.9336
+      ],
+      "confidence": 0.9831,
+      "no_answer": false,
+      "latency_ms": 219
+    },
+    {
+      "target_index": 208,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Play/pause button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.503,
+        0.9338
+      ],
+      "confidence": 0.9684,
+      "no_answer": false,
+      "latency_ms": 225
+    },
+    {
+      "target_index": 209,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Next button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.537,
+        0.933
+      ],
+      "confidence": 0.8995,
+      "no_answer": false,
+      "latency_ms": 222
+    },
+    {
+      "target_index": 210,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Repeat button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5672,
+        0.9333
+      ],
+      "confidence": 0.9221,
+      "no_answer": false,
+      "latency_ms": 219
+    },
+    {
+      "target_index": 211,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Queue button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8619,
+        0.9457
+      ],
+      "confidence": 0.9928,
+      "no_answer": false,
+      "latency_ms": 218
+    },
+    {
+      "target_index": 212,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Volume slider",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9399,
+        0.9425
+      ],
+      "confidence": 0.9328,
+      "no_answer": false,
+      "latency_ms": 232
+    },
+    {
+      "target_index": 213,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Add Velvet Static by Glass Coyote to queue",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8614,
+        0.5669
+      ],
+      "confidence": 0.9863,
+      "no_answer": false,
+      "latency_ms": 222
+    },
+    {
+      "target_index": 214,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Add Velvet Static by Glass Coyote to playlist submenu",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8679,
+        0.6145
+      ],
+      "confidence": 0.7172,
+      "no_answer": false,
+      "latency_ms": 218
+    },
+    {
+      "target_index": 215,
+      "image": "music-menu.png",
+      "app": "music",
+      "label": "Remove Velvet Static by Glass Coyote from this playlist",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8664,
+        0.6581
+      ],
+      "confidence": 0.9537,
+      "no_answer": false,
+      "latency_ms": 223
+    },
+    {
+      "target_index": 216,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Home",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0994,
+        0.2251
+      ],
+      "confidence": 0.9952,
+      "no_answer": false,
+      "latency_ms": 298
+    },
+    {
+      "target_index": 217,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Search",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1053,
+        0.2884
+      ],
+      "confidence": 0.9979,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 218,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Your Library",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1053,
+        0.3403
+      ],
+      "confidence": 0.9945,
+      "no_answer": false,
+      "latency_ms": 194
+    },
+    {
+      "target_index": 219,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "New playlist button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1648,
+        0.4224
+      ],
+      "confidence": 0.991,
+      "no_answer": false,
+      "latency_ms": 193
+    },
+    {
+      "target_index": 220,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Open playlist Late Night Drive",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1102,
+        0.4727
+      ],
+      "confidence": 0.6841,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 221,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Open playlist Sunday Morning",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4576,
+        0.4685
+      ],
+      "confidence": 0.4803,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 222,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Open playlist Deep Focus",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6319,
+        0.4546
+      ],
+      "confidence": 0.7487,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 223,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Open playlist Local Noise",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3065,
+        0.7426
+      ],
+      "confidence": 0.8607,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 224,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Open playlist Road Trip",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4746,
+        0.7498
+      ],
+      "confidence": 0.9273,
+      "no_answer": false,
+      "latency_ms": 189
+    },
+    {
+      "target_index": 230,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Close queue button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9698,
+        0.1431
+      ],
+      "confidence": 0.9959,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 231,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Shuffle button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4317,
+        0.9331
+      ],
+      "confidence": 0.9669,
+      "no_answer": false,
+      "latency_ms": 194
+    },
+    {
+      "target_index": 232,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Previous button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4635,
+        0.9346
+      ],
+      "confidence": 0.9955,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 233,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Play/pause button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.503,
+        0.9344
+      ],
+      "confidence": 0.9848,
+      "no_answer": false,
+      "latency_ms": 190
+    },
+    {
+      "target_index": 234,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Next button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5366,
+        0.9339
+      ],
+      "confidence": 0.9397,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 235,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Repeat button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5679,
+        0.9337
+      ],
+      "confidence": 0.9014,
+      "no_answer": false,
+      "latency_ms": 194
+    },
+    {
+      "target_index": 236,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Queue button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8622,
+        0.9444
+      ],
+      "confidence": 0.35,
+      "no_answer": false,
+      "latency_ms": 197
+    },
+    {
+      "target_index": 237,
+      "image": "music-queue.png",
+      "app": "music",
+      "label": "Volume slider",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9357,
+        0.9424
+      ],
+      "confidence": 0.9533,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 238,
+      "image": "music-dialog.png",
+      "app": "music",
+      "label": "Playlist name field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5036,
+        0.5524
+      ],
+      "confidence": 0.9946,
+      "no_answer": false,
+      "latency_ms": 180
+    },
+    {
+      "target_index": 239,
+      "image": "music-dialog.png",
+      "app": "music",
+      "label": "Cancel new playlist button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5228,
+        0.6304
+      ],
+      "confidence": 0.9777,
+      "no_answer": false,
+      "latency_ms": 245
+    },
+    {
+      "target_index": 240,
+      "image": "music-dialog.png",
+      "app": "music",
+      "label": "Create playlist button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.597,
+        0.6302
+      ],
+      "confidence": 0.7247,
+      "no_answer": false,
+      "latency_ms": 211
+    },
+    {
+      "target_index": 241,
+      "image": "news-cookies.png",
+      "app": "news",
+      "label": "Accept all cookies button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3371,
+        0.6302
+      ],
+      "confidence": 0.9977,
+      "no_answer": false,
+      "latency_ms": 311
+    },
+    {
+      "target_index": 242,
+      "image": "news-cookies.png",
+      "app": "news",
+      "label": "Reject all cookies button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4241,
+        0.6295
+      ],
+      "confidence": 0.9353,
+      "no_answer": false,
+      "latency_ms": 263
+    },
+    {
+      "target_index": 243,
+      "image": "news-cookies.png",
+      "app": "news",
+      "label": "Manage choices button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5135,
+        0.6236
+      ],
+      "confidence": 0.9831,
+      "no_answer": false,
+      "latency_ms": 361
+    },
+    {
+      "target_index": 244,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "The Daily Ledger home link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1177,
+        0.1457
+      ],
+      "confidence": 0.9816,
+      "no_answer": false,
+      "latency_ms": 386
+    },
+    {
+      "target_index": 245,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "World section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2277,
+        0.1457
+      ],
+      "confidence": 0.9165,
+      "no_answer": false,
+      "latency_ms": 367
+    },
+    {
+      "target_index": 246,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Business section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.295,
+        0.1454
+      ],
+      "confidence": 0.9644,
+      "no_answer": false,
+      "latency_ms": 424
+    },
+    {
+      "target_index": 247,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Tech section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3596,
+        0.1464
+      ],
+      "confidence": 0.9416,
+      "no_answer": false,
+      "latency_ms": 368
+    },
+    {
+      "target_index": 248,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Sports section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4153,
+        0.1452
+      ],
+      "confidence": 0.9689,
+      "no_answer": false,
+      "latency_ms": 353
+    },
+    {
+      "target_index": 249,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Weather section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4833,
+        0.1449
+      ],
+      "confidence": 0.9168,
+      "no_answer": false,
+      "latency_ms": 358
+    },
+    {
+      "target_index": 250,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Search button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.842,
+        0.1457
+      ],
+      "confidence": 0.8954,
+      "no_answer": false,
+      "latency_ms": 626
+    },
+    {
+      "target_index": 251,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Newsletter button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9049,
+        0.1458
+      ],
+      "confidence": 0.997,
+      "no_answer": false,
+      "latency_ms": 441
+    },
+    {
+      "target_index": 252,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Lead story: Verdan strait crossing reopens after three years of repairs",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3312,
+        0.303
+      ],
+      "confidence": 0.8088,
+      "no_answer": false,
+      "latency_ms": 421
+    },
+    {
+      "target_index": 253,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Story: Marrow Islands vote to keep the dusk ferry running all winter",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1421,
+        0.6225
+      ],
+      "confidence": 0.9572,
+      "no_answer": false,
+      "latency_ms": 417
+    },
+    {
+      "target_index": 254,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Story: Harrowgate's old flour mill to become a reading room and flats",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3445,
+        0.6173
+      ],
+      "confidence": 0.9463,
+      "no_answer": false,
+      "latency_ms": 469
+    },
+    {
+      "target_index": 255,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Story: Quendry archive goes online, map by map, after a decade of work",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5766,
+        0.6212
+      ],
+      "confidence": 0.9861,
+      "no_answer": false,
+      "latency_ms": 465
+    },
+    {
+      "target_index": 256,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Story: Border footbridge between North Ambar and Sile Harbour reopens Monday",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.134,
+        0.8046
+      ],
+      "confidence": 0.9854,
+      "no_answer": false,
+      "latency_ms": 423
+    },
+    {
+      "target_index": 257,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Story: Ostrel harbour fees frozen for two years after dockside petition",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3498,
+        0.8072
+      ],
+      "confidence": 0.9823,
+      "no_answer": false,
+      "latency_ms": 430
+    },
+    {
+      "target_index": 258,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Load more stories button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3541,
+        0.9489
+      ],
+      "confidence": 0.87,
+      "no_answer": false,
+      "latency_ms": 432
+    },
+    {
+      "target_index": 259,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Most read number 1: Ostrel night market wins the right to keep its lamps until March",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8286,
+        0.3332
+      ],
+      "confidence": 0.9182,
+      "no_answer": false,
+      "latency_ms": 381
+    },
+    {
+      "target_index": 260,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Most read number 2: Rillfleet tram extension opens a week early",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8288,
+        0.4473
+      ],
+      "confidence": 0.9278,
+      "no_answer": false,
+      "latency_ms": 426
+    },
+    {
+      "target_index": 261,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Most read number 3: Dunbrook take the winter cup in a morning of freezing rain",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8201,
+        0.5633
+      ],
+      "confidence": 0.8553,
+      "no_answer": false,
+      "latency_ms": 369
+    },
+    {
+      "target_index": 262,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Most read number 4: Coast gales finally break; Selenza observatory calls the coast quiet",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8286,
+        0.6786
+      ],
+      "confidence": 0.8574,
+      "no_answer": false,
+      "latency_ms": 385
+    },
+    {
+      "target_index": 263,
+      "image": "news-front.png",
+      "app": "news",
+      "label": "Most read number 5: Dunbrook rowers book the same wet morning to defend the winter cup",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8148,
+        0.7786
+      ],
+      "confidence": 0.9791,
+      "no_answer": false,
+      "latency_ms": 368
+    },
+    {
+      "target_index": 264,
+      "image": "news-manage-cookies.png",
+      "app": "news",
+      "label": "Save choices button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3458,
+        0.7343
+      ],
+      "confidence": 0.9985,
+      "no_answer": false,
+      "latency_ms": 360
+    },
+    {
+      "target_index": 265,
+      "image": "news-manage-cookies.png",
+      "app": "news",
+      "label": "Back to cookie options button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4196,
+        0.7359
+      ],
+      "confidence": 0.9873,
+      "no_answer": false,
+      "latency_ms": 323
+    },
+    {
+      "target_index": 266,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "The Daily Ledger home link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1177,
+        0.1462
+      ],
+      "confidence": 0.985,
+      "no_answer": false,
+      "latency_ms": 394
+    },
+    {
+      "target_index": 267,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "World section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2277,
+        0.1454
+      ],
+      "confidence": 0.8096,
+      "no_answer": false,
+      "latency_ms": 329
+    },
+    {
+      "target_index": 268,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Business section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2949,
+        0.1453
+      ],
+      "confidence": 0.9753,
+      "no_answer": false,
+      "latency_ms": 365
+    },
+    {
+      "target_index": 269,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Tech section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3596,
+        0.1457
+      ],
+      "confidence": 0.9487,
+      "no_answer": false,
+      "latency_ms": 303
+    },
+    {
+      "target_index": 270,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Sports section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4151,
+        0.1454
+      ],
+      "confidence": 0.9739,
+      "no_answer": false,
+      "latency_ms": 320
+    },
+    {
+      "target_index": 271,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Weather section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4826,
+        0.1457
+      ],
+      "confidence": 0.9123,
+      "no_answer": false,
+      "latency_ms": 319
+    },
+    {
+      "target_index": 272,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Search button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8424,
+        0.1456
+      ],
+      "confidence": 0.8709,
+      "no_answer": false,
+      "latency_ms": 324
+    },
+    {
+      "target_index": 273,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Newsletter button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.906,
+        0.1459
+      ],
+      "confidence": 0.9947,
+      "no_answer": false,
+      "latency_ms": 294
+    },
+    {
+      "target_index": 274,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Save article button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.69,
+        0.4161
+      ],
+      "confidence": 0.9989,
+      "no_answer": false,
+      "latency_ms": 320
+    },
+    {
+      "target_index": 275,
+      "image": "news-article.png",
+      "app": "news",
+      "label": "Share article button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.758,
+        0.4174
+      ],
+      "confidence": 0.998,
+      "no_answer": false,
+      "latency_ms": 302
+    },
+    {
+      "target_index": 276,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "The Daily Ledger home link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1178,
+        0.1463
+      ],
+      "confidence": 0.9852,
+      "no_answer": false,
+      "latency_ms": 413
+    },
+    {
+      "target_index": 277,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "World section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2276,
+        0.1453
+      ],
+      "confidence": 0.7854,
+      "no_answer": false,
+      "latency_ms": 349
+    },
+    {
+      "target_index": 278,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Business section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2952,
+        0.1455
+      ],
+      "confidence": 0.9683,
+      "no_answer": false,
+      "latency_ms": 351
+    },
+    {
+      "target_index": 279,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Tech section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3597,
+        0.1458
+      ],
+      "confidence": 0.9452,
+      "no_answer": false,
+      "latency_ms": 369
+    },
+    {
+      "target_index": 280,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Sports section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4153,
+        0.1452
+      ],
+      "confidence": 0.9766,
+      "no_answer": false,
+      "latency_ms": 340
+    },
+    {
+      "target_index": 281,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Weather section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4825,
+        0.1456
+      ],
+      "confidence": 0.9182,
+      "no_answer": false,
+      "latency_ms": 347
+    },
+    {
+      "target_index": 282,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Search button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8423,
+        0.1459
+      ],
+      "confidence": 0.8985,
+      "no_answer": false,
+      "latency_ms": 369
+    },
+    {
+      "target_index": 283,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Newsletter button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9058,
+        0.1461
+      ],
+      "confidence": 0.9938,
+      "no_answer": false,
+      "latency_ms": 386
+    },
+    {
+      "target_index": 284,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Save article button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.69,
+        0.4158
+      ],
+      "confidence": 0.9984,
+      "no_answer": false,
+      "latency_ms": 346
+    },
+    {
+      "target_index": 285,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Share article button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7581,
+        0.4174
+      ],
+      "confidence": 0.9916,
+      "no_answer": false,
+      "latency_ms": 369
+    },
+    {
+      "target_index": 286,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Copy link menu item",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7177,
+        0.4676
+      ],
+      "confidence": 0.9401,
+      "no_answer": false,
+      "latency_ms": 362
+    },
+    {
+      "target_index": 287,
+      "image": "news-share-menu.png",
+      "app": "news",
+      "label": "Share by email menu item",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7224,
+        0.5112
+      ],
+      "confidence": 0.9994,
+      "no_answer": false,
+      "latency_ms": 364
+    },
+    {
+      "target_index": 288,
+      "image": "news-newsletter-popup.png",
+      "app": "news",
+      "label": "Close newsletter popup",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6395,
+        0.4256
+      ],
+      "confidence": 0.9968,
+      "no_answer": false,
+      "latency_ms": 351
+    },
+    {
+      "target_index": 289,
+      "image": "news-newsletter-popup.png",
+      "app": "news",
+      "label": "Newsletter email field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4933,
+        0.5801
+      ],
+      "confidence": 0.9931,
+      "no_answer": false,
+      "latency_ms": 335
+    },
+    {
+      "target_index": 290,
+      "image": "news-newsletter-popup.png",
+      "app": "news",
+      "label": "Subscribe to newsletter button",
+      "size": "medium",
+      "hit": false,
+      "error": null,
+      "distance_px": 508.41321776680826,
+      "point": [
+        0.9017,
+        0.1459
+      ],
+      "confidence": 0.1573,
+      "no_answer": false,
+      "latency_ms": 317
+    },
+    {
+      "target_index": 291,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "The Daily Ledger home link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1172,
+        0.1454
+      ],
+      "confidence": 0.9833,
+      "no_answer": false,
+      "latency_ms": 428
+    },
+    {
+      "target_index": 292,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "World section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2278,
+        0.1452
+      ],
+      "confidence": 0.9344,
+      "no_answer": false,
+      "latency_ms": 470
+    },
+    {
+      "target_index": 293,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Business section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2951,
+        0.1451
+      ],
+      "confidence": 0.972,
+      "no_answer": false,
+      "latency_ms": 515
+    },
+    {
+      "target_index": 294,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Tech section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3597,
+        0.1459
+      ],
+      "confidence": 0.953,
+      "no_answer": false,
+      "latency_ms": 376
+    },
+    {
+      "target_index": 295,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Sports section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4149,
+        0.1449
+      ],
+      "confidence": 0.9837,
+      "no_answer": false,
+      "latency_ms": 427
+    },
+    {
+      "target_index": 296,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Weather section link",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4832,
+        0.1444
+      ],
+      "confidence": 0.9199,
+      "no_answer": false,
+      "latency_ms": 395
+    },
+    {
+      "target_index": 297,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Search button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8417,
+        0.1457
+      ],
+      "confidence": 0.8844,
+      "no_answer": false,
+      "latency_ms": 376
+    },
+    {
+      "target_index": 298,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Newsletter button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9048,
+        0.1457
+      ],
+      "confidence": 0.9978,
+      "no_answer": false,
+      "latency_ms": 420
+    },
+    {
+      "target_index": 299,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Lead story: Verdan strait crossing reopens after three years of repairs",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3251,
+        0.3033
+      ],
+      "confidence": 0.8117,
+      "no_answer": false,
+      "latency_ms": 378
+    },
+    {
+      "target_index": 300,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Story: Marrow Islands vote to keep the dusk ferry running all winter",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1419,
+        0.623
+      ],
+      "confidence": 0.9441,
+      "no_answer": false,
+      "latency_ms": 375
+    },
+    {
+      "target_index": 301,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Story: Harrowgate's old flour mill to become a reading room and flats",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3449,
+        0.6176
+      ],
+      "confidence": 0.9359,
+      "no_answer": false,
+      "latency_ms": 369
+    },
+    {
+      "target_index": 302,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Story: Quendry archive goes online, map by map, after a decade of work",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5766,
+        0.6227
+      ],
+      "confidence": 0.9841,
+      "no_answer": false,
+      "latency_ms": 424
+    },
+    {
+      "target_index": 303,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Story: Border footbridge between North Ambar and Sile Harbour reopens Monday",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1331,
+        0.8057
+      ],
+      "confidence": 0.9857,
+      "no_answer": false,
+      "latency_ms": 388
+    },
+    {
+      "target_index": 304,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Story: Ostrel harbour fees frozen for two years after dockside petition",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3496,
+        0.807
+      ],
+      "confidence": 0.9739,
+      "no_answer": false,
+      "latency_ms": 449
+    },
+    {
+      "target_index": 305,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Most read number 1: Ostrel night market wins the right to keep its lamps until March",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8286,
+        0.3339
+      ],
+      "confidence": 0.9149,
+      "no_answer": false,
+      "latency_ms": 417
+    },
+    {
+      "target_index": 306,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Most read number 2: Rillfleet tram extension opens a week early",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8298,
+        0.4467
+      ],
+      "confidence": 0.8975,
+      "no_answer": false,
+      "latency_ms": 429
+    },
+    {
+      "target_index": 307,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Most read number 3: Dunbrook take the winter cup in a morning of freezing rain",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8211,
+        0.5623
+      ],
+      "confidence": 0.8568,
+      "no_answer": false,
+      "latency_ms": 417
+    },
+    {
+      "target_index": 308,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Most read number 4: Coast gales finally break; Selenza observatory calls the coast quiet",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8277,
+        0.6785
+      ],
+      "confidence": 0.8715,
+      "no_answer": false,
+      "latency_ms": 379
+    },
+    {
+      "target_index": 309,
+      "image": "news-load-more.png",
+      "app": "news",
+      "label": "Most read number 5: Dunbrook rowers book the same wet morning to defend the winter cup",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8168,
+        0.7781
+      ],
+      "confidence": 0.9826,
+      "no_answer": false,
+      "latency_ms": 396
+    },
+    {
+      "target_index": 310,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Fern and Field home link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0799,
+        0.1426
+      ],
+      "confidence": 0.9219,
+      "no_answer": false,
+      "latency_ms": 278
+    },
+    {
+      "target_index": 311,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Open cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9345,
+        0.1479
+      ],
+      "confidence": 0.9981,
+      "no_answer": false,
+      "latency_ms": 228
+    },
+    {
+      "target_index": 312,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Search products input",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2485,
+        0.3537
+      ],
+      "confidence": 0.995,
+      "no_answer": false,
+      "latency_ms": 230
+    },
+    {
+      "target_index": 313,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Category filter dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5678,
+        0.3528
+      ],
+      "confidence": 0.9991,
+      "no_answer": false,
+      "latency_ms": 226
+    },
+    {
+      "target_index": 314,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Price filter dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7284,
+        0.352
+      ],
+      "confidence": 0.9998,
+      "no_answer": false,
+      "latency_ms": 229
+    },
+    {
+      "target_index": 315,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Sort dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8782,
+        0.3545
+      ],
+      "confidence": 0.976,
+      "no_answer": false,
+      "latency_ms": 224
+    },
+    {
+      "target_index": 316,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Willow Ceramic Planter product link",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1121,
+        0.736
+      ],
+      "confidence": 0.9382,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 317,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Hanging Iron Basket product link",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3466,
+        0.7362
+      ],
+      "confidence": 0.9656,
+      "no_answer": false,
+      "latency_ms": 210
+    },
+    {
+      "target_index": 318,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Stoneware Herb Pot Set product link",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5918,
+        0.7365
+      ],
+      "confidence": 0.9492,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 319,
+      "image": "shop-grid.png",
+      "app": "shop",
+      "label": "Concrete Cylinder Pot product link",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8253,
+        0.7349
+      ],
+      "confidence": 0.9777,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 320,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Fern and Field home link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0798,
+        0.1427
+      ],
+      "confidence": 0.9352,
+      "no_answer": false,
+      "latency_ms": 285
+    },
+    {
+      "target_index": 321,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Open cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9346,
+        0.1476
+      ],
+      "confidence": 0.9982,
+      "no_answer": false,
+      "latency_ms": 249
+    },
+    {
+      "target_index": 322,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Search products input",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2521,
+        0.3539
+      ],
+      "confidence": 0.9923,
+      "no_answer": false,
+      "latency_ms": 247
+    },
+    {
+      "target_index": 323,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Category filter dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5717,
+        0.3542
+      ],
+      "confidence": 0.99,
+      "no_answer": false,
+      "latency_ms": 287
+    },
+    {
+      "target_index": 324,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Category option: All categories",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5767,
+        0.4186
+      ],
+      "confidence": 0.9216,
+      "no_answer": false,
+      "latency_ms": 239
+    },
+    {
+      "target_index": 325,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Category option: Planters",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5703,
+        0.4588
+      ],
+      "confidence": 0.9903,
+      "no_answer": false,
+      "latency_ms": 244
+    },
+    {
+      "target_index": 326,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Category option: Garden tools",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5771,
+        0.5022
+      ],
+      "confidence": 0.9959,
+      "no_answer": false,
+      "latency_ms": 287
+    },
+    {
+      "target_index": 327,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Category option: Textiles",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5684,
+        0.5403
+      ],
+      "confidence": 0.9919,
+      "no_answer": false,
+      "latency_ms": 286
+    },
+    {
+      "target_index": 328,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Category option: Candles",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5726,
+        0.5825
+      ],
+      "confidence": 0.998,
+      "no_answer": false,
+      "latency_ms": 248
+    },
+    {
+      "target_index": 329,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Category option: Kitchen",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5747,
+        0.6234
+      ],
+      "confidence": 0.9798,
+      "no_answer": false,
+      "latency_ms": 231
+    },
+    {
+      "target_index": 330,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Price filter dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7285,
+        0.3511
+      ],
+      "confidence": 0.9991,
+      "no_answer": false,
+      "latency_ms": 224
+    },
+    {
+      "target_index": 331,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Sort dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8763,
+        0.3544
+      ],
+      "confidence": 0.981,
+      "no_answer": false,
+      "latency_ms": 222
+    },
+    {
+      "target_index": 332,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Willow Ceramic Planter product link",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1127,
+        0.7357
+      ],
+      "confidence": 0.9682,
+      "no_answer": false,
+      "latency_ms": 222
+    },
+    {
+      "target_index": 333,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Hanging Iron Basket product link",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3461,
+        0.7361
+      ],
+      "confidence": 0.9756,
+      "no_answer": false,
+      "latency_ms": 228
+    },
+    {
+      "target_index": 334,
+      "image": "shop-category-dropdown.png",
+      "app": "shop",
+      "label": "Concrete Cylinder Pot product link",
+      "size": "large",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8229,
+        0.7352
+      ],
+      "confidence": 0.9863,
+      "no_answer": false,
+      "latency_ms": 223
+    },
+    {
+      "target_index": 335,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Fern and Field home link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0825,
+        0.143
+      ],
+      "confidence": 0.9233,
+      "no_answer": false,
+      "latency_ms": 248
+    },
+    {
+      "target_index": 336,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Open cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9346,
+        0.1475
+      ],
+      "confidence": 0.9971,
+      "no_answer": false,
+      "latency_ms": 225
+    },
+    {
+      "target_index": 337,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Back to all products link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0672,
+        0.2743
+      ],
+      "confidence": 0.9539,
+      "no_answer": false,
+      "latency_ms": 197
+    },
+    {
+      "target_index": 338,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Sage colour swatch",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4798,
+        0.5685
+      ],
+      "confidence": 0.9978,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 339,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Chalk colour swatch",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5112,
+        0.5721
+      ],
+      "confidence": 0.6913,
+      "no_answer": false,
+      "latency_ms": 191
+    },
+    {
+      "target_index": 340,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Clay colour swatch",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5385,
+        0.5706
+      ],
+      "confidence": 0.9133,
+      "no_answer": false,
+      "latency_ms": 192
+    },
+    {
+      "target_index": 341,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Size Small button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4954,
+        0.6731
+      ],
+      "confidence": 0.9856,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 342,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Size Medium button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.5612,
+        0.6704
+      ],
+      "confidence": 0.9985,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 343,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Size Large button, sold out",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6344,
+        0.6728
+      ],
+      "confidence": 0.9979,
+      "no_answer": false,
+      "latency_ms": 228
+    },
+    {
+      "target_index": 344,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Decrease quantity button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.4843,
+        0.7516
+      ],
+      "confidence": 0.9807,
+      "no_answer": false,
+      "latency_ms": 211
+    },
+    {
+      "target_index": 345,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Increase quantity button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.54,
+        0.749
+      ],
+      "confidence": 0.9825,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 346,
+      "image": "shop-product.png",
+      "app": "shop",
+      "label": "Add to cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.6182,
+        0.7511
+      ],
+      "confidence": 0.9952,
+      "no_answer": false,
+      "latency_ms": 225
+    },
+    {
+      "target_index": 347,
+      "image": "shop-add-cart.png",
+      "app": "shop",
+      "label": "Close cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9608,
+        0.1471
+      ],
+      "confidence": 0.9822,
+      "no_answer": false,
+      "latency_ms": 262
+    },
+    {
+      "target_index": 348,
+      "image": "shop-add-cart.png",
+      "app": "shop",
+      "label": "Decrease quantity for Willow Ceramic Planter button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7408,
+        0.3009
+      ],
+      "confidence": 0.8453,
+      "no_answer": false,
+      "latency_ms": 238
+    },
+    {
+      "target_index": 349,
+      "image": "shop-add-cart.png",
+      "app": "shop",
+      "label": "Increase quantity for Willow Ceramic Planter button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7893,
+        0.3001
+      ],
+      "confidence": 0.7197,
+      "no_answer": false,
+      "latency_ms": 200
+    },
+    {
+      "target_index": 350,
+      "image": "shop-add-cart.png",
+      "app": "shop",
+      "label": "Remove Willow Ceramic Planter from cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9604,
+        0.3012
+      ],
+      "confidence": 0.9751,
+      "no_answer": false,
+      "latency_ms": 211
+    },
+    {
+      "target_index": 351,
+      "image": "shop-add-cart.png",
+      "app": "shop",
+      "label": "Promo code input",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7812,
+        0.791
+      ],
+      "confidence": 0.9622,
+      "no_answer": false,
+      "latency_ms": 215
+    },
+    {
+      "target_index": 352,
+      "image": "shop-add-cart.png",
+      "app": "shop",
+      "label": "Apply promo code button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.939,
+        0.7915
+      ],
+      "confidence": 0.9959,
+      "no_answer": false,
+      "latency_ms": 195
+    },
+    {
+      "target_index": 353,
+      "image": "shop-add-cart.png",
+      "app": "shop",
+      "label": "Checkout button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8261,
+        0.9507
+      ],
+      "confidence": 0.9885,
+      "no_answer": false,
+      "latency_ms": 196
+    },
+    {
+      "target_index": 354,
+      "image": "shop-cart.png",
+      "app": "shop",
+      "label": "Close cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9608,
+        0.1467
+      ],
+      "confidence": 0.9805,
+      "no_answer": false,
+      "latency_ms": 270
+    },
+    {
+      "target_index": 355,
+      "image": "shop-cart.png",
+      "app": "shop",
+      "label": "Decrease quantity for Willow Ceramic Planter button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7408,
+        0.3008
+      ],
+      "confidence": 0.9046,
+      "no_answer": false,
+      "latency_ms": 234
+    },
+    {
+      "target_index": 356,
+      "image": "shop-cart.png",
+      "app": "shop",
+      "label": "Increase quantity for Willow Ceramic Planter button",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.789,
+        0.3001
+      ],
+      "confidence": 0.799,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 357,
+      "image": "shop-cart.png",
+      "app": "shop",
+      "label": "Remove Willow Ceramic Planter from cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9603,
+        0.3013
+      ],
+      "confidence": 0.9847,
+      "no_answer": false,
+      "latency_ms": 205
+    },
+    {
+      "target_index": 358,
+      "image": "shop-cart.png",
+      "app": "shop",
+      "label": "Promo code input",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7797,
+        0.7911
+      ],
+      "confidence": 0.9635,
+      "no_answer": false,
+      "latency_ms": 267
+    },
+    {
+      "target_index": 359,
+      "image": "shop-cart.png",
+      "app": "shop",
+      "label": "Apply promo code button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9387,
+        0.7915
+      ],
+      "confidence": 0.9968,
+      "no_answer": false,
+      "latency_ms": 233
+    },
+    {
+      "target_index": 360,
+      "image": "shop-cart.png",
+      "app": "shop",
+      "label": "Checkout button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.8287,
+        0.9507
+      ],
+      "confidence": 0.989,
+      "no_answer": false,
+      "latency_ms": 217
+    },
+    {
+      "target_index": 361,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "Fern and Field home link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0809,
+        0.1428
+      ],
+      "confidence": 0.9495,
+      "no_answer": false,
+      "latency_ms": 269
+    },
+    {
+      "target_index": 362,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "Open cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9228,
+        0.1472
+      ],
+      "confidence": 0.9969,
+      "no_answer": false,
+      "latency_ms": 231
+    },
+    {
+      "target_index": 363,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "Back to shopping link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1446,
+        0.2742
+      ],
+      "confidence": 0.9473,
+      "no_answer": false,
+      "latency_ms": 215
+    },
+    {
+      "target_index": 364,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "Email field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3448,
+        0.5151
+      ],
+      "confidence": 0.9768,
+      "no_answer": false,
+      "latency_ms": 223
+    },
+    {
+      "target_index": 365,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "Full name field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3357,
+        0.6214
+      ],
+      "confidence": 0.9385,
+      "no_answer": false,
+      "latency_ms": 223
+    },
+    {
+      "target_index": 366,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "Address field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3379,
+        0.729
+      ],
+      "confidence": 0.9729,
+      "no_answer": false,
+      "latency_ms": 257
+    },
+    {
+      "target_index": 367,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "City field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3344,
+        0.8268
+      ],
+      "confidence": 0.981,
+      "no_answer": false,
+      "latency_ms": 221
+    },
+    {
+      "target_index": 368,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "State dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3487,
+        0.9342
+      ],
+      "confidence": 0.9539,
+      "no_answer": false,
+      "latency_ms": 207
+    },
+    {
+      "target_index": 369,
+      "image": "shop-checkout.png",
+      "app": "shop",
+      "label": "Place order button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7591,
+        0.6348
+      ],
+      "confidence": 0.9962,
+      "no_answer": false,
+      "latency_ms": 223
+    },
+    {
+      "target_index": 370,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "Fern and Field home link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.0821,
+        0.1429
+      ],
+      "confidence": 0.9456,
+      "no_answer": false,
+      "latency_ms": 253
+    },
+    {
+      "target_index": 371,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "Open cart button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.9231,
+        0.1474
+      ],
+      "confidence": 0.9971,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 372,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "Back to shopping link",
+      "size": "small",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.1442,
+        0.2744
+      ],
+      "confidence": 0.9667,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 373,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "Email field",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3499,
+        0.5151
+      ],
+      "confidence": 0.981,
+      "no_answer": false,
+      "latency_ms": 199
+    },
+    {
+      "target_index": 374,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State dropdown",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3465,
+        0.9334
+      ],
+      "confidence": 0.7575,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 375,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: Alabama",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3265,
+        0.6137
+      ],
+      "confidence": 0.7571,
+      "no_answer": false,
+      "latency_ms": 187
+    },
+    {
+      "target_index": 376,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: Alaska",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3223,
+        0.6516
+      ],
+      "confidence": 0.5641,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 377,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: Arizona",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3207,
+        0.6906
+      ],
+      "confidence": 0.9746,
+      "no_answer": false,
+      "latency_ms": 201
+    },
+    {
+      "target_index": 378,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: Arkansas",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3275,
+        0.7322
+      ],
+      "confidence": 0.9319,
+      "no_answer": false,
+      "latency_ms": 212
+    },
+    {
+      "target_index": 379,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: California",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.333,
+        0.7723
+      ],
+      "confidence": 0.9955,
+      "no_answer": false,
+      "latency_ms": 216
+    },
+    {
+      "target_index": 380,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: Colorado",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3288,
+        0.8168
+      ],
+      "confidence": 0.9904,
+      "no_answer": false,
+      "latency_ms": 208
+    },
+    {
+      "target_index": 381,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: Connecticut",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.2376,
+        0.8583
+      ],
+      "confidence": 0.649,
+      "no_answer": false,
+      "latency_ms": 202
+    },
+    {
+      "target_index": 382,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "State option: Delaware",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.3362,
+        0.8976
+      ],
+      "confidence": 0.9766,
+      "no_answer": false,
+      "latency_ms": 258
+    },
+    {
+      "target_index": 383,
+      "image": "shop-state-dropdown.png",
+      "app": "shop",
+      "label": "Place order button",
+      "size": "medium",
+      "hit": true,
+      "error": null,
+      "distance_px": null,
+      "point": [
+        0.7577,
+        0.6344
+      ],
+      "confidence": 0.9946,
+      "no_answer": false,
+      "latency_ms": 226
+    }
+  ]
+}

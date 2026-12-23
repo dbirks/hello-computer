@@ -1,0 +1,55 @@
+{
+  "id": "valen-2f032a37ea9a4614a3462ec76607af1f",
+  "object": "structured_decision",
+  "created": 1798018393,
+  "model": "valen-decision-1-5-9b",
+  "answers": {
+    "readable": {
+      "type": "noul",
+      "noul": 0.9991161504656331
+    },
+    "action": {
+      "type": "choice",
+      "probabilities": {
+        "click_row": 0.9876121945779716,
+        "click_compose": 0.001715474141251395,
+        "none": 0.010672331280776999
+      },
+      "choice": "click_row",
+      "confidence": 0.9814182918669572
+    },
+    "quality": {
+      "type": "score",
+      "probabilities": {
+        "0": 0.000334499322926891,
+        "1": 0.04491963582533975,
+        "2": 0.9547458648517333
+      },
+      "score": 1.9544113655288062,
+      "legend": {
+        "0": "unreadable",
+        "1": "readable",
+        "2": "very readable"
+      },
+      "confidence": 0.9316170482932097
+    },
+    "target": {
+      "type": "bbox",
+      "bbox": [
+        0.0097,
+        0.1804,
+        0.1597,
+        0.2416
+      ],
+      "point": [
+        0.0847,
+        0.211
+      ],
+      "confidence": 0.9163
+    }
+  },
+  "usage": {
+    "input_tokens": 1213,
+    "output_tokens": 0
+  }
+}

@@ -1,10 +1,29 @@
 //! Client for Valen's batched SystemOne decision endpoint.
+//!
+//! The deployed server is vLLM with the Valen plugin (commit
+//! 35f673ac0ea571953fdc3bbc75348cf24392f958, `serving/vllm`). Its request
+//! model forbids unknown fields, so the hosted API's `assets` form is
+//! rejected with HTTP 400 "Extra inputs are not permitted"; images go in the
+//! top-level `images` list or as `image_url` parts of a `state.messages`
+//! object. Answers are keyed by question ID and carry `type` plus the fields
+//! [`parse_answer`] expects: noul probabilities, choice/score probabilities,
+//! and for Locate a normalized `bbox` and `point` (fractions of the original
+//! image, server-side rounded to four decimals) with a `confidence` that is
+//! the attention mass of image tokens centred inside the box (0..=1, often
+//! well below 1 for small targets).
+//!
+//! Deployment limits, measured against the live server on 2026-12-23:
+//! the context is 8192 tokens with two sequences; images over 1,638,400
+//! pixels are resized down to at most 1600 image tokens (patch size 16,
+//! merge size 2), so the image alone cannot exhaust the context. A 1280x800
+//! screenshot with the five split-decision questions costs 1479 prompt
+//! tokens; the largest screenshot that needs no resizing is 1,638,400
+//! pixels (for example 1600x1024). The hard per-image limits are 32
+//! megapixels and 24 MiB encoded, checked before sending.
 
 use std::{collections::BTreeMap, fmt, time::Duration};
 
 use async_trait::async_trait;
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use image::{RgbImage, codecs::jpeg::JpegEncoder};
 use serde::ser::{Serialize, SerializeMap, SerializeStruct, Serializer};
 use serde_json::{Value, json};
 
@@ -14,13 +33,23 @@ use agent_types::{
     geometry::{NormBox, NormPoint},
 };
 
-/// The two image representations accepted by SystemOne deployments.
+use crate::encode::jpeg_data_url;
+
+/// Server-side image limits of the deployed Valen (plugin `read_image`).
+/// Encoded means the whole `data:` URL string, as the server measures it.
+const MAX_IMAGE_PIXELS: u64 = 32_000_000;
+const MAX_ENCODED_URL_CHARS: usize = 24 * 1024 * 1024;
+
+/// The two image representations the deployed SystemOne server accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ImageStyle {
-    /// Reference a JPEG asset named `screen` from the state text.
+    /// One entry in the top-level `images` list; `state` stays plain text
+    /// and the image is compiled ahead of it. The official Valen smoke test
+    /// sends this form, so it is the default.
     #[default]
-    Assets,
-    /// Put a data URL in a user message's content parts.
+    Images,
+    /// A data URL in a user message's `image_url` content part of a
+    /// `state.messages` object.
     Messages,
 }
 
@@ -61,7 +90,7 @@ impl ValenDecider {
             base_url: config.base_url.clone(),
             model: config.model.clone(),
             api_key: config.api_key.clone(),
-            image_style: ImageStyle::Assets,
+            image_style: ImageStyle::default(),
         })
     }
 
@@ -160,7 +189,7 @@ impl Serialize for WireQuestions<'_> {
 struct WireRequest<'a> {
     model: &'a str,
     state: Value,
-    assets: Option<Value>,
+    images: Option<Value>,
     questions: &'a [Question],
 }
 
@@ -169,12 +198,12 @@ impl Serialize for WireRequest<'_> {
     where
         S: Serializer,
     {
-        let fields = if self.assets.is_some() { 4 } else { 3 };
+        let fields = if self.images.is_some() { 4 } else { 3 };
         let mut request = serializer.serialize_struct("WireRequest", fields)?;
         request.serialize_field("model", self.model)?;
         request.serialize_field("state", &self.state)?;
-        if let Some(assets) = &self.assets {
-            request.serialize_field("assets", assets)?;
+        if let Some(images) = &self.images {
+            request.serialize_field("images", images)?;
         }
         request.serialize_field("questions", &WireQuestions(self.questions))?;
         request.end()
@@ -189,41 +218,31 @@ impl Decider for ValenDecider {
 
     async fn decide(&self, request: DecisionRequest) -> Result<DecisionResponse, ModelError> {
         let started = std::time::Instant::now();
-        let encoded = encode_jpeg(request.image.as_ref())?;
-        let (state, assets) = match self.image_style {
-            ImageStyle::Assets => (
-                Value::String(format!("{}\nscreen", request.state)),
-                Some(json!({
-                    "screen": {
-                        "type": "image",
-                        "format": "jpeg",
-                        "data_base64": encoded,
-                    }
-                })),
+        ensure_pixel_count(request.image.width(), request.image.height())?;
+        let data_url = jpeg_data_url(request.image.as_ref(), 90)?;
+        ensure_encoded_size(data_url.len())?;
+        let (state, images) = match self.image_style {
+            ImageStyle::Images => (
+                Value::String(request.state.clone()),
+                Some(json!([{"url": data_url}])),
             ),
-            ImageStyle::Messages => {
-                let data_url = format!("data:image/jpeg;base64,{encoded}");
-                (
-                    json!({
-                        "messages": [{
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": request.state},
-                                {
-                                    "type": "image_url",
-                                    "image_url": {"url": data_url},
-                                }
-                            ],
-                        }]
-                    }),
-                    None,
-                )
-            }
+            ImageStyle::Messages => (
+                json!({
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": request.state},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    }]
+                }),
+                None,
+            ),
         };
         let wire = WireRequest {
             model: &self.model,
             state,
-            assets,
+            images,
             questions: &request.questions,
         };
         let body = serde_json::to_vec(&wire).map_err(|error| {
@@ -290,12 +309,24 @@ impl Decider for ValenDecider {
     }
 }
 
-fn encode_jpeg(image: &RgbImage) -> Result<String, ModelError> {
-    let mut bytes = Vec::new();
-    JpegEncoder::new_with_quality(&mut bytes, 90)
-        .encode_image(image)
-        .map_err(|error| ModelError::Transport(format!("could not encode JPEG: {error}")))?;
-    Ok(STANDARD.encode(bytes))
+fn ensure_pixel_count(width: u32, height: u32) -> Result<(), ModelError> {
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > MAX_IMAGE_PIXELS {
+        return Err(ModelError::Unsupported(format!(
+            "screenshot is {width}x{height} ({pixels} pixels); the Valen server rejects images over 32 megapixels; downscale the screenshot"
+        )));
+    }
+    Ok(())
+}
+
+fn ensure_encoded_size(encoded_url_chars: usize) -> Result<(), ModelError> {
+    if encoded_url_chars > MAX_ENCODED_URL_CHARS {
+        return Err(ModelError::Unsupported(format!(
+            "encoded screenshot is {:.1} MiB; the Valen server rejects images over 24 MiB; downscale the screenshot or lower the JPEG quality",
+            encoded_url_chars as f64 / (1024.0 * 1024.0),
+        )));
+    }
+    Ok(())
 }
 
 fn transport_error(
@@ -405,6 +436,10 @@ fn parse_score(
 }
 
 fn parse_locate(question: &Question, answer: &Value) -> Result<Answer, ModelError> {
+    // The server answers Locate with a normalized bbox and the box centre as
+    // `point`, both fractions of the original image; `confidence` is the
+    // attention mass of image tokens centred inside the box, so it is a
+    // genuine 0..=1 value but runs low for small or faint targets.
     let box_values = coordinates(answer, "bbox", 4, question)?;
     let point_values = coordinates(answer, "point", 2, question)?;
     check_coordinate_scale(&box_values, question)?;
@@ -516,4 +551,32 @@ fn token_count(value: Option<&Value>, primary: &str, alternate: &str) -> u32 {
 
 fn to_u32(value: u64) -> Option<u32> {
     u32::try_from(value).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixel_limit_matches_the_server() {
+        assert!(ensure_pixel_count(1600, 1024).is_ok()); // 1,638,400 px, the resize ceiling
+        assert!(ensure_pixel_count(5664, 5664).is_err()); // 32,080,896 px > 32 MP
+        let error = ensure_pixel_count(8000, 5000).unwrap_err();
+        assert!(matches!(error, ModelError::Unsupported(_)));
+        assert!(error.to_string().contains("megapixels"));
+    }
+
+    #[test]
+    fn encoded_limit_matches_the_server() {
+        assert!(ensure_encoded_size(24 * 1024 * 1024).is_ok());
+        assert!(ensure_encoded_size(24 * 1024 * 1024 + 1).is_err());
+        let error = ensure_encoded_size(27 * 1024 * 1024).unwrap_err();
+        assert!(matches!(error, ModelError::Unsupported(_)));
+        assert!(error.to_string().contains("24 MiB"));
+    }
+
+    #[test]
+    fn default_style_is_the_one_the_smoke_test_uses() {
+        assert_eq!(ImageStyle::default(), ImageStyle::Images);
+    }
 }

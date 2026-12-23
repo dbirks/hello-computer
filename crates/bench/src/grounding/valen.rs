@@ -34,7 +34,6 @@ impl ValenGrounder {
         targets: &[Target],
     ) -> Result<BatchOutput, String> {
         let jpeg = source.jpeg_data_url()?;
-        let encoded = jpeg.strip_prefix("data:image/jpeg;base64,").unwrap_or(jpeg);
         let mut questions = Map::new();
         for (index, target) in targets.iter().enumerate() {
             questions.insert(
@@ -42,10 +41,14 @@ impl ValenGrounder {
                 json!({"type": "bbox", "instructions": target.label, "image": 0}),
             );
         }
+        // The deployed Valen plugin forbids the hosted API's assets form; it
+        // takes a top-level images list of base64 data URLs (plugin commit
+        // 35f673ac, serving/vllm protocol.py). jpeg_data_url already includes
+        // the data: prefix.
         let body = json!({
             "model": self.config.model,
-            "state": "Locate each requested element\nscreen",
-            "assets": {"screen": {"type": "image", "format": "jpeg", "data_base64": encoded}},
+            "state": "Locate each requested element",
+            "images": [{"url": jpeg}],
             "questions": questions,
         });
         let endpoint = format!("{}/systemone", self.config.base_url.trim_end_matches('/'));
