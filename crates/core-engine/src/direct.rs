@@ -25,8 +25,16 @@ pub const SYSTEM_PROMPT: &str = r#"You operate a Linux desktop for a user. Each 
 - If an action did not work, try a different way instead of repeating it.
 - Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
+- For "scroll_down" or "scroll_up", "amount" is how many notches to move, and one notch moves about 120 pixels, so 1 or 2 suits a short list and 8 to 10 suits a long page.
 
 Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the target."#;
+
+/// Scroll notches a scroll action uses when the model gives no usable amount:
+/// the fixed five every scroll used before, so a missing or odd answer keeps
+/// the old behaviour instead of failing the run.
+const SCROLL_DEFAULT: i64 = 5;
+/// The largest amount the answer schema accepts, in notches.
+const SCROLL_MAX: i64 = 15;
 
 /// Alias with a more explicit name for callers that host several policies.
 pub const DIRECT_SYSTEM_PROMPT: &str = SYSTEM_PROMPT;
@@ -177,9 +185,13 @@ fn next_action_schema() -> Value {
                 "type": "string",
                 "description": "Text to type, a key combination, a final message, or a question."
             },
+            "amount": {
+                "type": "integer",
+                "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+            },
             "risky": { "type": "boolean" }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "risky"],
         "additionalProperties": false
     })
 }
@@ -194,6 +206,10 @@ struct NextAction {
     x: i64,
     y: i64,
     text: String,
+    // The schema marks amount required, but an answer without it still has to
+    // parse: it falls back to SCROLL_DEFAULT.
+    #[serde(default)]
+    amount: Option<i64>,
     risky: bool,
 }
 
@@ -286,13 +302,21 @@ fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
             ))
         }
         ActionKind::ScrollDown => Ok(act(
-            Action::Scroll { at, dx: 0, dy: 5 },
+            Action::Scroll {
+                at,
+                dx: 0,
+                dy: scroll_amount(parsed.amount),
+            },
             parsed.target,
             note,
             parsed.risky,
         )),
         ActionKind::ScrollUp => Ok(act(
-            Action::Scroll { at, dx: 0, dy: -5 },
+            Action::Scroll {
+                at,
+                dx: 0,
+                dy: -scroll_amount(parsed.amount),
+            },
             parsed.target,
             note,
             parsed.risky,
@@ -317,6 +341,18 @@ fn message_or_seen(text: String, seen: &str) -> String {
         seen.to_owned()
     } else {
         text
+    }
+}
+
+/// The notch count a scroll action uses. Any answer outside 1..=SCROLL_MAX,
+/// including a missing one, means the old fixed five.
+fn scroll_amount(amount: Option<i64>) -> i32 {
+    match amount {
+        Some(value) if (1..=SCROLL_MAX).contains(&value) => {
+            // SCROLL_MAX fits an i32, so this cast cannot overflow.
+            value as i32
+        }
+        _ => SCROLL_DEFAULT as i32,
     }
 }
 
@@ -355,6 +391,10 @@ mod tests {
     use super::*;
 
     fn response(action: &str, text: &str) -> ChatResponse {
+        response_with_amount(action, text, json!(null))
+    }
+
+    fn response_with_amount(action: &str, text: &str, amount: Value) -> ChatResponse {
         ChatResponse {
             text: String::new(),
             json: Some(json!({
@@ -365,6 +405,7 @@ mod tests {
                 "x": 0,
                 "y": 0,
                 "text": text,
+                "amount": amount,
                 "risky": false
             })),
             usage: Default::default(),
@@ -386,6 +427,36 @@ mod tests {
                 }
                 _ => panic!("wrong step kind"),
             }
+        }
+    }
+
+    #[test]
+    fn scroll_amount_follows_the_model_and_falls_back_to_five() {
+        fn scroll_dy(amount: Value) -> i32 {
+            match parse_step(&response_with_amount("scroll_down", "", amount)) {
+                Ok(Step::Act { action, .. }) => match action {
+                    Action::Scroll { dy, .. } => dy,
+                    _ => panic!("not a scroll"),
+                },
+                Err(error) => panic!("{error}"),
+                Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            }
+        }
+        assert_eq!(scroll_dy(json!(2)), 2);
+        assert_eq!(scroll_dy(json!(15)), 15);
+        // Out of range and missing both mean the old fixed five.
+        assert_eq!(scroll_dy(json!(0)), 5);
+        assert_eq!(scroll_dy(json!(16)), 5);
+        assert_eq!(scroll_dy(json!(-1)), 5);
+        assert_eq!(scroll_dy(json!(null)), 5);
+        // Up scrolls are the same amount, negative.
+        match parse_step(&response_with_amount("scroll_up", "", json!(3))) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Scroll { dy, .. } => assert_eq!(dy, -3),
+                _ => panic!("not a scroll"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
         }
     }
 }
