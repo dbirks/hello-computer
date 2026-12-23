@@ -46,6 +46,9 @@ enum Command {
         /// Config file to build the engine from.
         #[arg(long)]
         config: Option<std::path::PathBuf>,
+        /// Policy to run: "direct" or "split". Overrides engine.policy.
+        #[arg(long, value_name = "direct|split")]
+        policy: Option<String>,
         /// Store and print totals only, for the holdout set.
         #[arg(long)]
         hide_details: bool,
@@ -103,6 +106,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
             label,
             out,
             config,
+            policy,
             hide_details,
         } => {
             runner::run_command(runner::RunOptions {
@@ -112,6 +116,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 label,
                 out,
                 config_path: config,
+                policy,
                 hide_details,
             })
             .await

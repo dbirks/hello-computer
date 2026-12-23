@@ -27,6 +27,7 @@ fn config() -> EngineConfig {
         ledger_compact_threshold: 1500,
         no_progress_limit: 2,
         settle_ms: 0,
+        ..EngineConfig::default()
     }
 }
 

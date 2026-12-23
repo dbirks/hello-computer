@@ -9,13 +9,14 @@ use std::{
 };
 
 use agent_types::{
-    DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
-    config::Config,
+    ChatModel, Decider, DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus,
+    TraceEvent,
+    config::{Config, DeciderKind, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use core_engine::{DirectPolicy, Engine};
+use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
-use model_clients::planner::ChatClient;
+use model_clients::{chat_decider::ChatDecider, planner::ChatClient, valen::ValenDecider};
 use os_backend::x11::X11Backend;
 use tokio::sync::{broadcast, mpsc};
 
@@ -38,6 +39,8 @@ pub struct RunOptions {
     pub label: String,
     pub out: Option<PathBuf>,
     pub config_path: Option<PathBuf>,
+    /// `--policy` override: "direct" or "split", else the config decides.
+    pub policy: Option<String>,
     pub hide_details: bool,
 }
 
@@ -58,6 +61,7 @@ async fn attempt(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
+    policy: EnginePolicy,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
@@ -81,6 +85,7 @@ async fn attempt(
     );
     let client = ChatClient::new(&config.planner)
         .map_err(|error| anyhow!("could not build the planner client: {error}"))?;
+    let planner: Arc<dyn ChatModel> = Arc::new(client);
     let mut engine_config = config.engine.clone();
     if let Some(max_ticks) = scenario.max_ticks {
         engine_config.max_ticks = max_ticks;
@@ -91,7 +96,7 @@ async fn attempt(
     };
     let mut engine = Engine::new(
         Arc::clone(&backend),
-        Box::new(DirectPolicy::new(Arc::new(client))),
+        build_policy(policy, &planner, config)?,
         Arc::new(gate),
         engine_config,
     );
@@ -233,6 +238,35 @@ async fn attempt(
         },
         infra: false,
     })
+}
+
+/// Builds a fresh policy for one attempt. SplitPolicy keeps plan state
+/// between ticks, so every attempt, and every retry, gets its own.
+fn build_policy(
+    policy: EnginePolicy,
+    planner: &Arc<dyn ChatModel>,
+    config: &Config,
+) -> Result<Box<dyn Policy>> {
+    match policy {
+        EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(Arc::clone(planner)))),
+        EnginePolicy::Split => {
+            let decider: Arc<dyn Decider> = match config.decider.kind {
+                DeciderKind::Chat => Arc::new(ChatDecider::new(Arc::clone(planner))),
+                DeciderKind::Valen => Arc::new(
+                    ValenDecider::new(&config.decider)
+                        .map_err(|error| anyhow!("could not build the decider client: {error}"))?,
+                ),
+                // run_command refuses this before any scenario runs; the check
+                // is repeated so a split run can never start without a decider.
+                DeciderKind::Off => bail!("split policy needs a decider; set [decider] kind"),
+            };
+            Ok(Box::new(SplitPolicy::new(
+                Arc::clone(planner),
+                decider,
+                SplitConfig::default(),
+            )))
+        }
+    }
 }
 
 /// Wraps the recorder so holdout runs can skip saving frames.
@@ -451,11 +485,21 @@ async fn attempt_with_retry(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
+    policy: EnginePolicy,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
 ) -> RunOutcome {
-    let first = attempt(sandbox, scenario, config, runs_dir, save_frames, repeat).await;
+    let first = attempt(
+        sandbox,
+        scenario,
+        config,
+        policy,
+        runs_dir,
+        save_frames,
+        repeat,
+    )
+    .await;
     let needs_retry = match &first {
         Ok(outcome) => outcome.infra,
         // Sandbox and engine errors are infrastructure too.
@@ -485,7 +529,16 @@ async fn attempt_with_retry(
             .unwrap_or_default(),
         Err(error) => error.to_string(),
     };
-    let mut outcome = match attempt(sandbox, scenario, config, runs_dir, save_frames, repeat).await
+    let mut outcome = match attempt(
+        sandbox,
+        scenario,
+        config,
+        policy,
+        runs_dir,
+        save_frames,
+        repeat,
+    )
+    .await
     {
         Ok(retry) => retry,
         Err(retry_error) => RunOutcome {
@@ -565,6 +618,16 @@ fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
     line
 }
 
+/// The policy a run uses: the `--policy` flag when given, else the config.
+fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<EnginePolicy> {
+    match flag {
+        None => Ok(from_config),
+        Some("direct") => Ok(EnginePolicy::Direct),
+        Some("split") => Ok(EnginePolicy::Split),
+        Some(other) => bail!("unknown policy {other:?}; expected \"direct\" or \"split\""),
+    }
+}
+
 /// The `bench run` command: lint, then interleaved repeats over the scenarios.
 pub async fn run_command(options: RunOptions) -> Result<()> {
     use crate::scorecard::{
@@ -594,6 +657,14 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         }
         bail!("lint failed; fix the prompts before running");
     }
+
+    // Pick the policy and build the card header up front: a split run without
+    // a decider must fail here with one clear error, not per task.
+    let policy = selected_policy(options.policy.as_deref(), config.engine.policy)?;
+    let git_sha = std::env::var("GIT_SHA").unwrap_or_default();
+    let mut card =
+        Scorecard::from_config(&options.label, &utc_timestamp(), &git_sha, policy, &config)?;
+    card.hide_details = options.hide_details;
 
     let mut scenarios = crate::scenario::load_scenarios(&options.scenarios_dir)?;
     if !options.only.is_empty() {
@@ -629,15 +700,6 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         .clone()
         .unwrap_or_else(|| PathBuf::from(&config.recorder.dir));
 
-    let git_sha = std::env::var("GIT_SHA").unwrap_or_default();
-    let mut card = Scorecard::new(
-        &options.label,
-        &utc_timestamp(),
-        &git_sha,
-        "direct",
-        &config.planner.model,
-    );
-    card.hide_details = options.hide_details;
     let save_frames = !options.hide_details;
     let mut interrupted = false;
 
@@ -648,7 +710,15 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         let repeat = u32::try_from(unit / scenario_count).unwrap_or(u32::MAX) + 1;
         let scenario = &scenarios[unit % scenario_count];
         let outcome = tokio::select! {
-            outcome = attempt_with_retry(&sandbox, scenario, &config, &runs_dir, save_frames, repeat) => outcome,
+            outcome = attempt_with_retry(
+                &sandbox,
+                scenario,
+                &config,
+                policy,
+                &runs_dir,
+                save_frames,
+                repeat,
+            ) => outcome,
             _ = tokio::signal::ctrl_c() => {
                 interrupted = true;
                 break 'outer;
@@ -675,8 +745,12 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         );
     }
 
-    let system_prompt_tokens =
-        u32::try_from(core_engine::direct::SYSTEM_PROMPT.chars().count() / 4).unwrap_or_default();
+    // The totals count the system prompt of the policy that actually ran.
+    let system_prompt = match policy {
+        EnginePolicy::Direct => core_engine::direct::SYSTEM_PROMPT,
+        EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
+    };
+    let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {
         compute_totals_units(&card.hidden_units, system_prompt_tokens)
     } else {

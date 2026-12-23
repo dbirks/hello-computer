@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use crate::scorecard::{RunResult, Totals};
+use crate::scorecard::{EngineSettings, RunResult, Totals};
 
 fn card(label: &str, passes: &[(&str, bool)]) -> Scorecard {
     let mut results = Vec::new();
@@ -41,6 +41,9 @@ fn card(label: &str, passes: &[(&str, bool)]) -> Scorecard {
         git_sha: String::new(),
         policy: "direct".into(),
         planner_model: "model".into(),
+        decider_kind: None,
+        decider_model: None,
+        engine: Some(EngineSettings::default()),
         hide_details: false,
         results,
         hidden_units: Vec::new(),
@@ -100,6 +103,26 @@ fn too_many_infra_errors_refuse_a_verdict() {
 
     base.totals.infra_errors = 0;
     assert!(!render(&base, &cand).contains("refused"));
+}
+
+#[test]
+fn compare_prints_each_side_s_policy_and_models() {
+    let mut base = card("base", &[("a", true)]);
+    base.policy = "split".into();
+    base.decider_kind = Some("valen".into());
+    base.decider_model = Some("decider-model".into());
+    let cand = card("cand", &[("a", true)]);
+    let out = render(&base, &cand);
+    assert!(
+        out.contains("policy=split planner=model decider=valen/decider-model"),
+        "{out}"
+    );
+    assert!(out.contains("policy=direct planner=model"), "{out}");
+    // A direct card has no decider line.
+    assert!(
+        !out.lines()
+            .any(|line| line.contains("decider=") && line.contains("policy=direct"))
+    );
 }
 
 #[test]

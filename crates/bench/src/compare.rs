@@ -114,11 +114,23 @@ pub fn verdict(interval: &(f64, f64)) -> &'static str {
     }
 }
 
+/// One side's run identity: the policy and the models behind it.
+fn identity(card: &Scorecard) -> String {
+    let mut line = format!("policy={} planner={}", card.policy, card.planner_model);
+    if let Some(kind) = &card.decider_kind {
+        let model = card.decider_model.as_deref().unwrap_or("unknown");
+        line.push_str(&format!(" decider={kind}/{model}"));
+    }
+    line
+}
+
 /// The full comparison output, ending with the one-line verdict.
 #[must_use]
 pub fn render(base: &Scorecard, candidate: &Scorecard) -> String {
     let mut out = String::new();
     out.push_str(&format!("compare {} vs {}\n", base.label, candidate.label));
+    out.push_str(&format!("  base:      {}\n", identity(base)));
+    out.push_str(&format!("  candidate: {}\n", identity(candidate)));
     let (bt, ct) = (&base.totals, &candidate.totals);
     out.push_str(&format!("{:<28}{:>14}{:>14}\n", "", "base", "candidate"));
     for (name, b, c) in [

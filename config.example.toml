@@ -1,6 +1,7 @@
 # Copy to config.toml and edit. Every value here is the default.
 # Put API keys and private URLs in the environment instead: PLANNER_BASE_URL, PLANNER_API_KEY,
-# VALEN_BASE_URL, VALEN_API_KEY, VOICE_WS_URL, VOICE_API_KEY.
+# VALEN_BASE_URL, VALEN_API_KEY, VOICE_WS_URL, VOICE_API_KEY. ENGINE_POLICY and DECIDER_KIND
+# override the policy and the decider kind too.
 
 [planner]
 base_url = "http://127.0.0.1:8000/v1"
@@ -16,7 +17,7 @@ timeout_secs = 90
 # questions. "valen": use Valen-Decision through /v1/systemone.
 kind = "off"
 base_url = "http://127.0.0.1:30000/v1"
-model = "valen-decision-1.5-9b"
+model = "valen-decision-1-5-9b"
 timeout_secs = 20
 
 [voice]
@@ -25,6 +26,8 @@ ws_url = "ws://127.0.0.1:8768/v1/voice-control"
 dedup_secs = 30
 
 [engine]
+# "direct": one planner call per step. "split": the planner plus the [decider] above.
+policy = "direct"
 max_ticks = 40
 max_run_secs = 300
 ledger_compact_threshold = 1500

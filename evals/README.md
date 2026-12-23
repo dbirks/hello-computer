@@ -51,10 +51,27 @@ scorecards afterwards:
 cargo run --bin bench -- merge all.json shard-0.json shard-1.json
 ```
 
-Merge refuses cards with different label, git sha, policy or model, and
-duplicate (scenario, repeat) pairs. `compare` refuses a verdict when either
-side has over 10% infra errors.
+Merge refuses cards with different label, git sha, policy, model or decider,
+and duplicate (scenario, repeat) pairs. `compare` refuses a verdict when either
+side has over 10% infra errors, and prints both sides' policy and models.
 
 `bench run` lints the prompts first, resets and re-tabbing for every repeat,
 retries infrastructure failures once, and counts them separately from agent
 failures. Ctrl-C keeps whatever finished.
+
+## Policy
+
+`bench run --policy direct|split` picks the engine policy for one run; without
+the flag, `engine.policy` in the config decides (`ENGINE_POLICY` overrides it).
+
+- `direct`: one planner call per step.
+- `split`: the planner lays out waypoints and the `[decider]` model answers the
+  fast questions. `kind = "chat"` uses the planner model itself, `kind = "valen"`
+  uses Valen-Decision (`DECIDER_KIND` overrides the kind). A split run without
+  a decider is refused before any scenario runs.
+
+Every scorecard records the policy that ran, the decider kind and model for
+split runs, and the engine settings that affect results (max_ticks,
+no_progress_limit, settle_ms, ledger_compact_threshold, planner effort and
+temperature), so two cards can be told apart later. URLs and keys are never
+recorded.

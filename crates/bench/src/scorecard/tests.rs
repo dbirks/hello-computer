@@ -1,6 +1,8 @@
 // Test fixtures use unwrap to keep the assertions readable.
 #![allow(clippy::unwrap_used)]
 
+use agent_types::config::{Config, DeciderKind, EnginePolicy, Secret};
+
 use super::*;
 
 fn result(id: &str, passed: bool, duration_ms: u64) -> RunResult {
@@ -174,6 +176,135 @@ fn table_and_json_round_trip() {
     card.results.clear();
     let hidden_json = serde_json::to_string(&card).unwrap();
     assert!(!hidden_json.contains("task-one"));
+}
+
+#[test]
+fn old_cards_without_the_new_fields_still_load() {
+    // A card written before decider_kind, decider_model and engine existed.
+    let json = r#"{
+        "label": "baseline",
+        "started_at": "2026-12-23T08:42:35Z",
+        "git_sha": "abc123",
+        "policy": "direct",
+        "planner_model": "mistral-5-nano-95b-a7b",
+        "hide_details": false,
+        "results": [],
+        "hidden_units": [],
+        "totals": {
+            "pass_rate": 0.0,
+            "runs": 0,
+            "infra_errors": 0,
+            "retries": 0,
+            "mean_duration_ms": 0.0,
+            "p50_planner_ms": 0,
+            "p95_planner_ms": 0,
+            "p50_decider_ms": 0,
+            "decider_to_planner_ratio": 0.0,
+            "escalations_per_task": 0.0,
+            "repeated_mistakes": 0,
+            "interrupts_not_delivered": 0,
+            "prefix_cache_hit_pct": 0.0,
+            "system_prompt_tokens": 0,
+            "max_ledger_tokens": 0
+        },
+        "notes": []
+    }"#;
+    let card: Scorecard = serde_json::from_str(json).unwrap();
+    assert_eq!(card.policy, "direct");
+    assert_eq!(card.decider_kind, None);
+    assert_eq!(card.decider_model, None);
+    assert_eq!(card.engine, None);
+}
+
+#[test]
+fn from_config_records_the_policy_and_the_decider() {
+    let mut config = Config::default();
+    let direct = Scorecard::from_config("lab", "t", "sha", EnginePolicy::Direct, &config).unwrap();
+    assert_eq!(direct.policy, "direct");
+    assert_eq!(direct.decider_kind, None);
+    assert_eq!(direct.engine, Some(EngineSettings::from_config(&config)));
+
+    // Split with the chat decider: the planner model also answers decisions.
+    config.decider.kind = DeciderKind::Chat;
+    let card = Scorecard::from_config("lab", "t", "sha", EnginePolicy::Split, &config).unwrap();
+    assert_eq!(card.policy, "split");
+    assert_eq!(card.decider_kind.as_deref(), Some("chat"));
+    assert_eq!(
+        card.decider_model.as_deref(),
+        Some(config.planner.model.as_str())
+    );
+
+    // Split with Valen: the decider section names its own model.
+    config.decider.kind = DeciderKind::Valen;
+    let card = Scorecard::from_config("lab", "t", "sha", EnginePolicy::Split, &config).unwrap();
+    assert_eq!(card.decider_kind.as_deref(), Some("valen"));
+    assert_eq!(
+        card.decider_model.as_deref(),
+        Some(config.decider.model.as_str())
+    );
+
+    // The card round-trips through JSON with the new fields.
+    let json = serde_json::to_string(&card).unwrap();
+    let back: Scorecard = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.decider_kind, card.decider_kind);
+    assert_eq!(back.engine, card.engine);
+}
+
+#[test]
+fn split_without_a_decider_is_one_clear_error() {
+    // The default config has kind = Off, so a split run must be refused up
+    // front instead of failing per task.
+    let config = Config::default();
+    let error = Scorecard::from_config("lab", "t", "sha", EnginePolicy::Split, &config)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("decider"), "{error}");
+}
+
+#[test]
+fn a_card_never_records_urls_or_keys() {
+    let mut config = Config::default();
+    config.planner.api_key = Secret::from("planner-key-do-not-record".to_owned());
+    config.planner.base_url = "http://planner.private-host.invalid/v1".into();
+    config.decider.kind = DeciderKind::Valen;
+    config.decider.api_key = Secret::from("decider-key-do-not-record".to_owned());
+    config.decider.base_url = "http://decider.private-host.invalid/v1".into();
+    config.voice.api_key = Secret::from("voice-key-do-not-record".to_owned());
+    config.voice.ws_url = "ws://voice.private-host.invalid/v1".into();
+
+    let card = Scorecard::from_config("lab", "t", "sha", EnginePolicy::Split, &config).unwrap();
+    let json = serde_json::to_string(&card).unwrap();
+    let table = render_table(&card);
+    for needle in [
+        "planner-key-do-not-record",
+        "decider-key-do-not-record",
+        "voice-key-do-not-record",
+        "private-host.invalid",
+    ] {
+        assert!(!json.contains(needle), "the card JSON leaked {needle}");
+        assert!(!table.contains(needle), "the card table leaked {needle}");
+    }
+}
+
+#[test]
+fn merge_refuses_to_mix_policies_and_deciders() {
+    let config = Config::default();
+    let direct = Scorecard::from_config("lab", "t", "sha", EnginePolicy::Direct, &config).unwrap();
+    let mut valen_config = Config::default();
+    valen_config.decider.kind = DeciderKind::Valen;
+    let valen =
+        Scorecard::from_config("lab", "t", "sha", EnginePolicy::Split, &valen_config).unwrap();
+    let mut chat_config = Config::default();
+    chat_config.decider.kind = DeciderKind::Chat;
+    let chat =
+        Scorecard::from_config("lab", "t", "sha", EnginePolicy::Split, &chat_config).unwrap();
+
+    // A direct card cannot merge with a split one.
+    assert!(merge_cards(&[direct.clone(), valen.clone()]).is_err());
+    // Neither can two split cards that used different deciders.
+    assert!(merge_cards(&[valen, chat]).is_err());
+    // Same identity: fine.
+    assert!(merge_cards(&[direct.clone(), direct]).is_ok());
 }
 
 #[test]

@@ -1,12 +1,46 @@
 // Test fixtures use unwrap to keep the assertions readable.
 #![allow(clippy::unwrap_used)]
 
+use std::sync::Arc;
+
 use agent_types::{
-    Action, ModelError, SessionCommand, SessionEvent, SessionStatus, TraceEvent, Usage,
+    Action, ChatModel, ModelError, SessionCommand, SessionEvent, SessionStatus, TraceEvent, Usage,
+    config::{Config, DeciderKind, EnginePolicy, PlannerConfig},
 };
+use model_clients::planner::ChatClient;
 use tokio::sync::{broadcast, mpsc};
 
-use super::{FailureClass, UserPlan, classify_reason, play_user, shard_filter, unit_in_shard};
+use super::{
+    FailureClass, UserPlan, build_policy, classify_reason, play_user, selected_policy,
+    shard_filter, unit_in_shard,
+};
+
+#[test]
+fn each_attempt_gets_a_policy_that_matches_the_config() {
+    // A real client with the default config: building it makes no request.
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    let direct = build_policy(EnginePolicy::Direct, &planner, &Config::default()).unwrap();
+    assert_eq!(direct.name(), "direct");
+
+    // The chat decider rides on the planner client.
+    let mut config = Config::default();
+    config.decider.kind = DeciderKind::Chat;
+    let split = build_policy(EnginePolicy::Split, &planner, &config).unwrap();
+    assert_eq!(split.name(), "split");
+
+    // Valen builds its own client from the [decider] section, and every
+    // attempt builds its own policy because SplitPolicy keeps state.
+    config.decider.kind = DeciderKind::Valen;
+    let first = build_policy(EnginePolicy::Split, &planner, &config).unwrap();
+    let second = build_policy(EnginePolicy::Split, &planner, &config).unwrap();
+    assert_eq!(first.name(), "split");
+    assert_eq!(second.name(), "split");
+
+    // A split without a decider never builds, even if the up-front check
+    // in run_command were bypassed.
+    config.decider.kind = DeciderKind::Off;
+    assert!(build_policy(EnginePolicy::Split, &planner, &config).is_err());
+}
 
 /// Builds each `ModelError` variant, formats it the way the engine does
 /// ("model failed after one retry: {error}"), and checks the class.
@@ -72,6 +106,36 @@ fn engine_and_desktop_failures_class_correctly() {
     assert_eq!(
         classify_reason("desktop action failed: XTEST gone"),
         FailureClass::Infra
+    );
+}
+
+#[test]
+fn the_policy_flag_overrides_the_config() {
+    // No flag: the config decides.
+    assert_eq!(
+        selected_policy(None, EnginePolicy::Direct).unwrap(),
+        EnginePolicy::Direct
+    );
+    assert_eq!(
+        selected_policy(None, EnginePolicy::Split).unwrap(),
+        EnginePolicy::Split
+    );
+    // The flag wins, in both directions.
+    assert_eq!(
+        selected_policy(Some("split"), EnginePolicy::Direct).unwrap(),
+        EnginePolicy::Split
+    );
+    assert_eq!(
+        selected_policy(Some("direct"), EnginePolicy::Split).unwrap(),
+        EnginePolicy::Direct
+    );
+    // Anything else is a clear error naming the two valid values.
+    let error = selected_policy(Some("hybrid"), EnginePolicy::Direct)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("direct") && error.contains("split"),
+        "{error}"
     );
 }
 

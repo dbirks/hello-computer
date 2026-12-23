@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use agent_types::{Effort, config::Config, config::DeciderKind, config::EnginePolicy};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
@@ -188,6 +189,35 @@ pub struct Totals {
     pub max_ledger_tokens: u32,
 }
 
+/// The engine and planner settings that change what a run does. Recorded
+/// with every card so two cards can be told apart later. Deliberately
+/// leaves out base URLs and keys, which never belong in a scorecard.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngineSettings {
+    pub max_ticks: u32,
+    pub no_progress_limit: u32,
+    pub settle_ms: u64,
+    pub ledger_compact_threshold: u32,
+    pub planner_effort: Effort,
+    pub planner_temperature: f64,
+}
+
+impl EngineSettings {
+    /// Takes only the settings that affect results; nothing else.
+    #[must_use]
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            max_ticks: config.engine.max_ticks,
+            no_progress_limit: config.engine.no_progress_limit,
+            settle_ms: config.engine.settle_ms,
+            ledger_compact_threshold: config.engine.ledger_compact_threshold,
+            planner_effort: config.planner.effort,
+            planner_temperature: config.planner.temperature,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scorecard {
@@ -196,6 +226,17 @@ pub struct Scorecard {
     pub git_sha: String,
     pub policy: String,
     pub planner_model: String,
+    /// Which decider the split policy used; absent on direct runs and on
+    /// cards written before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decider_kind: Option<String>,
+    /// The decider's model; the planner's model when the decider is "chat".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decider_model: Option<String>,
+    /// Settings that affect results, so two cards can be told apart. Old
+    /// cards without it load as None.
+    #[serde(default)]
+    pub engine: Option<EngineSettings>,
     #[serde(default)]
     pub hide_details: bool,
     #[serde(default)]
@@ -224,6 +265,9 @@ impl Scorecard {
             git_sha: git_sha.into(),
             policy: policy.into(),
             planner_model: planner_model.into(),
+            decider_kind: None,
+            decider_model: None,
+            engine: None,
             hide_details: false,
             results: Vec::new(),
             hidden_units: Vec::new(),
@@ -235,6 +279,41 @@ impl Scorecard {
                     .into(),
             ],
         }
+    }
+
+    /// A card for one run: the policy, the decider and the engine settings
+    /// come from the config, so the card always says what actually ran.
+    ///
+    /// # Errors
+    /// Fails when the policy needs a decider that the config does not give.
+    pub fn from_config(
+        label: &str,
+        started_at: &str,
+        git_sha: &str,
+        policy: EnginePolicy,
+        config: &Config,
+    ) -> Result<Self> {
+        let mut card = Self::new(
+            label,
+            started_at,
+            git_sha,
+            policy.as_str(),
+            &config.planner.model,
+        );
+        card.engine = Some(EngineSettings::from_config(config));
+        if policy == EnginePolicy::Split {
+            let (kind, model) = match config.decider.kind {
+                DeciderKind::Chat => ("chat", config.planner.model.as_str()),
+                DeciderKind::Valen => ("valen", config.decider.model.as_str()),
+                DeciderKind::Off => bail!(
+                    "policy \"split\" needs a decider: set [decider] kind to \"chat\" \
+                     or \"valen\" (or set DECIDER_KIND)"
+                ),
+            };
+            card.decider_kind = Some(kind.to_owned());
+            card.decider_model = Some(model.to_owned());
+        }
+        Ok(card)
     }
 }
 
@@ -381,8 +460,8 @@ pub fn compute_totals_units(units: &[HiddenUnit], system_prompt_tokens: u32) -> 
 
 /// Joins shard scorecards into one and recomputes the totals from the results.
 ///
-/// All cards must share label, git sha, policy and planner model, and no
-/// (scenario, repeat) pair may appear twice.
+/// All cards must share label, git sha, policy, planner model and decider,
+/// and no (scenario, repeat) pair may appear twice.
 pub fn merge_cards(cards: &[Scorecard]) -> Result<Scorecard> {
     let first = cards
         .first()
@@ -393,6 +472,22 @@ pub fn merge_cards(cards: &[Scorecard]) -> Result<Scorecard> {
             ("git_sha", &first.git_sha, &card.git_sha),
             ("policy", &first.policy, &card.policy),
             ("planner_model", &first.planner_model, &card.planner_model),
+        ] {
+            if a != b {
+                bail!("{field} differs between scorecards: {a:?} vs {b:?}");
+            }
+        }
+        for (field, a, b) in [
+            (
+                "decider_kind",
+                first.decider_kind.as_deref(),
+                card.decider_kind.as_deref(),
+            ),
+            (
+                "decider_model",
+                first.decider_model.as_deref(),
+                card.decider_model.as_deref(),
+            ),
         ] {
             if a != b {
                 bail!("{field} differs between scorecards: {a:?} vs {b:?}");
@@ -411,6 +506,9 @@ pub fn merge_cards(cards: &[Scorecard]) -> Result<Scorecard> {
         &first.planner_model,
     );
     merged.hide_details = first.hide_details;
+    merged.decider_kind = first.decider_kind.clone();
+    merged.decider_model = first.decider_model.clone();
+    merged.engine = first.engine.clone();
     merged.notes = first.notes.clone();
     let system_prompt_tokens = first.totals.system_prompt_tokens;
 
@@ -453,6 +551,22 @@ pub fn render_table(card: &Scorecard) -> String {
         "bench scorecard\n  label: {}\n  started: {}\n  git: {}\n  policy: {}  planner: {}\n",
         card.label, card.started_at, card.git_sha, card.policy, card.planner_model
     ));
+    if let Some(kind) = &card.decider_kind {
+        let model = card.decider_model.as_deref().unwrap_or("unknown");
+        out.push_str(&format!("  decider: {kind} {model}\n"));
+    }
+    if let Some(settings) = &card.engine {
+        out.push_str(&format!(
+            "  engine: max_ticks={} no_progress_limit={} settle_ms={} \
+             ledger_compact_threshold={} effort={} temperature={}\n",
+            settings.max_ticks,
+            settings.no_progress_limit,
+            settings.settle_ms,
+            settings.ledger_compact_threshold,
+            format!("{:?}", settings.planner_effort).to_lowercase(),
+            settings.planner_temperature,
+        ));
+    }
     if !card.results.is_empty() {
         out.push_str(&format!(
             "\n{:<24}{:>4}{:>8}{:>9}{:>7}{:>7}{:>6}{:>9}{:>8}\n",

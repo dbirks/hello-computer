@@ -122,7 +122,7 @@ impl Default for DeciderConfig {
         Self {
             kind: DeciderKind::Off,
             base_url: "http://127.0.0.1:30000/v1".into(),
-            model: "valen-decision-1.5-9b".into(),
+            model: "valen-decision-1-5-9b".into(),
             api_key: Secret::default(),
             timeout_secs: 20,
         }
@@ -150,9 +150,33 @@ impl Default for VoiceConfig {
     }
 }
 
+/// Which policy runs the engine. `bench run --policy` overrides it per run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EnginePolicy {
+    /// One planner call per step.
+    #[default]
+    Direct,
+    /// A planner that lays out waypoints, plus a fast decider for questions.
+    Split,
+}
+
+impl EnginePolicy {
+    /// The name the policy goes by in scorecards and on the command line.
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Split => "split",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
+    /// Which policy runs: "direct" or "split".
+    pub policy: EnginePolicy,
     /// Hard limit on actions in one run.
     pub max_ticks: u32,
     pub max_run_secs: u64,
@@ -167,6 +191,7 @@ pub struct EngineConfig {
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
+            policy: EnginePolicy::Direct,
             max_ticks: 40,
             max_run_secs: 300,
             ledger_compact_threshold: 1500,
@@ -249,6 +274,18 @@ impl Config {
                 }
             };
         }
+        if let Some(value) = get("ENGINE_POLICY") {
+            self.engine.policy = match value.as_str() {
+                "direct" => EnginePolicy::Direct,
+                "split" => EnginePolicy::Split,
+                _ => {
+                    return Err(ConfigError::Env {
+                        name: "ENGINE_POLICY",
+                        value,
+                    });
+                }
+            };
+        }
         if let Some(value) = get("VOICE_ENABLED") {
             self.voice.enabled = value.parse().map_err(|_| ConfigError::Env {
                 name: "VOICE_ENABLED",
@@ -277,17 +314,34 @@ mod tests {
             .apply_env(|name| match name {
                 "PLANNER_MODEL" => Some("from-env".into()),
                 "DECIDER_KIND" => Some("valen".into()),
+                "ENGINE_POLICY" => Some("split".into()),
                 _ => None,
             })
             .unwrap();
         assert_eq!(config.planner.model, "from-env");
         assert_eq!(config.decider.kind, DeciderKind::Valen);
+        assert_eq!(config.engine.policy, EnginePolicy::Split);
+    }
+
+    #[test]
+    fn engine_policy_names_match_the_config_file() {
+        assert_eq!(EnginePolicy::Direct.as_str(), "direct");
+        assert_eq!(EnginePolicy::Split.as_str(), "split");
+        let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
+        assert_eq!(cfg.policy, EnginePolicy::Split);
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert_eq!(default.policy, EnginePolicy::Direct);
     }
 
     #[test]
     fn bad_values_and_unknown_keys_are_errors() {
         assert!(toml::from_str::<Config>("[planner]\nmodle = 'typo'").is_err());
-        let result = Config::default().apply_env(|n| (n == "DECIDER_KIND").then(|| "fast".into()));
+        assert!(toml::from_str::<Config>("[engine]\npolicy = 'hybrid'").is_err());
+        let result = Config::default().apply_env(|n| match n {
+            "DECIDER_KIND" => Some("fast".into()),
+            "ENGINE_POLICY" => Some("hybrid".into()),
+            _ => None,
+        });
         assert!(result.is_err());
     }
 
