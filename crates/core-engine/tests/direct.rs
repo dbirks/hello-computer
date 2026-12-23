@@ -83,6 +83,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Click {
@@ -94,6 +95,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Click {
@@ -105,6 +107,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Hover { at },
@@ -112,6 +115,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Fill {
@@ -124,6 +128,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Press {
@@ -133,6 +138,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Scroll { at, dx: 0, dy: 5 },
@@ -140,6 +146,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Scroll { at, dx: 0, dy: -5 },
@@ -147,6 +154,7 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Act {
             action: Action::Wait { ms: 1000 },
@@ -154,12 +162,15 @@ async fn maps_every_action_and_builds_strict_request() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         },
         Step::Done {
             message: "all done".into(),
+            left: String::new(),
         },
         Step::AskUser {
             question: "Which one?".into(),
+            left: String::new(),
         },
     ];
     for expected_step in expected {
@@ -180,7 +191,7 @@ async fn maps_every_action_and_builds_strict_request() {
     let (name, schema) = request.schema.as_ref().unwrap();
     assert_eq!(name, "next_action");
     assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(schema["required"].as_array().unwrap().len(), 12);
+    assert_eq!(schema["required"].as_array().unwrap().len(), 13);
     assert!(
         schema["required"]
             .as_array()
@@ -207,12 +218,14 @@ fn serde_json_keeps_keys_in_the_order_written() {
 }
 
 /// The order the answer fields are written in: `seen` first so the model
-/// looks before it chooses, `progress` last because it is the note for
-/// the next turn, true once the action is done. The order is behaviour,
-/// not style: the server makes the model fill the fields in the order
-/// the schema writes them.
-const FIELD_ORDER: [&str; 12] = [
+/// looks before it chooses, `left` next so what is still left of the whole
+/// goal is written before the model chooses, and `progress` last because
+/// it is the note for the next turn, true once the action is done. The
+/// order is behaviour, not style: the server makes the model fill the
+/// fields in the order the schema writes them.
+const FIELD_ORDER: [&str; 13] = [
     "seen",
+    "left",
     "action",
     "target",
     "x",
@@ -329,6 +342,7 @@ async fn scroll_amount_is_chosen_by_the_model_and_defaults_to_five() {
                     note: Some("new fact".into()),
                     risk: false,
                     why_risky: String::new(),
+                    left: String::new(),
                 }
             );
         }
@@ -366,6 +380,7 @@ async fn amount_is_ignored_for_other_actions() {
             note: Some("new fact".into()),
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }
     );
 }
@@ -551,6 +566,7 @@ async fn type_answers_become_fills_with_the_flags_from_the_answer() {
                 note: None,
                 risk: false,
                 why_risky: String::new(),
+                left: String::new(),
             }
         );
     }
@@ -590,6 +606,7 @@ async fn the_parser_accepts_answers_that_lack_the_fill_flags() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }
     );
 }
@@ -616,4 +633,107 @@ async fn empty_text_without_replace_is_still_a_bad_response() {
         result,
         Err(agent_types::ModelError::BadResponse(_))
     ));
+}
+
+#[tokio::test]
+async fn the_left_field_travels_with_the_answer() {
+    // The parser keeps the model's own words; the engine decides what to do
+    // with them.
+    let mut value = answer("done", "all done");
+    value["left"] = json!("send the report, confirm delivery");
+    let model = Arc::new(FakeChatModel::from_json(vec![value]));
+    let mut policy = DirectPolicy::new(model);
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let step = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        step,
+        Step::Done {
+            message: "all done".into(),
+            left: "send the report, confirm delivery".into(),
+        }
+    );
+}
+
+#[tokio::test]
+async fn filler_left_words_count_as_empty_through_the_policy() {
+    // A filler word means "nothing is left", so a done answer is not held
+    // open by it. Case and trailing punctuation do not matter.
+    for filler in ["none", "Nothing", "n/a", "N/A.", "-", "not applicable"] {
+        let mut value = answer("done", "all done");
+        value["left"] = json!(filler);
+        let model = Arc::new(FakeChatModel::from_json(vec![value]));
+        let mut policy = DirectPolicy::new(model);
+        let recorder = FakeRecorder::default();
+        let ledger = Ledger::new();
+        let frame = frame(0);
+        let window = WindowInfo {
+            title: "Window".into(),
+            class: "test".into(),
+        };
+        let step = policy
+            .next_step(context(&ledger, &frame, &window), &recorder)
+            .await
+            .unwrap();
+        assert_eq!(
+            step,
+            Step::Done {
+                message: "all done".into(),
+                left: String::new(),
+            },
+            "filler {filler:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_answer_without_left_still_ends_the_run() {
+    // The schema asks for left, but an older server or a different model may
+    // omit it: it counts as empty, and the old behaviour stands. The shared
+    // `answer()` helper carries no left field on purpose.
+    let model = Arc::new(FakeChatModel::from_json(vec![answer("done", "all done")]));
+    let mut policy = DirectPolicy::new(model);
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let step = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        step,
+        Step::Done {
+            message: "all done".into(),
+            left: String::new(),
+        }
+    );
+}
+
+#[test]
+fn the_prompt_names_left_and_stays_within_the_token_ceiling() {
+    let prompt = core_engine::direct::SYSTEM_PROMPT;
+    assert!(prompt.contains("\"left\" lists the parts of the goal"));
+    assert!(prompt.contains("Use \"done\" only when \"left\" is empty"));
+    // The hard ceiling of `bench lint`, in its own estimate: characters over
+    // four. The split prompt is the direct prompt plus the follow-up
+    // sentences, so it stays well under as well.
+    let tokens = prompt.chars().count() / 4;
+    assert!(tokens < 900, "the direct prompt is about {tokens} tokens");
+    let split_tokens = core_engine::split::SYSTEM_PROMPT.chars().count() / 4;
+    assert!(
+        split_tokens < 900,
+        "the split prompt is about {split_tokens} tokens"
+    );
 }

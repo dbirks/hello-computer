@@ -139,13 +139,13 @@ async fn plan_call(
             policy.plan = Some(PlanState { follow_ups });
             Ok(step)
         }
-        PlannerOutcome::Done(message) => {
+        PlannerOutcome::Done { message, left } => {
             policy.plan = None;
-            Ok(Step::Done { message })
+            Ok(Step::Done { message, left })
         }
-        PlannerOutcome::AskUser(question) => {
+        PlannerOutcome::AskUser { question, left } => {
             policy.plan = None;
-            Ok(Step::AskUser { question })
+            Ok(Step::AskUser { question, left })
         }
     }
 }

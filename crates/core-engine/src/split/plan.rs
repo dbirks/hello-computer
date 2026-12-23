@@ -33,6 +33,11 @@ pub(crate) struct FollowUp {
     /// follow-ups never run, so this only ever travels with the planner's
     /// own action; it is kept here because the direct parser fills it in.
     pub why_risky: String,
+    /// Which parts of the goal are still not done, exactly as the direct
+    /// parser reads it from the follow-up's answer. Follow-up items carry
+    /// no `left` of their own in the schema, so this is empty in practice;
+    /// it travels with the step so the engine can record it either way.
+    pub left: String,
     /// The planner's follow-up answer without `expect`, with placeholder
     /// coordinates. The run rebuilds the action from it through the direct
     /// parser, so a new action kind or field needs no change here.
@@ -54,6 +59,7 @@ impl FollowUp {
                 note: None,
                 risk: self.risky,
                 why_risky: self.why_risky.clone(),
+                left: self.left.clone(),
             });
         }
         let Some(point) = point else {
@@ -109,8 +115,14 @@ pub(crate) enum PlannerOutcome {
         step: Step,
         follow_ups: Vec<FollowUp>,
     },
-    Done(String),
-    AskUser(String),
+    Done {
+        message: String,
+        left: String,
+    },
+    AskUser {
+        question: String,
+        left: String,
+    },
 }
 
 pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, ModelError> {
@@ -129,9 +141,11 @@ pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, 
     let step = direct::parse_step_value(&action_value)?;
     Ok(match step {
         Step::Act { .. } => PlannerOutcome::Act { step, follow_ups },
-        // done and ask_user end the run, so any follow-ups are dropped.
-        Step::Done { message } => PlannerOutcome::Done(message),
-        Step::AskUser { question } => PlannerOutcome::AskUser(question),
+        // done and ask_user end the run, so any follow-ups are dropped. The
+        // left list travels with them: the engine decides whether a done
+        // with something left really ends the run.
+        Step::Done { message, left } => PlannerOutcome::Done { message, left },
+        Step::AskUser { question, left } => PlannerOutcome::AskUser { question, left },
     })
 }
 
@@ -171,14 +185,21 @@ fn parse_follow_up(value: &Value) -> Result<FollowUp, ModelError> {
     object.entry("x".to_owned()).or_insert(json!(0));
     object.entry("y".to_owned()).or_insert(json!(0));
     let step = direct::parse_step_value(&answer)?;
-    let (action, target, risky, why_risky) = match &step {
+    let (action, target, risky, why_risky, left) = match &step {
         Step::Act {
             action,
             target,
             risk,
             why_risky,
+            left,
             ..
-        } => (action.clone(), target.clone(), *risk, why_risky.clone()),
+        } => (
+            action.clone(),
+            target.clone(),
+            *risk,
+            why_risky.clone(),
+            left.clone(),
+        ),
         // The schema keeps done and ask_user out of the follow-up enum; this
         // guards prose answers. Only a planner call that saw the current
         // screen may end the run.
@@ -200,6 +221,7 @@ fn parse_follow_up(value: &Value) -> Result<FollowUp, ModelError> {
         target,
         risky,
         why_risky,
+        left,
         answer,
         expect,
     })

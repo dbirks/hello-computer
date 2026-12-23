@@ -154,11 +154,30 @@ impl Engine {
             };
 
             let (action, target, note, risk, why_risky) = match step {
-                Step::Done { message } => {
+                Step::Done { message, left } => {
+                    // A done with something still left does not end the run:
+                    // the ledger gets the list and the model is asked again.
+                    // At most twice per run, so a model that fills the field
+                    // badly cannot loop forever; the third done is accepted.
+                    if !left.is_empty() && state.done_rejections < MAX_DONE_REJECTIONS {
+                        state.done_rejections += 1;
+                        // A refused done is visible in the trace and the
+                        // report like any other escalation, so a run that
+                        // keeps claiming it is done stands out.
+                        io.trace(TraceEvent::Escalation {
+                            tick: state.tick,
+                            reason: "done_refused".into(),
+                        });
+                        let line = format!("Not finished: {}", left_line_text(&left));
+                        push_ledger(&mut state, line, io);
+                        state.tick = state.tick.saturating_add(1);
+                        continue;
+                    }
                     record_frame(io, state.tick, &frame, format!("done: {message}"), None);
                     return SessionStatus::Done { message };
                 }
-                Step::AskUser { question } => {
+                Step::AskUser { question, left } => {
+                    trace_left(&left, state.tick, io);
                     record_frame(
                         io,
                         state.tick,
@@ -174,7 +193,11 @@ impl Engine {
                     note,
                     risk,
                     why_risky,
-                } => (action, target, note, risk, why_risky),
+                    left,
+                } => {
+                    trace_left(&left, state.tick, io);
+                    (action, target, note, risk, why_risky)
+                }
             };
 
             if risk || is_risky(&target, &action) {
@@ -669,6 +692,38 @@ const POINT_RADIUS: f64 = 0.05;
 const TEXT_CHANGE_BLOCKS: f64 = 3.0;
 const WHOLE_SCREEN_CHANGE_FRACTION: f64 = 0.01;
 
+/// How many times a `done` with something still left is pushed back in one
+/// run. The third `done` is accepted whatever it says, so a model that fills
+/// the field badly cannot loop forever.
+const MAX_DONE_REJECTIONS: u8 = 2;
+
+/// The left text is cut at this many characters, before it goes into the
+/// ledger line or the trace, so one answer cannot bloat either of them.
+const LEFT_LIMIT: usize = 300;
+
+/// The `left` text for the ledger line: newlines become `\n` so a ledger
+/// fact stays one line, and the text is cut at [`LEFT_LIMIT`]. The parser
+/// has already normalised filler words such as "none" to empty, so this
+/// only ever sees text the model meant. The trace carries its own copy via
+/// [`TraceEvent::GoalLeft`], where newlines need no escaping.
+fn left_line_text(left: &str) -> String {
+    let clipped: String = left.chars().take(LEFT_LIMIT).collect();
+    clipped.replace('\r', "\\r").replace('\n', "\\n")
+}
+
+/// Records what the model says is still left, clipped, so a run can be
+/// reviewed turn by turn. The text never goes into the ledger: only the
+/// "Not finished" line does.
+fn trace_left(left: &str, tick: u32, io: &RunIo<'_>) {
+    if left.is_empty() {
+        return;
+    }
+    io.trace(TraceEvent::GoalLeft {
+        tick,
+        left: left.chars().take(LEFT_LIMIT).collect(),
+    });
+}
+
 fn confirmation_change(before: &Frame, after: &Frame, action: &Action) -> (f64, bool) {
     if before.image.dimensions() != after.image.dimensions() {
         return (1.0, true);
@@ -846,6 +901,9 @@ struct RunState {
     previous_mistake: Option<Mistake>,
     refusals: Vec<Refusal>,
     last_stale_target: Option<String>,
+    /// How many `done` answers with something still left have been pushed
+    /// back in this run; at most [`MAX_DONE_REJECTIONS`].
+    done_rejections: u8,
     revision: u64,
     paused: bool,
     commands_open: bool,
@@ -872,6 +930,7 @@ impl RunState {
             previous_mistake: None,
             refusals: Vec::new(),
             last_stale_target: None,
+            done_rejections: 0,
             revision: 0,
             paused: false,
             commands_open: true,

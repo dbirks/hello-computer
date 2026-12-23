@@ -9,16 +9,18 @@ use crate::direct;
 /// Fields the direct answer carries that a follow-up does not: the
 /// coordinates and the progress note belong to the planner's own action,
 /// and so does the risk sentence, because a risky follow-up is dropped
-/// before it ever runs and never reaches a confirmation.
-const FOLLOW_UP_EXCLUDED: [&str; 5] = ["seen", "progress", "x", "y", "why_risky"];
+/// before it ever runs and never reaches a confirmation. The left list is
+/// the planner's answer about the whole goal, never a follow-up's.
+const FOLLOW_UP_EXCLUDED: [&str; 6] = ["seen", "progress", "x", "y", "why_risky", "left"];
 
 /// The action kinds that end the run. Only a planner call that saw the
 /// current screen may end the run, so a follow-up never carries them.
 const PLANNER_ONLY_ACTIONS: [&str; 2] = ["done", "ask_user"];
 
-/// Every key a top-level answer must carry. `amount`, `replace`, `submit`
-/// and `why_risky` stay out on purpose: the parser fills a default in when
-/// they are missing, so prose answers may omit them.
+/// Every key a top-level answer must carry. `left`, `amount`, `replace`,
+/// `submit` and `why_risky` stay out on purpose: the parser fills a default
+/// in when they are missing, so prose answers and older servers may omit
+/// them.
 const TOP_LEVEL_FIELDS: [&str; 9] = [
     "seen", "progress", "action", "target", "x", "y", "text", "risky", "then",
 ];

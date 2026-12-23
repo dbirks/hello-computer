@@ -38,6 +38,12 @@ pub struct StepContext<'a> {
 }
 
 /// A decision made by a policy.
+///
+/// Every variant carries `left`: which parts of the goal the model says are
+/// still not done, in its own words. The parser normalises filler answers
+/// such as "none" to empty, so an empty `left` always reads as "nothing is
+/// left". The engine ends a `Done` only when it is empty; for every other
+/// step the text goes into the trace, never the ledger.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
     Act {
@@ -52,12 +58,20 @@ pub enum Step {
         /// cut short, so it can inform the confirmation but never replace
         /// the engine's wording.
         why_risky: String,
+        /// Which parts of the goal are still not done. Empty when the model
+        /// says everything is done, or its answer carries no such field.
+        left: String,
     },
     Done {
         message: String,
+        /// Not empty: the model says the goal is not done, so the engine
+        /// writes it to the ledger and asks again instead of ending the run.
+        left: String,
     },
     AskUser {
         question: String,
+        /// Which parts of the goal are still not done; see [`Step::Act`].
+        left: String,
     },
 }
 

@@ -240,6 +240,7 @@ fn type_step_risky(text: &str) -> Step {
         note: None,
         risk: false,
         why_risky: String::new(),
+        left: String::new(),
     }
 }
 
@@ -254,6 +255,7 @@ fn send_step(why_risky: &str) -> Step {
         note: None,
         risk: true,
         why_risky: why_risky.into(),
+        left: String::new(),
     }
 }
 
@@ -403,6 +405,7 @@ async fn a_risky_fill_shows_its_text_and_flags_a_missing_recipient() {
             note: None,
             risk: true,
             why_risky: "This sends \"Fwd: Invoice 2214\" to accounting@example.com.".into(),
+            left: String::new(),
         }),
         Ok(done()),
     ]);
@@ -448,6 +451,7 @@ async fn text_a_fill_typed_counts_as_typed_text() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(send_step(
             "This sends the report to accounting@example.com.",
@@ -495,6 +499,7 @@ async fn a_partial_fill_counts_only_the_characters_it_typed() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(send_step(
             "This sends the report to accounting@example.com.",
@@ -553,6 +558,7 @@ async fn a_partial_fill_that_typed_the_address_counts_it() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(send_step(
             "This sends the report to accounting@example.com.",
@@ -1083,6 +1089,7 @@ async fn ask_user_records_an_annotated_frame() {
     let recorder = Arc::new(FakeRecorder::default());
     let policy = ScriptedPolicy::new(vec![Ok(Step::AskUser {
         question: "Which option?".into(),
+        left: String::new(),
     })]);
     let (handle, _commands, _events, _) = spawn_run(backend, policy, recorder.clone(), config());
     assert!(matches!(
@@ -1110,6 +1117,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Press {
@@ -1119,6 +1127,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Scroll {
@@ -1130,6 +1139,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Type {
@@ -1139,6 +1149,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(Step::Act {
             action: Action::Hover { at: point() },
@@ -1146,6 +1157,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
             note: None,
             risk: false,
             why_risky: String::new(),
+            left: String::new(),
         }),
         Ok(done()),
     ]);
@@ -1226,6 +1238,7 @@ fn fill_step_at(text: &str, replace: bool, submit: bool, target: &str, risk: boo
         note: None,
         risk,
         why_risky: String::new(),
+        left: String::new(),
     }
 }
 
@@ -1545,4 +1558,125 @@ async fn a_fill_that_does_not_submit_is_never_gated() {
             }
         ]
     );
+}
+
+fn ledger_lines(recorder: &FakeRecorder) -> Vec<String> {
+    recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::Ledger { line, .. } => Some(line.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn escalation_reasons(recorder: &FakeRecorder) -> Vec<String> {
+    recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::Escalation { reason, .. } => Some(reason.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_done_with_something_left_continues_and_shows_the_line() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![Ok(done_with_left("send the report")), Ok(done())]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let (handle, _commands, _events, policy) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    assert_eq!(
+        finish(handle).await,
+        SessionStatus::Done {
+            message: "finished".into()
+        }
+    );
+    // Two policy calls: the first done was pushed back, the second ended it.
+    assert_eq!(policy.calls().len(), 2);
+    // The pushed-back done is visible as its own escalation, and the ledger
+    // carries the line the second call saw.
+    assert_eq!(
+        escalation_reasons(&recorder),
+        vec!["done_refused".to_owned()]
+    );
+    let lines = ledger_lines(&recorder);
+    assert!(lines.contains(&"Not finished: send the report".to_owned()));
+    assert!(
+        policy.calls()[1]
+            .ledger
+            .contains("Not finished: send the report")
+    );
+    // A pushed-back done runs nothing on the desktop.
+    assert!(backend.actions().is_empty());
+}
+
+#[tokio::test]
+async fn the_third_done_ends_the_run_even_with_something_left() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let policy = ScriptedPolicy::new(vec![
+        Ok(done_with_left("part A")),
+        Ok(done_with_left("part B")),
+        Ok(done_with_left("part C")),
+    ]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let (handle, _commands, _events, policy) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    assert_eq!(
+        finish(handle).await,
+        SessionStatus::Done {
+            message: "finished".into()
+        }
+    );
+    assert_eq!(policy.calls().len(), 3);
+    // Each pushed-back done is visible as its own escalation.
+    assert_eq!(
+        escalation_reasons(&recorder),
+        vec!["done_refused".to_owned(), "done_refused".to_owned()]
+    );
+    // The first two done answers were pushed back with their list; the third
+    // is accepted whatever it says, so a model that fills the field badly
+    // cannot loop forever.
+    let not_finished: Vec<String> = ledger_lines(&recorder)
+        .into_iter()
+        .filter(|line| line.starts_with("Not finished:"))
+        .collect();
+    assert_eq!(
+        not_finished,
+        vec![
+            "Not finished: part A".to_owned(),
+            "Not finished: part B".to_owned()
+        ]
+    );
+}
+
+#[tokio::test]
+async fn left_goes_into_the_trace_clipped_and_never_into_the_ledger() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let long = "x".repeat(400);
+    let policy = ScriptedPolicy::new(vec![Ok(click_with_left("target", &long)), Ok(done())]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let (handle, _commands, _events, _) =
+        spawn_run(backend.clone(), policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    // The act step's left text rides in the trace as GoalLeft, cut at 300
+    // characters. The plain done step carries nothing, so nothing is
+    // recorded for it.
+    let lefts: Vec<(u32, String)> = recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::GoalLeft { tick, left } => Some((*tick, left.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lefts, vec![(0, "x".repeat(300))]);
+    // The ledger never carries the left text of an act step: only the
+    // "Not finished" line does.
+    let lines = ledger_lines(&recorder);
+    assert!(!lines.iter().any(|line| line.contains("Not finished")));
+    assert!(!lines.iter().any(|line| line.contains(&"x".repeat(50))));
 }

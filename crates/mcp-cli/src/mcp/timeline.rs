@@ -43,6 +43,9 @@ fn describe(event: &TraceEvent) -> String {
             usage.cached_tokens,
             one_line(text, 100)
         ),
+        TraceEvent::GoalLeft { tick, left } => {
+            format!("tick {tick}: still left: {}", one_line(left, 120))
+        }
         TraceEvent::DeciderTick {
             tick,
             answers,

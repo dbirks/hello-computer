@@ -27,7 +27,7 @@ macro_rules! planner_instructions {
 - "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
-- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
+- "left" lists the parts of the goal, including the user's changes, that are not done yet. Use "done" only when "left" is empty and the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
 - For "scroll_down" or "scroll_up", "amount" is notches; one notch is about 120 pixels, so 1 or 2 suits a short list and 8 to 10 a long page.
 
@@ -194,6 +194,13 @@ pub(crate) fn next_action_schema() -> Value {
                 "type": "string",
                 "description": "One sentence on what the screen shows and whether the last action worked."
             },
+            // Right after seen and before the action: the model writes what
+            // is still left of the whole goal before it chooses, so it
+            // cannot forget a part of it.
+            "left": {
+                "type": "string",
+                "description": "The parts of the goal that are still not done, a few words each. Empty when everything is done."
+            },
             "action": {
                 "type": "string",
                 "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up", "wait", "done", "ask_user"]
@@ -227,7 +234,7 @@ pub(crate) fn next_action_schema() -> Value {
                 "description": "A new fact worth remembering after this action, or empty."
             }
         },
-        "required": ["seen", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
+        "required": ["seen", "left", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
         "additionalProperties": false
     })
 }
@@ -235,6 +242,11 @@ pub(crate) fn next_action_schema() -> Value {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NextAction {
+    // The schema requires left, but an answer without it still has to
+    // parse: an older server or a different model simply has nothing to
+    // say about what is left, and empty is the old behaviour.
+    #[serde(default)]
+    left: String,
     seen: String,
     progress: String,
     action: ActionKind,
@@ -290,6 +302,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
     let at = NormPoint::from_thousandths(parsed.x as f64, parsed.y as f64);
     let note = (!parsed.progress.trim().is_empty()).then_some(parsed.progress.clone());
+    let left = left_text(&parsed.left);
 
     match parsed.action {
         ActionKind::Click => Ok(act(
@@ -302,6 +315,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             note,
             parsed.risky,
             parsed.why_risky,
+            left,
         )),
         ActionKind::DoubleClick => Ok(act(
             Action::Click {
@@ -313,6 +327,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             note,
             parsed.risky,
             parsed.why_risky,
+            left,
         )),
         ActionKind::RightClick => Ok(act(
             Action::Click {
@@ -324,6 +339,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             note,
             parsed.risky,
             parsed.why_risky,
+            left,
         )),
         ActionKind::Hover => Ok(act(
             Action::Hover { at },
@@ -331,6 +347,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             note,
             parsed.risky,
             parsed.why_risky,
+            left,
         )),
         ActionKind::Type => {
             // Empty text is only meaningful with replace: it clears the field.
@@ -351,6 +368,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
                 note,
                 parsed.risky,
                 parsed.why_risky,
+                left,
             ))
         }
         ActionKind::Key => {
@@ -369,6 +387,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
                 note,
                 parsed.risky,
                 parsed.why_risky,
+                left,
             ))
         }
         ActionKind::ScrollDown => Ok(act(
@@ -381,6 +400,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             note,
             parsed.risky,
             parsed.why_risky,
+            left,
         )),
         ActionKind::ScrollUp => Ok(act(
             Action::Scroll {
@@ -392,6 +412,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             note,
             parsed.risky,
             parsed.why_risky,
+            left,
         )),
         ActionKind::Wait => Ok(act(
             Action::Wait { ms: 1000 },
@@ -399,12 +420,15 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             note,
             parsed.risky,
             parsed.why_risky,
+            left,
         )),
         ActionKind::Done => Ok(Step::Done {
             message: message_or_seen(parsed.text, &parsed.seen),
+            left,
         }),
         ActionKind::AskUser => Ok(Step::AskUser {
             question: message_or_seen(parsed.text, &parsed.seen),
+            left,
         }),
     }
 }
@@ -435,6 +459,7 @@ fn act(
     note: Option<String>,
     risk: bool,
     why_risky: String,
+    left: String,
 ) -> Step {
     Step::Act {
         action,
@@ -442,7 +467,38 @@ fn act(
         note,
         risk,
         why_risky,
+        left,
     }
+}
+
+/// Words that fill `left` without saying anything: the model has nothing
+/// left, so it answers with a filler. They count as empty, so a `done`
+/// answer is not held open by them. Compared after trimming, lowercasing
+/// and stripping trailing punctuation, so "None." matches too.
+const EMPTY_LEFT_WORDS: [&str; 9] = [
+    "none",
+    "nothing",
+    "n/a",
+    "na",
+    "nil",
+    "no",
+    "-",
+    "not applicable",
+    "empty",
+];
+
+/// The `left` text the step carries: trimmed, and a filler word reads as
+/// empty. Everything else stays in the model's own words, however odd;
+/// the engine bounds and records it, and the third `done` with anything
+/// left is accepted, so a model that fills the field badly cannot loop.
+fn left_text(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lowered = trimmed.to_lowercase();
+    let bare = lowered.trim_end_matches(['.', ',', '!', '?', ':']).trim();
+    if EMPTY_LEFT_WORDS.contains(&bare) {
+        return String::new();
+    }
+    trimmed.to_owned()
 }
 
 // Shared with SplitPolicy.
@@ -494,6 +550,113 @@ mod tests {
         }
     }
 
+    fn response_with_left(action: &str, text: &str, left: Value) -> ChatResponse {
+        let mut response = response(action, text);
+        response.json.as_mut().unwrap()["left"] = left;
+        response
+    }
+
+    #[test]
+    fn left_travels_with_the_step_and_filler_words_read_as_empty() {
+        match parse_step(&response_with_left("click", "", json!("part A, part B"))) {
+            Ok(Step::Act { left, .. }) => assert_eq!(left, "part A, part B"),
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+        match parse_step(&response_with_left(
+            "done",
+            "finished",
+            json!("send the report"),
+        )) {
+            Ok(Step::Done { message, left }) => {
+                assert_eq!(message, "finished");
+                assert_eq!(left, "send the report");
+            }
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+        // A filler word says "nothing is left", so it reads as empty and a
+        // done is not held open by it. Case and trailing punctuation do not
+        // matter.
+        for filler in [
+            "none",
+            "Nothing",
+            "n/a",
+            "N/A.",
+            "na",
+            "nil",
+            "no",
+            "-",
+            "not applicable",
+            "empty",
+            "  ",
+        ] {
+            match parse_step(&response_with_left("done", "finished", json!(filler))) {
+                Ok(Step::Done { left, .. }) => assert_eq!(left, "", "filler {filler:?}"),
+                Ok(other) => panic!("wrong step kind: {other:?}"),
+                Err(error) => panic!("{error}"),
+            }
+        }
+        // A real part of the goal that happens to start with such a word is
+        // kept as it is.
+        match parse_step(&response_with_left(
+            "click",
+            "",
+            json!("none of the fields filled"),
+        )) {
+            Ok(Step::Act { left, .. }) => assert_eq!(left, "none of the fields filled"),
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
+    fn a_missing_left_field_still_parses_and_reads_as_empty() {
+        // The schema requires left, but an older server or a different model
+        // may omit it: the answer parses and the run keeps its old behaviour.
+        match parse_step(&response("done", "finished")) {
+            Ok(Step::Done { message, left }) => {
+                assert_eq!(message, "finished");
+                assert!(left.is_empty());
+            }
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+        match parse_step(&response("click", "")) {
+            Ok(Step::Act { left, .. }) => assert!(left.is_empty()),
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
+    fn the_schema_puts_left_right_after_seen_and_before_action() {
+        let schema = next_action_schema();
+        let left = &schema["properties"]["left"];
+        assert_eq!(left["type"], "string");
+        let description = left["description"].as_str().unwrap_or_default();
+        assert!(description.contains("not done"), "{description}");
+        assert!(
+            description.contains("Empty when everything is done"),
+            "{description}"
+        );
+        let required = schema["required"].as_array().unwrap();
+        // Right after seen and before the action fields: the model writes
+        // what is left of the whole goal before it chooses.
+        assert_eq!(required[0], json!("seen"));
+        assert_eq!(required[1], json!("left"));
+        assert_eq!(required[2], json!("action"));
+        // And the written property order agrees: left follows seen.
+        let properties = schema["properties"].as_object().unwrap();
+        let written: Vec<&str> = properties.keys().map(String::as_str).collect();
+        let seen_at = written.iter().position(|name| *name == "seen").unwrap();
+        assert_eq!(written[seen_at + 1], "left");
+        assert_eq!(
+            written.iter().position(|name| *name == "action"),
+            Some(seen_at + 2)
+        );
+    }
+
     #[test]
     fn why_risky_parses_and_a_missing_one_stays_empty() {
         // The schema requires why_risky, but an old answer without it must
@@ -541,8 +704,8 @@ mod tests {
                 Err(error) => panic!("{error}"),
             };
             match (action, step) {
-                ("done", Step::Done { message }) => assert_eq!(message, "screen sentence"),
-                ("ask_user", Step::AskUser { question }) => {
+                ("done", Step::Done { message, .. }) => assert_eq!(message, "screen sentence"),
+                ("ask_user", Step::AskUser { question, .. }) => {
                     assert_eq!(question, "screen sentence");
                 }
                 _ => panic!("wrong step kind"),

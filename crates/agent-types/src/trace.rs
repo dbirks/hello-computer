@@ -76,6 +76,14 @@ pub enum TraceEvent {
         latency_ms: u64,
         usage: Usage,
     },
+    /// What the model says is still left of the goal at this turn, in its
+    /// own words: the parts that are not done yet. The engine records it
+    /// for every answer that has something to say, so a run can be reviewed
+    /// turn by turn without reading the planner's whole answer again.
+    GoalLeft {
+        tick: u32,
+        left: String,
+    },
     DeciderTick {
         tick: u32,
         answers: BTreeMap<String, Answer>,
@@ -164,4 +172,27 @@ pub trait Recorder: Send + Sync {
     fn record(&self, event: &TraceEvent);
     /// Saves the raw screenshot, plus an annotated copy when `note` is given.
     fn frame(&self, tick: u32, frame: &Frame, note: Option<&Annotation>);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goal_left_round_trips_through_one_line() {
+        let event = TraceEvent::GoalLeft {
+            tick: 3,
+            left: "send the report".into(),
+        };
+        let line = serde_json::to_string(&event).unwrap();
+        assert_eq!(
+            line,
+            r#"{"event":"goal_left","tick":3,"left":"send the report"}"#
+        );
+        let back: TraceEvent = serde_json::from_str(&line).unwrap();
+        assert!(matches!(
+            back,
+            TraceEvent::GoalLeft { tick: 3, left } if left == "send the report"
+        ));
+    }
 }

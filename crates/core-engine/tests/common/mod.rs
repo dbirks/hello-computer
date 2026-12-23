@@ -50,6 +50,24 @@ pub fn click(target: &str) -> Step {
         note: None,
         risk: false,
         why_risky: String::new(),
+        left: String::new(),
+    }
+}
+
+/// A click step that also says what is still left, for the tests of the
+/// left field.
+pub fn click_with_left(target: &str, left: &str) -> Step {
+    Step::Act {
+        action: Action::Click {
+            at: point(),
+            button: MouseButton::Left,
+            count: 1,
+        },
+        target: target.into(),
+        note: None,
+        risk: false,
+        why_risky: String::new(),
+        left: left.into(),
     }
 }
 
@@ -60,12 +78,23 @@ pub fn type_step(text: &str) -> Step {
         note: None,
         risk: false,
         why_risky: String::new(),
+        left: String::new(),
     }
 }
 
 pub fn done() -> Step {
     Step::Done {
         message: "finished".into(),
+        left: String::new(),
+    }
+}
+
+/// A done step that still lists something left, for the tests of the left
+/// field.
+pub fn done_with_left(left: &str) -> Step {
+    Step::Done {
+        message: "finished".into(),
+        left: left.into(),
     }
 }
 

@@ -94,6 +94,7 @@ impl SummaryState {
             | TraceEvent::VoiceEvent { .. }
             | TraceEvent::UserUpdate { .. }
             | TraceEvent::Takeover { .. }
+            | TraceEvent::GoalLeft { .. }
             | TraceEvent::Error { .. } => {}
         }
         self.summary.ticks = u32::try_from(self.ticks.len()).unwrap_or(u32::MAX);

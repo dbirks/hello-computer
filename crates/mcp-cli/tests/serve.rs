@@ -734,6 +734,7 @@ fn click_step() -> Step {
         note: None,
         risk: false,
         why_risky: String::new(),
+        left: String::new(),
     }
 }
 
@@ -748,12 +749,14 @@ fn risky_click_step() -> Step {
         note: None,
         risk: true,
         why_risky: String::new(),
+        left: String::new(),
     }
 }
 
 fn done_step(message: &str) -> Step {
     Step::Done {
         message: message.into(),
+        left: String::new(),
     }
 }
 

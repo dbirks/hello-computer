@@ -357,7 +357,7 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
         .unwrap();
     assert_eq!(planner.requests().len(), 2);
     assert_eq!(decider.requests().len(), 2);
-    assert!(matches!(step, Step::Done { message } if message == "screen sentence"));
+    assert!(matches!(step, Step::Done { message, .. } if message == "screen sentence"));
 
     // One DeciderTick per Valen call, no escalations on the happy path.
     assert_eq!(decider_ticks(&recorder), [(4, 7), (4, 7)]);
@@ -1108,7 +1108,7 @@ const DIRECT_PROMPT: &str = r#"You operate a Linux desktop for a user. Each turn
 - "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
-- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
+- "left" lists the parts of the goal, including the user's changes, that are not done yet. Use "done" only when "left" is empty and the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
 - For "scroll_down" or "scroll_up", "amount" is notches; one notch is about 120 pixels, so 1 or 2 suits a short list and 8 to 10 a long page.
 
@@ -1122,6 +1122,10 @@ fn direct_schema() -> Value {
             "seen": {
                 "type": "string",
                 "description": "One sentence on what the screen shows and whether the last action worked."
+            },
+            "left": {
+                "type": "string",
+                "description": "The parts of the goal that are still not done, a few words each. Empty when everything is done."
             },
             "action": {
                 "type": "string",
@@ -1156,7 +1160,7 @@ fn direct_schema() -> Value {
                 "description": "A new fact worth remembering after this action, or empty."
             }
         },
-        "required": ["seen", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
+        "required": ["seen", "left", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
         "additionalProperties": false
     })
 }
@@ -1348,6 +1352,7 @@ async fn the_split_parser_keeps_why_risky_and_still_accepts_old_answers() {
             note: None,
             risk: true,
             why_risky: "This sends the invoice to accounting@example.com.".into(),
+            left: String::new(),
         }
     );
 
@@ -1388,6 +1393,59 @@ async fn the_split_parser_keeps_why_risky_and_still_accepts_old_answers() {
     );
 }
 
+#[tokio::test]
+async fn the_split_policy_carries_left_from_done_answers() {
+    // The same shared parser as DirectPolicy: the left list travels with
+    // the step, so the engine can hold the run open, and an old answer
+    // without the field still reads as empty.
+    let ledger = ledger_with("");
+    let frame = frame(0);
+    let window = window();
+    let recorder = FakeRecorder::default();
+
+    let mut value = done_answer();
+    value
+        .as_object_mut()
+        .unwrap()
+        .insert("left".to_owned(), json!("send the invoice"));
+    let planner = Arc::new(FakeChatModel::from_json(vec![value]));
+    let mut policy = SplitPolicy::new(
+        planner,
+        Arc::new(ScriptedDecider::new(vec![])),
+        SplitConfig::default(),
+    );
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        step,
+        Step::Done {
+            message: "screen sentence".into(),
+            left: "send the invoice".into(),
+        }
+    );
+
+    // An old answer without the field still parses, and counts as empty.
+    let planner = Arc::new(FakeChatModel::from_json(vec![done_answer()]));
+    let mut policy = SplitPolicy::new(
+        planner,
+        Arc::new(ScriptedDecider::new(vec![])),
+        SplitConfig::default(),
+    );
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(
+        step,
+        Step::Done {
+            message: "screen sentence".into(),
+            left: String::new(),
+        }
+    );
+}
+
 fn trace_prompt(recorder: &FakeRecorder) -> String {
     recorder
         .events()
@@ -1400,10 +1458,13 @@ fn trace_prompt(recorder: &FakeRecorder) -> String {
 }
 
 /// The order the split request body writes its top-level fields: `seen`
-/// first, then the action fields, then `progress` — the note for the next
-/// turn, true once the action is done — and `then` last.
-const TOP_LEVEL_ORDER: [&str; 13] = [
+/// first, then `left` — what is still left of the whole goal, written
+/// before the model chooses — then the action fields, then `progress` —
+/// the note for the next turn, true once the action is done — and `then`
+/// last.
+const TOP_LEVEL_ORDER: [&str; 14] = [
     "seen",
+    "left",
     "action",
     "target",
     "x",
