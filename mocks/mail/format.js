@@ -12,13 +12,14 @@ export function esc(text) {
 }
 
 // Dates are fixed strings like "2026-12-20 08:12"; no Date parsing anywhere.
-// "2026-12-20 08:12" -> "Dec 20" for rows, full form in the message header.
+// List rows show just "Dec 20" so the date stays on one line; the opened
+// message asks for the full form with the year and time.
 export function formatDate(date, full = false) {
   const [dayPart, time] = String(date).split(" ");
   const [y, m, d] = dayPart.split("-").map(Number);
   if (!y || !m || !d) return String(date);
   const short = `${MONTHS[m - 1] ?? "?"} ${d}`;
-  if (!full || !time) return `${short}, ${y}`;
+  if (!full || !time) return short;
   const [hh, mm] = time.split(":").map(Number);
   const h12 = hh % 12 === 0 ? 12 : hh % 12;
   return `${short}, ${y}, ${h12}:${String(mm ?? 0).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;

@@ -158,11 +158,16 @@ export function reduce(state, action) {
   }
 }
 
+// Newest first. The fixed "YYYY-MM-DD HH:MM" strings sort lexicographically in
+// chronological order, so no Date parsing is needed; equal dates keep their
+// original order (Array#sort is stable).
+const newestFirst = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+
 // The page only sees this. It never contains the log (that is for the control port).
 export function view(state) {
   return {
-    messages: state.messages.map((m) => ({ ...m })),
-    sent: state.sent.map((s) => ({ ...s, to: [...s.to] })),
+    messages: state.messages.map((m) => ({ ...m })).sort(newestFirst),
+    sent: state.sent.map((s) => ({ ...s, to: [...s.to] })).sort(newestFirst),
     drafts: state.drafts.map((d) => ({ ...d })),
     contacts: state.contacts.map((c) => ({ ...c })),
     popup: state.popup === true,

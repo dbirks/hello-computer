@@ -80,6 +80,32 @@ test("view leaves out the log", () => {
   assert.ok(Array.isArray(v.contacts));
 });
 
+test("view returns every folder newest first, by date and time", () => {
+  const state = initialState({
+    extraMessages: [
+      { id: "z1", from: "Late Sender", fromEmail: "late@example.com", subject: "Older", body: "", date: "2026-12-10 09:00" },
+      { id: "z2", from: "Late Sender", fromEmail: "late@example.com", subject: "Newest", body: "", date: "2026-12-25 23:59" },
+    ],
+  });
+  const v = view(state);
+  const dates = v.messages.map((m) => m.date);
+  assert.deepEqual(dates, [...dates].sort().reverse(), "messages must be newest first");
+  // Time of day matters, not just the calendar day.
+  const dec19 = v.messages.filter((m) => m.date.startsWith("2026-12-19")).map((m) => m.id);
+  assert.deepEqual(dec19, ["m3", "m12", "m2", "m4"], "16:30 before 13:47 before 12:02 before 09:05");
+  // Each folder, viewed on its own, is newest first too.
+  for (const folder of ["inbox", "archive", "spam", "trash"]) {
+    const inFolder = v.messages.filter((m) => m.folder === folder).map((m) => m.date);
+    assert.deepEqual(inFolder, [...inFolder].sort().reverse(), `${folder} not sorted`);
+  }
+  // Sent messages sort the same way: the later send comes first.
+  let s = reduce(initialState({}), { type: "send_message", to: ["a@example.com"], subject: "one", body: "" });
+  s = reduce(s, { type: "send_message", to: ["b@example.com"], subject: "two", body: "" });
+  const sentDates = view(s).sent.map((e) => e.date);
+  assert.deepEqual(sentDates, [...sentDates].sort().reverse());
+  assert.equal(sentDates[0], "2026-12-21 11:42");
+});
+
 test("open_message marks the message read and logs the action", () => {
   const before = initialState({});
   const unread = before.messages.find((m) => !m.read);

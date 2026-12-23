@@ -158,8 +158,11 @@ button { font-family: inherit; }
   color: #5f6368;
 }
 .row-subject {
-  flex: 0 1 auto;
-  max-width: 42%;
+  /* The subject never shrinks for the snippet: it shows in full up to about
+     45 characters and cuts at that width beyond it. Only .row-snippet gives
+     space back (flex-shrink with min-width 0). */
+  flex: 0 0 auto;
+  max-width: 45ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -172,7 +175,7 @@ button { font-family: inherit; }
   white-space: nowrap;
   color: #5f6368;
 }
-.row-date { flex: 0 0 64px; text-align: right; font-size: 12px; color: #5f6368; }
+.row-date { flex: 0 0 64px; text-align: right; font-size: 12px; color: #5f6368; white-space: nowrap; }
 .row.unread .row-from, .row.unread .row-subject { font-weight: 700; color: #111; }
 .row.unread .row-date { color: #202124; }
 .row-icon {
