@@ -89,3 +89,5 @@ Passes out of 48, each set run at the same time as its own baseline:
 **Experiment 5 rejected (10:30).** In the targeted test it passed 10 of 23 runs, and the code without it passed 12 of 23. The earlier rise from 5 to 9 of 12 was luck. One of the two tasks passes almost never in either version: after a correction the agent does the new part and forgets the others. Experiment 11 goes after that directly: the agent states what is left before each action.
 
 **Benchmarks run on the workstation for now.** The cluster node used for them ran out of disk at 10:01. The local containers use the same binaries, taken from the published images. Each pair runs side by side.
+
+**Test plan for experiment 9, written before the run.** Tasks: `music-add-signal-fire-late-night`, `shop-add-travel-tin`, `news-save-customs-house`, `music-build-garden-party`, 6 repeats each, against `7d385f9`. Their results are small on screen or gone quickly. It needs more passes, then a full run.
