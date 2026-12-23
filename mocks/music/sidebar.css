@@ -1,0 +1,139 @@
+/* Tempo: sidebar. */
+
+/* Sidebar */
+
+.sidebar {
+  background: var(--sidebar-bg);
+  padding: 20px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 4px 12px;
+}
+
+.logo .icon {
+  width: 26px;
+  height: 26px;
+  color: var(--accent);
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-weight: 600;
+  min-height: 42px;
+}
+
+.nav-item:hover {
+  color: var(--text);
+}
+
+.nav-item.active {
+  color: var(--text);
+  background: var(--bg-highlight);
+}
+
+.sidebar-box {
+  background: var(--bg);
+  border-radius: 10px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 8px;
+}
+
+.sidebar-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 8px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.playlist-list {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.playlist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 6px;
+  text-align: left;
+  min-height: 48px;
+}
+
+.playlist-item:hover {
+  background: var(--bg-highlight);
+}
+
+.playlist-item.active {
+  background: var(--bg-highlight);
+}
+
+.playlist-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.playlist-thumb .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.playlist-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.playlist-item-name {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-item-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
