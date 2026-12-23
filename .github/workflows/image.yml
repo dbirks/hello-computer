@@ -1,0 +1,63 @@
+name: Sandbox image
+
+# Builds the sandbox image and pushes it to GHCR so the cluster can run
+# benchmarks. Only GitHub's own actions, pinned to a commit, same hashes as
+# ci.yml (ADR 0005).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - mocks/**
+      - sandbox/**
+      - evals/scenarios/**
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      # rustup reads rust-toolchain.toml, so CI uses the same compiler as everyone else.
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: image-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: image-cargo-${{ runner.os }}-
+      - name: Install just
+        run: scripts/ci-tools.sh
+      - name: Build the sandbox image
+        run: scripts/build-image.sh
+      - name: Log in to GHCR
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username dbirks --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push
+        run: |
+          tag="ghcr.io/dbirks/hello-computer-sandbox:sha-$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+          docker tag hello-sandbox:dev "$tag"
+          docker push "$tag"

@@ -11,6 +11,9 @@ RUN useradd --create-home --shell /bin/bash agent \
     && chown -R agent:agent /opt/hello /var/log/hello /tmp/.X11-unix
 
 COPY mocks/ /opt/hello/mocks/
+# Bench scenarios live in the image so cluster Jobs need no volume.
+# The chown -R agent:agent /opt/hello below makes them readable by agent.
+COPY evals/scenarios/ /opt/hello/scenarios/
 COPY sandbox/bin/ /opt/hello/bin/
 COPY sandbox/entrypoint.sh /usr/local/bin/hello-entrypoint
 COPY sandbox/openbox.rc.xml /opt/hello/openbox/rc.xml
