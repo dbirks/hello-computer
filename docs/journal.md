@@ -6,10 +6,13 @@ Notes on how the work went: which workers ran, how the models did, what broke. N
 
 | | Mistral 5 Nano | Qwen4 35B |
 |---|---|---|
-| Workers dispatched | 8 | 6 |
-| Accepted first time | 3 | 0 |
-| Needed a fix or resume | 0 | 1 |
-| Failed | 0 | 0 |
+| Tasks started | 11 | 10 |
+| Taken over from the other model | 0 | 2 |
+| Accepted first time | 5 | 4 |
+| Accepted after a fix round | 0 | 3 |
+| Still running | 4 | 5 |
+
+As of 02:10 on 2026-12-23. `bench` and `gnome-container` started on Mistral and moved to Qwen4.
 
 ## Worker log
 
@@ -19,6 +22,14 @@ Notes on how the work went: which workers ran, how the models did, what broke. N
 | deciders | Mistral | 16 min | accepted | both image styles, strict validation |
 | recorder | Mistral | 28 min | accepted | drew its own text when a library feature was off |
 | mock-mail | Qwen4 | 28 min | one fix round | works well; wrapped dates, squeezed subjects, sort order |
+| mock-news | Qwen4 | 35 min | accepted | 21 tests |
+| mock-music | Qwen4 | 38 min | accepted | 15 tests; the row menu was not checked by eye |
+| mock-shop | Qwen4 | 41 min | accepted | 20 tests |
+| sandbox | Mistral | 31 min | accepted | ready in 1-2 s |
+| x11-backend | Mistral | 48 min | accepted | screenshot in about 4 ms; types accents and symbols correctly |
+| scenarios-regression | Qwen4 | 28 min | one fix round | 16 tasks; one goal lacked the address it needed |
+| scenarios-holdout | Qwen4 | 16 min | accepted | 12 tasks; the orchestrator checked counts and tests only |
+| cluster-bench | Qwen4 | 28 min | two fix rounds | careful with the GitOps repo, but its fake `kubectl` hid real-cluster bugs |
 
 ## Entries
 
@@ -39,3 +50,11 @@ Commits name the model that wrote the code in `Co-Authored-By`. Three early comm
 - Ten workers started together. The model clients took about 15 minutes each and needed no changes. The decision client's worker noticed that JSON objects get sorted by default, which would have reordered the answer choices, and prevented it.
 - Qwen4 can't view images through `pi`, although the model itself can. Its worker measured the page with scripts instead and said so plainly. It still missed wrapped dates and cut-off subjects, so visual review needs someone who can look: the orchestrator or a Mistral worker.
 - CI's first secret scan failed on the words "API searches" next to a model name. Allowed that one name.
+
+### 2026-12-23, wave 2
+- **Wrong model names.** Until about 01:50 every worker ran on the `david-birks/` versions of both models, even though the plain names were requested. `pi` only had the prefixed names in its config and matched to them without a warning. The plain names are now in the config. Qwen4 workers restarted since then use them; Mistral workers started earlier are still on the prefixed name until they finish.
+- **Qwen4 can view images after all.** The old config entry didn't list image input. The new entry does, and a direct test read a price off a screenshot correctly.
+- **Mistral was queueing.** A one-line request took 141 seconds, and a second one timed out at 200. The same request to Qwen4 took under 2 seconds. In the hour measured, the Mistral server handled 448 requests averaging 124,000 tokens, and 146 of them waited over a minute for a first word. Those are totals for the whole server, not only our workers. Two tasks moved to Qwen4 because of it.
+- **Fake tools hide real bugs.** The cluster scripts passed every test against a stand-in `kubectl`. Review still found wrong pod names, a wait that would hang on failure, a wrong user ID, and logs cut to 10 lines. The scripts have not run on the real cluster yet.
+- **A bug from the brief.** The GNOME overlay was told to stay up for 900 ms, but the agent takes its next screenshot after about 350 ms, so the ring would have been in the picture. The orchestrator's brief was wrong, not the worker.
+- The benchmark worker lost 8 minutes to a dropped connection on Qwen4 and had to be restarted.
