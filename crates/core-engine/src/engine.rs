@@ -22,7 +22,7 @@ use crate::{
     ledger::Ledger,
     policy::{LastAction, Policy, Step, StepContext, action_label, action_phrase, action_point},
     safety::is_risky,
-    screen_diff::{changed_fraction, changed_near, near_block_count},
+    screen_diff::{ChangeSpot, change_spot, changed_fraction, changed_near, near_block_count},
 };
 use action::{ActionOutcome, perform_action, same_action};
 use control::{
@@ -363,7 +363,7 @@ impl Engine {
                 continue;
             }
 
-            let (after, changed) = match settle(
+            let (after, changed, brief) = match settle(
                 &self.backend,
                 &frame,
                 self.config.settle_ms,
@@ -381,7 +381,8 @@ impl Engine {
                 tick: state.tick,
                 changed,
             });
-            let progress = action_progress(&action, &frame, &after, changed);
+            let mut progress = action_progress(&action, &frame, &after, changed);
+            progress.brief = brief;
             if let Some(status) = self.finish_action(action, target, note, progress, &mut state, io)
             {
                 return status;
@@ -691,6 +692,11 @@ fn confirmation_change(before: &Frame, after: &Frame, action: &Action) -> (f64, 
 struct ActionProgress {
     changed: f64,
     visually_changed: bool,
+    /// Where the change happened, when the wording will mention it.
+    spot: Option<ChangeSpot>,
+    /// Where a change appeared and disappeared again while the screen
+    /// settled, when the settled frame no longer shows it.
+    brief: Option<ChangeSpot>,
 }
 
 // Step-1 sandbox measurements (20 runs at 1280x800 on the shop search
@@ -706,14 +712,28 @@ const SMALL_CHANGE_FRACTION: f64 = 0.00005;
 /// How much an action changed the screen, in the wording the planner sees.
 /// A change too small to count as progress is still a change: a blinking
 /// caret or a selection highlight must not be reported as no change at all.
-fn screen_wording(progress: &ActionProgress) -> &'static str {
+/// The changed wordings carry a short tail with the size and the area of the
+/// change, so a small or short-lived result is still proof that the action
+/// landed. "Small change" already says the size, so its tail carries only
+/// the area. An unchanged screen keeps its exact wording.
+fn screen_wording(progress: &ActionProgress) -> String {
     if progress.visually_changed {
-        "Screen changed."
-    } else if progress.changed > SMALL_CHANGE_FRACTION {
-        "Small change."
-    } else {
-        "Screen unchanged."
+        return match &progress.spot {
+            Some(spot) => format!("Screen changed {}.", spot.tail()),
+            None => "Screen changed.".to_owned(),
+        };
     }
+    if progress.changed > SMALL_CHANGE_FRACTION {
+        return match &progress.spot {
+            Some(spot) => format!("Small change ({}).", spot.area),
+            None => "Small change.".to_owned(),
+        };
+    }
+    // The settled frame shows nothing, but something may have appeared and
+    // disappeared while the screen settled: that is still proof.
+    progress
+        .brief
+        .map_or_else(|| "Screen unchanged.".to_owned(), ChangeSpot::brief_wording)
 }
 
 fn action_progress(
@@ -722,25 +742,32 @@ fn action_progress(
     after: &Frame,
     global_changed: f64,
 ) -> ActionProgress {
-    match action {
+    let (changed, visually_changed) = match action {
         Action::Click { at, .. } => {
             let near = changed_near(&before.image, &after.image, *at, POINT_RADIUS);
-            ActionProgress {
-                changed: near.max(global_changed),
-                visually_changed: near > 0.0 || global_changed >= 0.001,
-            }
+            (
+                near.max(global_changed),
+                near > 0.0 || global_changed >= 0.001,
+            )
         }
         Action::Type { .. } | Action::Press { .. } | Action::Fill { .. } => {
             let threshold = text_change_threshold(before.image.width(), before.image.height());
-            ActionProgress {
-                changed: global_changed,
-                visually_changed: global_changed > threshold,
-            }
+            (global_changed, global_changed > threshold)
         }
-        _ => ActionProgress {
-            changed: global_changed,
-            visually_changed: global_changed >= 0.001,
-        },
+        _ => (global_changed, global_changed >= 0.001),
+    };
+    // The area analysis is a full pass over both frames, so it only runs
+    // when the wording will actually mention where the change happened.
+    let spot = if visually_changed || changed > SMALL_CHANGE_FRACTION {
+        change_spot(&before.image, &after.image)
+    } else {
+        None
+    };
+    ActionProgress {
+        changed,
+        visually_changed,
+        spot,
+        brief: None,
     }
 }
 
@@ -957,7 +984,7 @@ mod progress_tests {
     use image::{Rgb, RgbImage};
 
     use super::{ActionProgress, action_progress, confirmation_change, screen_wording};
-    use crate::screen_diff::changed_fraction;
+    use crate::screen_diff::{ChangeSize, ChangeSpot, changed_fraction};
 
     fn frame(image: RgbImage) -> Frame {
         Frame {
@@ -1036,23 +1063,99 @@ mod progress_tests {
         let unchanged = ActionProgress {
             changed: 0.0,
             visually_changed: false,
+            spot: None,
+            brief: None,
         };
         assert_eq!(screen_wording(&unchanged), "Screen unchanged.");
         let boundary = ActionProgress {
             changed: 0.00005,
             visually_changed: false,
+            spot: None,
+            brief: None,
         };
         assert_eq!(screen_wording(&boundary), "Screen unchanged.");
         let small = ActionProgress {
             changed: 0.0001,
             visually_changed: false,
+            spot: None,
+            brief: None,
         };
         assert_eq!(screen_wording(&small), "Small change.");
         let changed = ActionProgress {
             changed: 0.5,
             visually_changed: true,
+            spot: None,
+            brief: None,
         };
         assert_eq!(screen_wording(&changed), "Screen changed.");
+    }
+
+    #[test]
+    fn a_changed_wording_carries_the_size_and_area_tail() {
+        let spot = ChangeSpot {
+            area: "bottom right",
+            size: ChangeSize::Small,
+        };
+        let changed = ActionProgress {
+            changed: 0.5,
+            visually_changed: true,
+            spot: Some(spot),
+            brief: None,
+        };
+        assert_eq!(
+            screen_wording(&changed),
+            "Screen changed (small, bottom right)."
+        );
+        let small = ActionProgress {
+            changed: 0.0001,
+            visually_changed: false,
+            spot: Some(spot),
+            brief: None,
+        };
+        assert_eq!(screen_wording(&small), "Small change (bottom right).");
+    }
+
+    #[test]
+    fn a_brief_change_replaces_the_unchanged_wording() {
+        let brief = ChangeSpot {
+            area: "bottom right",
+            size: ChangeSize::Large,
+        };
+        let unchanged = ActionProgress {
+            changed: 0.0,
+            visually_changed: false,
+            spot: None,
+            brief: Some(brief),
+        };
+        assert_eq!(
+            screen_wording(&unchanged),
+            "Something appeared briefly at the bottom right."
+        );
+        let across = ActionProgress {
+            changed: 0.0,
+            visually_changed: false,
+            spot: None,
+            brief: Some(ChangeSpot {
+                area: "most of the screen",
+                size: ChangeSize::Large,
+            }),
+        };
+        assert_eq!(
+            screen_wording(&across),
+            "Something appeared briefly across most of the screen."
+        );
+        // A change still visible on the settled frame keeps the normal
+        // wording: the brief flash is only mentioned when nothing is left.
+        let changed = ActionProgress {
+            changed: 0.5,
+            visually_changed: true,
+            spot: Some(brief),
+            brief: Some(brief),
+        };
+        assert_eq!(
+            screen_wording(&changed),
+            "Screen changed (large, bottom right)."
+        );
     }
 
     #[test]

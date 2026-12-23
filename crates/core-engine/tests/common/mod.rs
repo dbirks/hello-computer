@@ -83,6 +83,7 @@ struct BackendState {
     change_on_action: bool,
     action_frame: Option<Frame>,
     action_frames: VecDeque<Frame>,
+    capture_frames: VecDeque<Frame>,
     capture_delay: Duration,
     type_delay: Duration,
     type_delay_after: usize,
@@ -101,6 +102,7 @@ impl FakeBackend {
                 change_on_action: true,
                 action_frame: None,
                 action_frames: VecDeque::new(),
+                capture_frames: VecDeque::new(),
                 capture_delay: Duration::ZERO,
                 type_delay: Duration::ZERO,
                 type_delay_after: 0,
@@ -132,6 +134,13 @@ impl FakeBackend {
     /// screen changes, such as a small selection after a large page change.
     pub fn set_action_frames(&self, frames: Vec<Frame>) {
         self.state.lock().unwrap().action_frames.extend(frames);
+    }
+
+    /// Queues frames that captures return, one per capture, before the
+    /// current frame resumes. Lets a run show a change that appears and
+    /// disappears again between two captures, such as a brief flash.
+    pub fn set_capture_frames(&self, frames: Vec<Frame>) {
+        self.state.lock().unwrap().capture_frames.extend(frames);
     }
 
     pub fn set_type_delay(&self, delay: Duration, after: usize) {
@@ -179,7 +188,11 @@ impl DesktopBackend for FakeBackend {
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
-        Ok(self.state.lock().unwrap().frame.clone())
+        let mut state = self.state.lock().unwrap();
+        Ok(state
+            .capture_frames
+            .pop_front()
+            .unwrap_or_else(|| state.frame.clone()))
     }
 
     async fn screen_size(&self) -> Result<ScreenSize, BackendError> {

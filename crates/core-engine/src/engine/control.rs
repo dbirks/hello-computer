@@ -8,7 +8,13 @@ use agent_types::{
 use tokio::sync::{broadcast, mpsc};
 
 use super::{CommandEffect, RunIo, RunState, failed};
-use crate::screen_diff::changed_fraction;
+use crate::screen_diff::{ChangeSpot, block_count, change_spot, changed_fraction};
+
+// A change that appears and disappears again between the action and the
+// settled frame is only worth naming when it is at least as large as a text
+// change: three 8x8 blocks, so a blinking caret (two blocks at 1280x800) or
+// the pointer stays noise.
+const BRIEF_CHANGE_BLOCKS: f64 = 3.0;
 
 #[derive(Clone, Copy)]
 pub(crate) enum ConfirmOutcome {
@@ -422,7 +428,7 @@ pub(crate) async fn settle(
     io: &mut RunIo<'_>,
     takeover: &mut broadcast::Receiver<TakeoverEvent>,
     state: &mut RunState,
-) -> Result<(Frame, f64), SessionStatus> {
+) -> Result<(Frame, f64, Option<ChangeSpot>), SessionStatus> {
     wait_for_duration(
         Duration::from_millis(settle_ms),
         commands,
@@ -432,6 +438,20 @@ pub(crate) async fn settle(
     )
     .await?;
     let mut previous = capture_with_controls(backend, commands, io, takeover, state).await?;
+    // A change that appears and disappears again leaves no trace in the
+    // final frame pair. Keep the capture that differs most from `before`,
+    // so the engine can still name where a brief change appeared. Only the
+    // best capture is kept, so this holds at most one extra frame, and no
+    // capture is added: the settle loop already takes several frames.
+    let brief_threshold = BRIEF_CHANGE_BLOCKS / block_count(&before.image) as f64;
+    let mut brief: Option<(Frame, f64)> = None;
+    let mut remember = |frame: &Frame| {
+        let fraction = changed_fraction(&before.image, &frame.image);
+        if fraction >= brief_threshold && brief.as_ref().is_none_or(|(_, best)| fraction > *best) {
+            brief = Some((frame.clone(), fraction));
+        }
+    };
+    remember(&previous);
     let poll_deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
     loop {
         let now = tokio::time::Instant::now();
@@ -441,6 +461,7 @@ pub(crate) async fn settle(
         let delay = (poll_deadline - now).min(Duration::from_millis(100));
         wait_for_duration(delay, commands, io, takeover, state).await?;
         let current = capture_with_controls(backend, commands, io, takeover, state).await?;
+        remember(&current);
         let between = changed_fraction(&previous.image, &current.image);
         previous = current;
         if between < 0.002 {
@@ -448,5 +469,12 @@ pub(crate) async fn settle(
         }
     }
     let changed = changed_fraction(&before.image, &previous.image);
-    Ok((previous, changed))
+    // The brief change only counts when the settled frame no longer shows
+    // it; a change that is still there is reported through the settled
+    // frame itself.
+    let brief_spot = match brief {
+        Some((frame, _)) if changed < brief_threshold => change_spot(&before.image, &frame.image),
+        _ => None,
+    };
+    Ok((previous, changed, brief_spot))
 }

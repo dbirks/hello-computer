@@ -9,7 +9,7 @@ use std::{
 };
 
 use agent_types::{
-    Action, Effort, ModelError, MouseButton, SessionCommand, SessionEvent, SessionStatus,
+    Action, Effort, Frame, ModelError, MouseButton, SessionCommand, SessionEvent, SessionStatus,
     TakeoverEvent, TraceEvent,
 };
 use common::*;
@@ -1154,25 +1154,30 @@ async fn ledger_names_what_was_typed_and_pressed() {
 
     // Each action lands on a queued frame: large changes for the click and
     // typing, then a selection-sized change for ctrl+a (one 8x8 block on a
-    // 16x16 screen, like a caret or a small selection), then more large
+    // 160x120 screen, like a caret or a small selection), then more large
     // changes. Typing splits into 20-character chunks and each chunk lands
     // on a frame, so the long text needs five entries ending on black.
-    let mut small = RgbImage::from_pixel(16, 16, Rgb([0, 0, 0]));
+    // The frames are 160x120 so the relative wording matches a real
+    // screen: one block is well under five percent of it.
+    let wide =
+        |color: u8| frame_from_image(RgbImage::from_pixel(160, 120, Rgb([color, color, color])));
+    let mut small = RgbImage::from_pixel(160, 120, Rgb([0, 0, 0]));
     for y in 0..4 {
         for x in 0..4 {
             small.put_pixel(x, y, Rgb([255, 255, 255]));
         }
     }
+    backend.set_frame(wide(0));
     backend.set_action_frames(vec![
-        frame(255),
-        frame(0),
+        wide(255),
+        wide(0),
         frame_from_image(small),
-        frame(255),
-        frame(0),
-        frame(255),
-        frame(0),
-        frame(255),
-        frame(0),
+        wide(255),
+        wide(0),
+        wide(255),
+        wide(0),
+        wide(255),
+        wide(0),
     ]);
     assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
 
@@ -1187,16 +1192,16 @@ async fn ledger_names_what_was_typed_and_pressed() {
     assert_eq!(
         lines,
         vec![
-            "Did: click \"search field\". Screen changed.",
-            "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed.",
-            "Did: pressed ctrl+a in \"search input\". Small change.",
-            "Did: scrolled down 5 in \"State dropdown list\". Screen changed.",
+            "Did: click \"search field\". Screen changed (large, most of the screen).",
+            "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed (large, most of the screen).",
+            "Did: pressed ctrl+a in \"search input\". Small change (top left).",
+            "Did: scrolled down 5 in \"State dropdown list\". Screen changed (large, most of the screen).",
             format!(
-                "Did: typed \"{}…\" in \"message field\". Screen changed.",
+                "Did: typed \"{}…\" in \"message field\". Screen changed (large, most of the screen).",
                 "a".repeat(80)
             )
             .as_str(),
-            "Did: hover \"cart icon\". Screen changed.",
+            "Did: hover \"cart icon\". Screen changed (large, most of the screen).",
         ]
     );
 
@@ -1204,7 +1209,7 @@ async fn ledger_names_what_was_typed_and_pressed() {
     // only ever grows: each render is a prefix of the next.
     let calls = policy_handle.calls();
     assert!(calls[2].ledger.contains(
-        "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed."
+        "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed (large, most of the screen)."
     ));
     assert!(calls[2].ledger.starts_with(&calls[1].ledger));
     assert!(calls[4].ledger.starts_with(&calls[3].ledger));
@@ -1212,6 +1217,110 @@ async fn ledger_names_what_was_typed_and_pressed() {
 
 fn fill_step(text: &str, replace: bool, submit: bool) -> Step {
     fill_step_at(text, replace, submit, "Search field", false)
+}
+
+/// A 160x120 black frame: large enough that one 8x8 block is well under
+/// five percent of it, so the engine's relative wording matches a real
+/// screen.
+fn wide() -> Frame {
+    frame_from_image(RgbImage::from_pixel(160, 120, Rgb([0, 0, 0])))
+}
+
+/// A wide frame with a white box painted on it.
+fn wide_with_box(x1: u32, y1: u32, x2: u32, y2: u32) -> Frame {
+    let mut image = RgbImage::from_pixel(160, 120, Rgb([0, 0, 0]));
+    for y in y1..y2 {
+        for x in x1..x2 {
+            image.put_pixel(x, y, Rgb([255, 255, 255]));
+        }
+    }
+    frame_from_image(image)
+}
+
+fn ledger_lines(recorder: &Arc<FakeRecorder>) -> Vec<String> {
+    recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::Ledger { line, .. } => Some(line.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_small_change_names_the_area_it_happened_in() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_frame(wide());
+    // A small white box in the bottom right, away from the click point.
+    backend.set_action_frame(wide_with_box(128, 104, 160, 120));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("corner")), Ok(done())]);
+    let (handle, _commands, _events, _policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(
+        ledger_lines(&recorder),
+        vec!["Did: click \"corner\". Screen changed (small, bottom right)."]
+    );
+}
+
+#[tokio::test]
+async fn a_change_that_appeared_briefly_is_named() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    backend.set_frame(wide());
+    // The first settle capture shows the box; the next two do not, so the
+    // change appeared and disappeared again while the screen settled.
+    backend.set_capture_frames(vec![
+        wide(),
+        wide_with_box(128, 104, 160, 120),
+        wide(),
+        wide(),
+    ]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("corner")), Ok(done())]);
+    let (handle, _commands, _events, _policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(
+        ledger_lines(&recorder),
+        vec!["Did: click \"corner\". Something appeared briefly at the bottom right."]
+    );
+}
+
+#[tokio::test]
+async fn a_caret_blink_is_not_a_brief_change() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    backend.set_frame(wide());
+    // Two blocks, the size of a blinking caret: below the floor a brief
+    // change is named at, so nothing is reported.
+    backend.set_capture_frames(vec![wide(), wide_with_box(8, 8, 16, 24), wide(), wide()]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("field")), Ok(done())]);
+    let (handle, _commands, _events, _policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(
+        ledger_lines(&recorder),
+        vec!["Did: click \"field\". Screen unchanged."]
+    );
+}
+
+#[tokio::test]
+async fn an_unchanged_screen_keeps_the_old_wording() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("field")), Ok(done())]);
+    let (handle, _commands, _events, _policy_handle) =
+        spawn_run(backend, policy, recorder.clone(), config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    assert_eq!(
+        ledger_lines(&recorder),
+        vec!["Did: click \"field\". Screen unchanged."]
+    );
 }
 
 fn fill_step_at(text: &str, replace: bool, submit: bool, target: &str, risk: bool) -> Step {
@@ -1419,7 +1528,7 @@ async fn an_empty_replace_fill_clears_the_field_and_the_ledger_says_so() {
         .collect();
     assert_eq!(
         lines,
-        vec!["Did: cleared \"Search field\". Screen changed."]
+        vec!["Did: cleared \"Search field\". Screen changed (large, most of the screen)."]
     );
 }
 
