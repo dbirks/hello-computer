@@ -11,9 +11,9 @@ use agent_types::{
     Annotation, Config, DesktopBackend, Frame, Recorder, TraceEvent, config::VoiceConfig,
 };
 use anyhow::{Result, anyhow};
-use core_engine::{DirectPolicy, Policy};
+use core_engine::Policy;
 use flight_recorder::FileRecorder;
-use model_clients::{planner::ChatClient, voice::VoiceClient};
+use model_clients::voice::VoiceClient;
 use tokio::sync::watch;
 
 // The backend choice is shared with the rest of the CLI; from here that is
@@ -201,13 +201,10 @@ impl ServiceFactory for RealFactory {
     }
 
     fn policy(&self, config: &Config) -> Result<Box<dyn Policy>> {
-        let chat = Arc::new(ChatClient::new(&config.planner).map_err(|error| {
-            anyhow!(
-                "could not set up the planner client: {error}. Check the [planner] section \
-                 of the config and the PLANNER_* environment variables, then try again."
-            )
-        })?);
-        Ok(Box::new(DirectPolicy::new(chat)))
+        // The run command and the service build the policy through one
+        // function, so both honour engine.policy and the decider kind, and
+        // both fail the same way before a split run can start.
+        super::super::run::build_policy(config)
     }
 
     fn recorder(&self, goal: &str, config: &Config) -> Result<Arc<dyn Recorder>> {

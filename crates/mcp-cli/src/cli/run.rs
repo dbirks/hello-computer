@@ -6,26 +6,27 @@ use std::{
     sync::Arc,
 };
 
-use agent_types::{Config, SessionCommand, SessionEvent, SessionStatus, TraceEvent};
+use agent_types::{
+    ChatModel, Config, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
+    config::EnginePolicy,
+};
 use anyhow::{Result, anyhow};
-use core_engine::{DirectPolicy, Engine};
+use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
-use model_clients::planner::ChatClient;
+use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use tokio::sync::{broadcast, mpsc};
 
 /// Runs the goal and returns the exit code: 0 only when the agent is done.
 pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) -> Result<u8> {
     warn_about_real_desktop();
+    // The policy comes before the desktop connect: a config that cannot run
+    // (split with no decider, or an unusable [planner]) must fail with one
+    // clear sentence, before the portal dialog opens or the mouse moves.
+    let policy = build_policy(config)?;
     // The connect runs on a plain thread (see `connect_backend`); awaiting
     // it here keeps the run's own task free while the portal consent dialog
     // is open.
     let backend = super::connect_backend(display).await?;
-    let chat = Arc::new(ChatClient::new(&config.planner).map_err(|error| {
-        anyhow!(
-            "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
-        )
-    })?);
-    let policy = Box::new(DirectPolicy::new(chat));
     let recorder = Arc::new(
         FileRecorder::create(Path::new(&config.recorder.dir), goal).map_err(|error| {
             anyhow!(
@@ -77,6 +78,34 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     }
     println!("run directory: {}", run_dir.display());
     Ok(code)
+}
+
+/// Builds the policy the config asks for: `direct`, or `split` with the
+/// decider the config names. Fails with a sentence that names the setting to
+/// fix when the config cannot produce one. The service factory uses the same
+/// function, so both entry points decide the same way.
+pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
+    let client = ChatClient::new(&config.planner).map_err(|error| {
+        anyhow!(
+            "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
+        )
+    })?;
+    let planner: Arc<dyn ChatModel> = Arc::new(client);
+    match config.engine.policy {
+        EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(planner))),
+        EnginePolicy::Split => {
+            let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
+                anyhow!(
+                    "could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again."
+                )
+            })?;
+            Ok(Box::new(SplitPolicy::new(
+                planner,
+                decider,
+                SplitConfig::default(),
+            )))
+        }
+    }
 }
 
 /// The run moves the real mouse unless we are inside the sandbox.

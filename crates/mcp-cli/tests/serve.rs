@@ -2536,3 +2536,36 @@ async fn the_wayland_message_names_the_command_to_build_with() {
         std::env::remove_var("WAYLAND_DISPLAY");
     }
 }
+
+/// The service and the run command build the policy through one function, so
+/// this covers both: the config decides direct or split, and the decider kind
+/// decides which decider the split policy gets. Building the clients makes no
+/// request, so this needs no server.
+#[test]
+fn the_factory_builds_the_policy_the_config_asks_for() {
+    use agent_types::config::{DeciderKind, EnginePolicy};
+
+    let factory = cli::serve::factory::RealFactory::new();
+
+    // The default config: direct.
+    let policy = factory.policy(&Config::default()).unwrap();
+    assert_eq!(policy.name(), "direct");
+
+    // Split with the chat decider: the decider rides on the planner client.
+    let mut config = Config::default();
+    config.engine.policy = EnginePolicy::Split;
+    config.decider.kind = DeciderKind::Chat;
+    assert_eq!(factory.policy(&config).unwrap().name(), "split");
+
+    // Split with valen: the client builds from the [decider] section.
+    config.decider.kind = DeciderKind::Valen;
+    assert_eq!(factory.policy(&config).unwrap().name(), "split");
+
+    // Split without a decider: one clear sentence naming the setting.
+    config.decider.kind = DeciderKind::Off;
+    let error = match factory.policy(&config) {
+        Ok(_) => panic!("split without a decider must not build a policy"),
+        Err(error) => error.to_string(),
+    };
+    assert!(error.contains("[decider]"), "{error}");
+}

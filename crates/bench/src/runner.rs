@@ -9,14 +9,13 @@ use std::{
 };
 
 use agent_types::{
-    ChatModel, Decider, DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus,
-    TraceEvent,
-    config::{Config, DeciderKind, EnginePolicy},
+    ChatModel, DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
+    config::{Config, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
-use model_clients::{chat_decider::ChatDecider, planner::ChatClient, valen::ValenDecider};
+use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use os_backend::x11::X11Backend;
 use tokio::sync::{broadcast, mpsc};
 
@@ -250,16 +249,12 @@ fn build_policy(
     match policy {
         EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(Arc::clone(planner)))),
         EnginePolicy::Split => {
-            let decider: Arc<dyn Decider> = match config.decider.kind {
-                DeciderKind::Chat => Arc::new(ChatDecider::new(Arc::clone(planner))),
-                DeciderKind::Valen => Arc::new(
-                    ValenDecider::new(&config.decider)
-                        .map_err(|error| anyhow!("could not build the decider client: {error}"))?,
-                ),
-                // run_command refuses this before any scenario runs; the check
-                // is repeated so a split run can never start without a decider.
-                DeciderKind::Off => bail!("split policy needs a decider; set [decider] kind"),
-            };
+            // The decider choice lives in model-clients, so `agent run` and
+            // `agent serve` build it the same way. run_command refuses split
+            // without a decider before any scenario runs; the shared builder
+            // repeats the check so a split run can never start without one.
+            let decider = decider_from_config(config, Arc::clone(planner))
+                .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
             Ok(Box::new(SplitPolicy::new(
                 Arc::clone(planner),
                 decider,

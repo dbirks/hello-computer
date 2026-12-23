@@ -8,7 +8,10 @@ use serde_json::{Map, Value, json};
 use agent_types::{
     Answer, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider,
     DecisionRequest, DecisionResponse, Effort, ModelError, NormPoint, Question, QuestionKind,
+    config::{Config, DeciderKind},
 };
+
+use crate::valen::ValenDecider;
 
 const SYSTEM_PROMPT: &str = "You look at one screenshot and answer every question about it. Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the element.";
 const SCHEMA_NAME: &str = "decision";
@@ -29,6 +32,28 @@ impl ChatDecider {
     #[must_use]
     pub fn new(model: Arc<dyn ChatModel>) -> Self {
         Self { model }
+    }
+}
+
+/// Builds the decider the config asks for, so `agent run`, `agent serve` and
+/// `bench run` make the same choice from one place.
+///
+/// # Errors
+/// - `off`: a [`ModelError::BadResponse`] naming the setting to fix, because
+///   the split policy always needs a decider. Callers turn it into one clear
+///   sentence before anything touches the desktop.
+/// - `valen`: whatever [`ValenDecider::new`] reports about the decider
+///   settings.
+pub fn decider_from_config(
+    config: &Config,
+    planner: Arc<dyn ChatModel>,
+) -> Result<Arc<dyn Decider>, ModelError> {
+    match config.decider.kind {
+        DeciderKind::Chat => Ok(Arc::new(ChatDecider::new(Arc::clone(&planner)))),
+        DeciderKind::Valen => Ok(Arc::new(ValenDecider::new(&config.decider)?)),
+        DeciderKind::Off => Err(ModelError::BadResponse(
+            "the split policy needs a decider; set [decider] kind to \"chat\" or \"valen\" (or set DECIDER_KIND)".into(),
+        )),
     }
 }
 
