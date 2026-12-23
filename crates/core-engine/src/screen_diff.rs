@@ -8,6 +8,40 @@ const BLOCK: u32 = 8;
 // threshold is scaled by the same factor and no per-pixel division is needed.
 const CHANGE_THRESHOLD: u64 = 6_000;
 
+/// Box-averages an image down by `divisor` in each direction, one byte per
+/// colour channel. The result keeps the same block-comparison behaviour as
+/// the full frame (a block of the thumbnail is a `divisor * BLOCK` square of
+/// the original), which lets a small stored copy stand in for a whole frame.
+#[must_use]
+pub fn thumbnail(image: &RgbImage, divisor: u32) -> RgbImage {
+    let divisor = divisor.max(1);
+    let width = image.width() / divisor;
+    let height = image.height() / divisor;
+    let mut out = RgbImage::new(width, height);
+    for (x, y, pixel) in out.enumerate_pixels_mut() {
+        let mut red = 0u64;
+        let mut green = 0u64;
+        let mut blue = 0u64;
+        let mut pixels = 0u64;
+        for sy in y * divisor..((y + 1) * divisor).min(image.height()) {
+            for sx in x * divisor..((x + 1) * divisor).min(image.width()) {
+                let raw = image.as_raw();
+                let index = (sy as usize * image.width() as usize + sx as usize) * 3;
+                red += u64::from(raw[index]);
+                green += u64::from(raw[index + 1]);
+                blue += u64::from(raw[index + 2]);
+                pixels += 1;
+            }
+        }
+        *pixel = image::Rgb([
+            (red / pixels) as u8,
+            (green / pixels) as u8,
+            (blue / pixels) as u8,
+        ]);
+    }
+    out
+}
+
 /// Fraction of 8x8 luma blocks whose mean absolute difference exceeds six.
 #[must_use]
 pub fn changed_fraction(a: &RgbImage, b: &RgbImage) -> f64 {
@@ -155,6 +189,37 @@ mod tests {
         a.put_pixel(0, 0, Rgb([0, 0, 0]));
         assert_eq!(changed_fraction(&a, &b), 1.0);
         assert_eq!(changed_fraction(&a, &a), 0.0);
+    }
+
+    #[test]
+    fn thumbnail_averages_each_cell() {
+        // A checkerboard: every 4x4 cell of the source is half black and
+        // half white, so every thumbnail cell averages to 127 (255 * 8 / 16,
+        // integer division).
+        let mut a = RgbImage::new(8, 8);
+        for (x, y, pixel) in a.enumerate_pixels_mut() {
+            let value = if (x + y) % 2 == 0 { 0 } else { 255 };
+            *pixel = Rgb([value, value, value]);
+        }
+        let small = thumbnail(&a, 4);
+        assert_eq!(small.dimensions(), (2, 2));
+        for pixel in small.pixels() {
+            assert_eq!(pixel.0, [127, 127, 127]);
+        }
+        let black = RgbImage::new(8, 8);
+        assert_eq!(thumbnail(&black, 4).get_pixel(0, 0).0, [0, 0, 0]);
+        let mut white = RgbImage::new(8, 8);
+        for pixel in white.pixels_mut() {
+            *pixel = Rgb([255, 255, 255]);
+        }
+        assert_eq!(thumbnail(&white, 4).get_pixel(0, 0).0, [255, 255, 255]);
+    }
+
+    #[test]
+    fn thumbnail_of_the_same_image_compares_as_identical() {
+        let a = RgbImage::new(64, 64);
+        let b = RgbImage::new(64, 64);
+        assert_eq!(changed_fraction(&thumbnail(&a, 4), &thumbnail(&b, 4)), 0.0);
     }
 
     #[test]

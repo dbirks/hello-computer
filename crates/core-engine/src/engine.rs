@@ -141,6 +141,9 @@ impl Engine {
                         return failed(io, "maximum run time reached".into());
                     }
                 };
+            // The turn's window travels with the run, so the repeat check
+            // in record only matches clicks made inside this window.
+            state.active_window = window.clone();
 
             // Decide: the policy's next step, with commands and takeovers
             // landing while the model thinks.

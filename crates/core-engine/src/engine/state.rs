@@ -11,7 +11,7 @@ use agent_types::{
 };
 use tokio::sync::broadcast;
 
-use super::action::same_action;
+use super::{action::same_action, record::Repetition};
 use crate::{
     ledger::Ledger,
     policy::{LastAction, Step},
@@ -102,6 +102,12 @@ pub(super) struct RunState {
     pub(super) user_text: Vec<String>,
     pub(super) tick: u32,
     pub(super) last: Option<LastAction>,
+    /// The focused window of the turn being acted on, kept so a repeat of
+    /// an earlier click only counts inside the same window.
+    pub(super) active_window: Option<WindowInfo>,
+    /// Every completed click of this run, kept so a turn can tell that it
+    /// repeats an earlier one. See `engine::record`.
+    pub(super) repeats: Vec<Repetition>,
     pub(super) effort: Effort,
     pub(super) no_progress: u32,
     pub(super) escalations: u32,
@@ -128,6 +134,8 @@ impl RunState {
             user_text: Vec::new(),
             tick: 0,
             last: None,
+            active_window: None,
+            repeats: Vec::new(),
             effort: Effort::Low,
             no_progress: 0,
             escalations: 0,
