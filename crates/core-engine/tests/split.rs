@@ -384,16 +384,36 @@ async fn all_follow_ups_run_with_one_planner_call_per_step() {
 /// Runs one doubt case: the planner answers with an action plus one
 /// follow-up, then the second tick hits the doubt and must fall back with
 /// exactly one planner call.
+/// The replan calls among the model's requests. The restatement call after a
+/// correction carries the "goal" schema; the planner calls carry
+/// "next_action", so this counts the replans alone.
+fn replan_calls(planner: &FakeChatModel) -> usize {
+    planner
+        .requests()
+        .iter()
+        .filter(|request| {
+            request
+                .schema
+                .as_ref()
+                .is_some_and(|(name, _)| name == "next_action")
+        })
+        .count()
+}
+
 async fn doubt_case(
     follow_up: Value,
     last: Option<LastAction>,
     correction: bool,
     decider_result: Result<DecisionResponse, ModelError>,
 ) -> (Vec<String>, usize, usize) {
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        click_answer(json!([follow_up])),
-        ask_answer(),
-    ]));
+    // A correction also makes the one restatement call, which sits in the
+    // queue between the two replan calls.
+    let mut values = vec![click_answer(json!([follow_up]))];
+    if correction {
+        values.push(json!({"goal": "the restated goal"}));
+    }
+    values.push(ask_answer());
+    let planner = Arc::new(FakeChatModel::from_json(values));
     let decider = Arc::new(ScriptedDecider::with_results(vec![decider_result]));
     let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
     let recorder = FakeRecorder::default();
@@ -415,7 +435,7 @@ async fn doubt_case(
     assert!(matches!(step, Step::AskUser { .. }));
     (
         escalations(&recorder),
-        planner.requests().len(),
+        replan_calls(&planner),
         decider.requests().len(),
     )
 }
@@ -585,6 +605,7 @@ async fn a_correction_drops_the_remaining_follow_ups() {
             follow_up("click", "the old target"),
             follow_up("click", "another old target"),
         ])),
+        json!({"goal": "reach the target and confirm it"}),
         click_answer(json!([])),
         done_answer(),
     ]));
@@ -601,36 +622,89 @@ async fn a_correction_drops_the_remaining_follow_ups() {
         .unwrap();
     ledger.push("UserUpdate: actually use the new target");
 
-    // The correction drops both follow-ups without a decider call, and one
-    // planner call sees the new ledger line.
+    // The correction drops both follow-ups without a decider call, makes the
+    // one restatement call, and one planner call sees the new ledger line.
     let last = changed_click();
     let step = policy
         .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
         .await
         .unwrap();
     assert!(matches!(step, Step::Act { .. }));
-    assert_eq!(planner.requests().len(), 2);
+    // So far: the first replan, the restatement, and the replan on the new
+    // ledger line.
+    assert_eq!(planner.requests().len(), 3);
     assert!(decider.requests().is_empty());
     assert_eq!(escalations(&recorder), ["user_correction"]);
+    // The restatement call sits between the two replan calls.
+    assert_eq!(
+        planner.requests()[1]
+            .schema
+            .as_ref()
+            .map(|(name, _)| name.as_str()),
+        Some("goal")
+    );
     assert!(
-        text_a(&planner.requests()[1]).contains("UserUpdate: actually use the new target"),
+        text_a(&planner.requests()[2]).contains("UserUpdate: actually use the new target"),
         "the replan must see the correction"
     );
+    // The restated goal is shown directly under the goal and the updates.
+    assert!(
+        text_a(&planner.requests()[2]).contains("Goal now: reach the target and confirm it"),
+        "the replan must see the restated goal"
+    );
 
-    // Tick 3: the old follow-ups are gone; the step goes to the planner.
+    // Tick 3: the old follow-ups are gone; the step goes to the planner, and
+    // no second restatement happens for the same corrections.
     let step = policy
         .next_step(ctx(&ledger, &frame, &window, 3, Some(&last)), &recorder)
         .await
         .unwrap();
     assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 4);
     assert!(decider.requests().is_empty());
 
-    // The goal and ledger zone stays a stable prefix across the calls.
+    // The goal and ledger zone stays a stable prefix across the calls: the
+    // restated goal is appended after the updates, never before them.
     let first = text_a(&planner.requests()[0]);
-    let second = text_a(&planner.requests()[1]);
+    let second = text_a(&planner.requests()[2]);
     assert!(
         second.starts_with(&first),
         "{first:?} is not a prefix of {second:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_split_step_without_corrections_keeps_the_old_calls_and_prompts() {
+    // One scripted answer and one call: a restatement call would find the
+    // queue empty and fail the step, so the Done proves there was none. The
+    // goal and ledger zone stays byte for byte the old one: the "Goal now"
+    // line only exists after a correction.
+    let planner = Arc::new(FakeChatModel::from_json(vec![done_answer()]));
+    let mut policy = SplitPolicy::new(
+        planner.clone(),
+        Arc::new(ScriptedDecider::new(vec![])),
+        SplitConfig::default(),
+    );
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(
+        text_a(&planner.requests()[0]),
+        "Goal: test goal\n\nSo far:\nNothing yet."
+    );
+    assert!(
+        !recorder
+            .events()
+            .iter()
+            .any(|event| matches!(event, agent_types::TraceEvent::GoalRestated { .. })),
+        "a run without corrections never restates the goal"
     );
 }
 
