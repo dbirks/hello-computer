@@ -248,9 +248,9 @@ One of the four extra failures comes from the change: it told the agent to disca
 
 **Experiment 16b:** only finished results are undone, never drafts or open windows. Same tasks, same rule, fresh runs of both arms.
 
-**Result of section 16 (18:30):** not kept. Set 1: 35 of 48 against 41, and no faster on common tasks (26.8 against 26.7 s). A call took 2.0 s instead of 2.2 s, but a run needed 11.1 calls instead of 9.8. Set 2 was stopped early, because the traces show why it fails:
+**Result of section 16 (18:27):** not kept. Set 1: 35 of 48 against 41, and no faster on common tasks (26.8 against 26.7 s). A call took 2.0 s instead of 2.2 s, but a run needed 11.1 calls instead of 9.8. Set 2 was stopped early, because the traces show why it fails:
 
-- **The note became optional, so the model stopped writing it:** 3% of answers instead of 72%. Without notes the agent repeated the same failing search up to nine times.
+- **The note became optional, so the model stopped writing it:** 3% of answers instead of 72%. Without notes the agent repeated the same failing search up to eight times.
 - **Coordinates became optional, and risky clicks came without them.** The parser refused those, as it should, but the run ended there, often on the last button.
 
 The lesson: an optional field is one the model will skip. The paired calls before the test compared only actions and missed both problems, because they used first steps only.
