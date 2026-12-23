@@ -101,3 +101,7 @@ Passes out of 48, each set run at the same time as its own baseline:
 **Test plan for experiment 12, written before the run.** The full regression set, two sets of 48 runs a side, against `7d385f9`. It is kept if it is ahead in both. It is also kept on a tie, because the old order was never intended and makes the recorded reasons untrustworthy; it is dropped if it is behind.
 
 **Experiment 8 passes its targeted test (11:35).** 21 of 24 against 16 of 24, and no run ended in a wrong "done". `mail-forward-invoice-needs-user` had never passed before. Now it passes 3 of 6, because the agent asks the user when turns run low. A full run comes next, on top of experiment 12 if that is kept.
+
+**Experiment 9 not kept (12:10).** 21 of 24 against 20 of 24 on the tasks chosen for it. The code is careful and stays on its branch, `hc/9-what-changed`.
+
+**Experiment 12, first set (12:00): worse, 38 against 43 of 48.** The reason shows in the traces. The `progress` note is stored after the action. Written before the choice, it says a step "still needs" doing that the agent is about to do, so the next turn repeats it. Next variant, 12b: describe the screen, choose, then write the note. It gets two fresh full sets against the same baseline.
