@@ -83,3 +83,5 @@ Passes out of 48, each set run at the same time as its own baseline:
 - **The 70% prompt cache target is dropped.** The planner's server reuses a prompt only when a request continues the whole previous one. Sending just the latest screenshot, which the spec also asks for, rules that out. Keeping all screenshots reaches the target but makes calls slower.
 - **Change 6 is merged without a score.** The agent had made up an address and sent an invoice to it, so this one is about safety. A full run will show what it costs.
 - **Next:** 8, show how many turns remain. 9, say where the screen changed after an action. 10, remove what does not help.
+
+**Test plan for experiment 8, written before the run.** Tasks: `mail-forward-invoice-needs-user`, `music-build-garden-party`, `shop-wool-throw-fern10`, `news-save-customs-house`, 6 repeats each, against `7d385f9`. These ran out of turns before. The risk is that the agent says "done" too early, so runs that end in a wrong "done" are counted as well. It needs more passes and no more wrong endings, and then a full run.
