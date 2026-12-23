@@ -99,3 +99,22 @@ Worker notes:
 - **serve (Qwen):** 21 passing tests, but review found that Cancel during a change of goal stopped the old run and still started the new one. Tests written by the author of the code did not cover it.
 - **Crash dumps:** 13 more from the UI container, deleted. Still open.
 
+## Valen goes live, and the service and UI land (05:26, 23 December)
+
+- **Valen grounds as well as Mistral and is about three times faster:** 98.7% of 374 targets (96.9 to 99.4) at a median 226 ms, against 98.4% at 749 ms. Its location confidence is useful: below 0.60 it flags 4 of its 5 misses and 23 of 369 correct answers. Mistral's own confidence flags none of its misses at any threshold up to 0.70. Both Gemini and I had doubted the two-model design; this is a reason to test it properly.
+- **agent serve, agent-mcp and the desktop window are on `main`.** CI is green through `f768337`.
+
+What review caught that passing tests did not, all from Qwen4 workers:
+
+| Piece | Problem | Consequence |
+|---|---|---|
+| serve | Cancel did not clear a queued replacement goal | The agent would start work the user had just cancelled |
+| serve | A run that could not start was only logged | The window would sit there with no explanation |
+| desktop UI | Commands were replayed after a reconnect | An old "Go ahead" could approve a different question |
+| desktop UI | A message could arrive between checking the queue and storing the waker | The window could show an old state |
+| serve and UI | X11 only; UI and MCP server fell back to a socket in `/tmp` | No use on a Wayland desktop; another user could plant a socket |
+
+The pattern: Qwen4 fixes a precisely described fault well, with a test that fails without the fix, but rarely looks for races and safety problems unprompted. Review of anything with concurrency or approvals has to be done by reading, not by running the tests.
+
+Orchestrator mistakes in this stretch: accepting benchmark tasks without proof they can be done, a job rule that no node could satisfy, a wrong reading of the scorecard (`model` instead of `planner_model`), and seeing five holdout file names.
+
