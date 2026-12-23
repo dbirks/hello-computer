@@ -1,0 +1,9 @@
+{
+  "name": "hello-computer-gnome-extension",
+  "private": true,
+  "type": "module",
+  "description": "GNOME Shell companion extension. This file exists so Node treats lib.js as an ES module for the tests; GNOME Shell ignores it.",
+  "scripts": {
+    "test": "node --test lib.test.mjs"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "uuid": "hello-computer@dbirks.github.io",
+  "name": "Hello Computer",
+  "description": "Companion overlay for the hello-computer desktop agent: shows where it acts, pins the pill window, and reports the active window over D-Bus.",
+  "shell-version": ["49", "50", "51"],
+  "url": "https://github.com/dbirks/hello-computer"
+}
