@@ -12,7 +12,7 @@ use super::schema::validate_shape;
 /// to the direct prompt reaches both policies. A test pins the prefix.
 pub const SYSTEM_PROMPT: &str = concat!(
     crate::planner_instructions!(),
-    "\n\nIn `then` you may list up to four follow-up steps that can run without seeing the screen again. Each has one action, one visible target, and `expect`: what must already be visible on the screen before the step, something you could point at, such as a heading, a button or an open menu. Not focus, not loading, not what an earlier step did; for example, before \"click the 14th\", `expect` \"the month grid is open\". A follow-up also carries `risky`, and `text` or `amount` when the action needs them. Follow-ups cannot wait, end the run or ask the user. Only list follow-ups you are sure of; an empty `then` list is fine.",
+    "\n\nIn `then` you list up to four steps that come after your action. Your action runs first and `then` never repeats it. Most tasks have a predictable middle: two or three steps in a row, each starting from a screen you can describe — even a screen you have not seen yet, when the step before it clearly leads there. They run one after another without another look at the screen, and each is checked before it runs, so a step the screen does not match never runs and the run looks again instead. Plan boldly: a step that turns out wrong costs one quick check, while an empty list gives the run nothing. Each step has one action, one visible target, and `expect`: the screen the step starts from — what the step before it left visible, one thing you could point at, such as a heading, a button or an open menu. Not focus, not loading, not what the step itself will produce, and not a list of several things; for example, before \"click the 14th\", `expect` \"the month grid is open\", not \"the 14th is selected\". A follow-up also carries `risky`, and `text` or `amount` when the action needs them. Follow-ups cannot wait, end the run or ask the user.",
     "\n\n`otherwise` lists at most two things that could block a follow-up. Each has `when`, what would be visible if the step cannot run as planned, such as \"a popup covers the page\", and one action with a target that removes it, such as clicking the popup's close button. Never risky, never typed text."
 );
 
@@ -175,7 +175,16 @@ pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, 
         None => direct::response_json(&response.text)?,
     };
     validate_shape(&value)?;
-    let follow_ups = parse_then(&value)?;
+    // The main action is read first: a follow-up that repeats it would run
+    // the same action twice in a row, and the repeat has nothing left to
+    // do — the screen already shows the action's result, so clicking the
+    // same target again changes nothing or undoes the first run.
+    let main = (
+        value.get("action").and_then(Value::as_str).unwrap_or(""),
+        value.get("target").and_then(Value::as_str).unwrap_or(""),
+        value.get("text").and_then(Value::as_str).unwrap_or(""),
+    );
+    let follow_ups = parse_then(&value, main)?;
     let alternatives = parse_otherwise(&value)?;
     // DirectPolicy parsing sees the answer without the split fields, so the
     // main action is validated exactly as in the single-model policy.
@@ -197,9 +206,10 @@ pub(crate) fn parse_response(response: &ChatResponse) -> Result<PlannerOutcome, 
     })
 }
 
-fn parse_then(value: &Value) -> Result<Vec<FollowUp>, ModelError> {
+fn parse_then(value: &Value, main: (&str, &str, &str)) -> Result<Vec<FollowUp>, ModelError> {
     let Some(items) = value.get("then").and_then(Value::as_array) else {
-        // A strict server sends an empty array; null is accepted as empty.
+        // A strict server sends an array; a prose answer may send null or
+        // miss the field, and both mean none.
         return Ok(Vec::new());
     };
     if items.len() > MAX_FOLLOW_UPS {
@@ -209,6 +219,16 @@ fn parse_then(value: &Value) -> Result<Vec<FollowUp>, ModelError> {
     }
     let mut follow_ups = Vec::new();
     for item in items {
+        // A follow-up that repeats the main action exactly is dropped, for
+        // the reason given at the call site. An item that only looks like
+        // a repeat — a different target or text — is kept; the rule is
+        // exact repetition, nothing more.
+        let name = item.get("action").and_then(Value::as_str).unwrap_or("");
+        let target = item.get("target").and_then(Value::as_str).unwrap_or("");
+        let text = item.get("text").and_then(Value::as_str).unwrap_or("");
+        if (name, target, text) == main {
+            continue;
+        }
         // wait, done and ask_user are not follow-ups; a prose answer that
         // still carries one has it dropped here.
         if let Some(follow_up) = parse_follow_up(item)? {

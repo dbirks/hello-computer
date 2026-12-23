@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 /// The exact follow-up and alternative sentences appended to the
 /// DirectPolicy prompt. The test pins them so the split prompt cannot drift
 /// from the direct one.
-const FOLLOW_UP_SENTENCES: &str = "In `then` you may list up to four follow-up steps that can run without seeing the screen again. Each has one action, one visible target, and `expect`: what must already be visible on the screen before the step, something you could point at, such as a heading, a button or an open menu. Not focus, not loading, not what an earlier step did; for example, before \"click the 14th\", `expect` \"the month grid is open\". A follow-up also carries `risky`, and `text` or `amount` when the action needs them. Follow-ups cannot wait, end the run or ask the user. Only list follow-ups you are sure of; an empty `then` list is fine.\n\n`otherwise` lists at most two things that could block a follow-up. Each has `when`, what would be visible if the step cannot run as planned, such as \"a popup covers the page\", and one action with a target that removes it, such as clicking the popup's close button. Never risky, never typed text.";
+const FOLLOW_UP_SENTENCES: &str = "In `then` you list up to four steps that come after your action. Your action runs first and `then` never repeats it. Most tasks have a predictable middle: two or three steps in a row, each starting from a screen you can describe — even a screen you have not seen yet, when the step before it clearly leads there. They run one after another without another look at the screen, and each is checked before it runs, so a step the screen does not match never runs and the run looks again instead. Plan boldly: a step that turns out wrong costs one quick check, while an empty list gives the run nothing. Each step has one action, one visible target, and `expect`: the screen the step starts from — what the step before it left visible, one thing you could point at, such as a heading, a button or an open menu. Not focus, not loading, not what the step itself will produce, and not a list of several things; for example, before \"click the 14th\", `expect` \"the month grid is open\", not \"the 14th is selected\". A follow-up also carries `risky`, and `text` or `amount` when the action needs them. Follow-ups cannot wait, end the run or ask the user.\n\n`otherwise` lists at most two things that could block a follow-up. Each has `when`, what would be visible if the step cannot run as planned, such as \"a popup covers the page\", and one action with a target that removes it, such as clicking the popup's close button. Never risky, never typed text.";
 
 struct ScriptedDecider {
     results: Mutex<std::collections::VecDeque<Result<DecisionResponse, ModelError>>>,
@@ -940,6 +940,47 @@ async fn wait_done_and_ask_user_are_dropped_from_the_follow_ups() {
         result,
         Err(ModelError::BadResponse(message)) if message.contains("target cannot be empty")
     ));
+}
+
+#[tokio::test]
+async fn a_follow_up_that_repeats_the_main_action_is_dropped() {
+    // The planner sometimes lists its own action as the first follow-up.
+    // By the time the follow-ups run the action has already run, so the
+    // exact repeat has nothing left to do: the parser drops it, and the
+    // chain continues with the step that was meant to follow it.
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        click_answer(json!([
+            follow_up("click", "target"),
+            follow_up("click", "the other target"),
+        ])),
+        done_answer(),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![pass()]));
+    let mut policy = SplitPolicy::new(planner.clone(), decider.clone(), SplitConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = window();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 1, None), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, Step::Act { .. }), "the main action runs");
+    let last = changed_click();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, &window, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    // The repeat is gone: one follow-up runs, at the decider's point, and
+    // it is step 1 of 1 rather than 1 of 2.
+    assert_eq!(
+        act_point(&step),
+        Some(NormPoint::new(0.25, 0.75)),
+        "the kept follow-up must run, got {step:?}"
+    );
+    assert_eq!(note_of(&step).as_deref(), Some("Follow-up step 1 of 1."));
+    assert_eq!(decider.requests().len(), 1);
+    assert!(escalations(&recorder).is_empty());
 }
 
 #[tokio::test]
@@ -1932,7 +1973,7 @@ fn split_schema_expected() -> Value {
     // top-level answer keeps its order and the planner's two additions
     // only extend it.
     schema["properties"]["otherwise"] = json!({
-        "type": ["array", "null"],
+        "type": "array",
         "maxItems": 2,
         "items": {
             "type": "object",
@@ -1952,14 +1993,14 @@ fn split_schema_expected() -> Value {
         }
     });
     schema["properties"]["then"] = json!({
-        "type": ["array", "null"],
+        "type": "array",
         "maxItems": 4,
         "items": {
             "type": "object",
             "properties": {
                 "expect": {
                     "type": "string",
-                    "description": "What must already be visible on the screen before this step: something you could point at, such as a heading, a button or an open menu."
+                    "description": "The screen this step starts from: what the step before it left visible, one thing you could point at, such as a heading, a button or an open menu; never what this step itself will produce."
                 },
                 "action": {
                     "type": "string",

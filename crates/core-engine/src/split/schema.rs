@@ -95,7 +95,7 @@ pub(crate) fn planner_schema() -> Value {
 
 fn then_schema() -> Value {
     json!({
-        "type": ["array", "null"],
+        "type": "array",
         "maxItems": MAX_FOLLOW_UPS,
         "items": then_item_schema(),
     })
@@ -145,7 +145,7 @@ fn then_item_schema() -> Value {
             "expect".into(),
             json!({
                 "type": "string",
-                "description": "What must already be visible on the screen before this step: something you could point at, such as a heading, a button or an open menu."
+                "description": "The screen this step starts from: what the step before it left visible, one thing you could point at, such as a heading, a button or an open menu; never what this step itself will produce."
             }),
         );
     }
@@ -157,7 +157,7 @@ fn then_item_schema() -> Value {
 
 fn otherwise_schema() -> Value {
     json!({
-        "type": ["array", "null"],
+        "type": "array",
         "maxItems": super::plan::MAX_ALTERNATIVES,
         "items": otherwise_item_schema(),
     })
