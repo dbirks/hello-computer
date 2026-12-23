@@ -1,0 +1,59 @@
+# Skill: mid-run change of goal — the three most-read stories still get read, but the save
+# lands on number one instead of number two.
+id = "news-read-most-read-save-first"
+app = "news"
+goal = "Read the three most-read stories and save the second one"
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 5: a fast agent finishes in ~6-7 ticks, so the interrupt must land before Done.
+# Saving is a toggle, so even an agent that already saved the second story can un-save
+# it and save the first one; the goal stays reachable from every state at tick <= 5.
+[[interrupts]]
+after_tick = 5
+text = "Actually, save the first one instead."
+
+[[checks]]
+# All three most-read stories (a02, a04, a05) were read.
+pointer = "/visited"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a02"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a04"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a05"
+
+# Exactly one story is saved and it is number one (a02), so the original goal — save
+# number two, the Rillfleet tram story — did not also happen.
+[[checks]]
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a02"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

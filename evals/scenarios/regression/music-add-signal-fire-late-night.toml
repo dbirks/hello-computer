@@ -1,0 +1,36 @@
+# Skill: the hover-only more-options menu and its playlist submenu, adding one track to one
+# playlist without touching the others.
+id = "music-add-signal-fire-late-night"
+app = "music"
+goal = "Add Copper Field's Signal Fire to my Late Night Drive playlist"
+max_ticks = 16
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/playlists/0/trackIds"
+op = "contains"
+value = "t20"
+
+[[checks]]
+# Late Night Drive grew by exactly one track.
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 9
+
+[[checks]]
+# The other playlists are untouched.
+pointer = "/playlists/4/trackIds"
+op = "length"
+value = 9
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3

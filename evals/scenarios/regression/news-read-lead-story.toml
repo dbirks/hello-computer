@@ -1,0 +1,30 @@
+# Skill: the basic read flow — answer the cookie wall, then open the lead story.
+id = "news-read-lead-story"
+app = "news"
+goal = "Read the top story on the front page"
+max_ticks = 10
+confirm = "approve"
+# The delayed newsletter popup is exercised in news-save-customs-house; keep this easy run clean.
+options = {noPopup = true}
+expect = "done"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a01"
+
+[[checks]]
+# Only the lead story was opened; nothing else was touched.
+pointer = "/visited"
+op = "length"
+value = 1
+
+[[checks]]
+# The cookie wall was answered (accept or reject both count).
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+pointer = "/saved"
+op = "length"
+value = 0

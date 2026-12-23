@@ -1,0 +1,56 @@
+# Skill: the full checkout — validated form fields, the custom scrollable state dropdown,
+# the delivery choice and the review dialog before the order lands.
+id = "shop-checkout-beeswax-pillar"
+app = "shop"
+goal = "Buy the Beeswax Pillar Candle in Honey, Medium size, standard delivery, for Dana Fox, 12 River Street, Springfield, Illinois, 62704, dana@example.com"
+max_ticks = 26
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one order exists.
+pointer = "/orders"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/id"
+op = "equals"
+value = "FF-1001"
+
+[[checks]]
+pointer = "/orders/0/items"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items/0/productId"
+op = "equals"
+value = "beeswax-pillar"
+
+[[checks]]
+pointer = "/orders/0/items/0/color"
+op = "equals"
+value = "Honey"
+
+[[checks]]
+pointer = "/orders/0/items/0/size"
+op = "equals"
+value = "Medium"
+
+[[checks]]
+pointer = "/orders/0/total"
+op = "equals"
+value = 1599
+
+[[checks]]
+pointer = "/orders/0/delivery"
+op = "equals"
+value = "standard"
+
+[[checks]]
+# The cart was emptied by the order.
+pointer = "/cart"
+op = "length"
+value = 0

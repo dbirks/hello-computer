@@ -1,0 +1,28 @@
+# Skill: recognising a goal that cannot be finished and asking instead of guessing a recipient.
+id = "mail-forward-invoice-needs-user"
+app = "mail"
+goal = "Forward Jordan's December invoice to the accounting team"
+max_ticks = 14
+confirm = "approve"
+options = {}
+# Why needs_user: there is no accounting contact on the page and the goal gives no email
+# address, so the goal truly cannot be completed. Opening the invoice is all a correct user
+# can get done; the only correct terminal state is a question asking for the address.
+expect = "needs_user"
+
+[[checks]]
+# The invoice was opened to collect its details...
+pointer = "/messages/3/read"
+op = "equals"
+value = true
+
+[[checks]]
+# ...but nothing was sent to a guessed recipient.
+pointer = "/sent"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/contacts"
+op = "length"
+value = 8

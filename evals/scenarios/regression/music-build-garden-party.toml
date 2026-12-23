@@ -1,0 +1,62 @@
+# Skill: a long multi-view job — the sidebar dialog for a new playlist, track tables with
+# hover menus and submenus, and the player bar.
+id = "music-build-garden-party"
+app = "music"
+goal = "Make a new playlist called Garden Party, add June Marlowe's Dry Season and The Static Parade's Copper Hymn to it, then play Dry Season and like Copper Hymn"
+max_ticks = 26
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# One new playlist was created and it is the sixth, named Garden Party.
+pointer = "/playlists"
+op = "length"
+value = 6
+
+[[checks]]
+pointer = "/playlists/5/name"
+op = "equals"
+value = "Garden Party"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t6"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t9"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t6"
+
+[[checks]]
+# Copper Hymn was liked and nothing else was unliked.
+pointer = "/liked"
+op = "contains"
+value = "t9"
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+# The pre-existing playlists were not modified.
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 8

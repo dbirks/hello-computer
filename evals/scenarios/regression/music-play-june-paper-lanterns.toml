@@ -1,0 +1,29 @@
+# Skill: two tracks share the title "Paper Lanterns" — the June Marlowe one (t7) must play,
+# not the Glass Coyote one (t3), via the hover-only play button.
+id = "music-play-june-paper-lanterns"
+app = "music"
+goal = "Play June Marlowe's Paper Lanterns"
+max_ticks = 14
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t7"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3

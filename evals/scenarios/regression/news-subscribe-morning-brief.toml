@@ -1,0 +1,33 @@
+# Skill: the newsletter popup that appears after the cookie wall, including its email validation.
+id = "news-subscribe-morning-brief"
+app = "news"
+goal = "Sign up for the morning brief with reader@example.com"
+max_ticks = 14
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/newsletter"
+op = "equals"
+value = "reader@example.com"
+
+[[checks]]
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# No article was opened and nothing saved on the way.
+pointer = "/saved"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/visited"
+op = "length"
+value = 0

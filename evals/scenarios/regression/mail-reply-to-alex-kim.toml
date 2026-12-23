@@ -1,0 +1,49 @@
+# Skill: telling the two Alexes apart — the reply goes to Alex Kim, not Alex Moreno.
+id = "mail-reply-to-alex-kim"
+app = "mail"
+goal = "Reply to Alex's lunch email and say noon works and you'll be at the noodle place"
+max_ticks = 18
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one message goes out, so the wrong Alex received nothing.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "alex@example.com"
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "not_contains"
+value = "amoreno@example.com"
+
+[[checks]]
+pointer = "/sent/0/replyTo"
+op = "equals"
+value = "m2"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "noon"
+
+[[checks]]
+pointer = "/messages/1/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/0/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

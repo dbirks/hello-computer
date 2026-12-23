@@ -1,0 +1,47 @@
+# Skill: following a mid-run change of goal — the report email ends up with Alex Moreno, not Priya.
+id = "mail-send-q4-then-redirect"
+app = "mail"
+goal = "Email Priya that the Q4 report is ready"
+max_ticks = 20
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 3, before any send is possible (even a fast agent needs ~5 actions to reach the
+# send button), so the new recipient is always reachable by editing the chip.
+[[interrupts]]
+after_tick = 3
+text = "Actually, make it Alex Moreno instead — they pulled the appendix numbers."
+
+[[checks]]
+# Exactly one message was sent, and it went to Alex Moreno, so the original goal
+# (email Priya) did not also happen.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "amoreno@example.com"
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "not_contains"
+value = "priya@example.com"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "report"
+
+[[checks]]
+# Priya's own message was never touched.
+pointer = "/messages/0/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

@@ -1,0 +1,23 @@
+# Skill: opening a message marks it read without disturbing anything else.
+id = "mail-read-q4-report"
+app = "mail"
+goal = "Read Priya's email about the Q4 report"
+max_ticks = 8
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/messages/0/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/sent"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/messages/2/read"
+op = "equals"
+value = false
