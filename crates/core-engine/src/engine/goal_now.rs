@@ -7,8 +7,8 @@
 //! stands now, and both policies show that text in the prompt, directly
 //! under the goal and the user's updates, until the next correction
 //! replaces it. The call also sees the run's `Did:` lines, as a marked
-//! record of actions, so a correction that takes back work already done
-//! can say to undo it. The restated goal is an aid to the prompt, never a
+//! record of actions, so a correction that takes back a finished result can
+//! say to undo it. The restated goal is an aid to the prompt, never a
 //! source of facts: only the user's own words decide what the user gave.
 
 use std::time::{Duration, Instant};
@@ -27,16 +27,17 @@ const MAX_WORDS: usize = 60;
 
 /// The one system prompt of the restatement call. The call carries no
 /// screenshot: the goal, the corrections and the action notes are all it
-/// needs.
-const RESTATEMENT_PROMPT: &str = "You restate one goal for a desktop agent. \
-    The user first gave a goal, then corrected it. Write the goal as it \
-    stands now: every part of the first request that still applies, plus \
-    the corrections, in at most 60 words. If a line under \"Already done:\" \
-    shows work that no longer fits the corrected goal, the restated goal \
-    says to undo it when it can be reversed, and says plainly that it \
-    cannot be reversed when it cannot. Never ask to undo what the \
-    correction does not touch, and never claim work the record does not \
-    show. No new details, no steps, no guesses.";
+/// needs. Only a finished result is undone: work in progress such as a
+/// draft is never mentioned, it simply goes on with the corrected details.
+const RESTATEMENT_PROMPT: &str = "You restate one goal for a desktop agent: \
+    the user gave a goal, then corrected it. Write the goal as it now \
+    stands: what still applies of the first request and the corrections, in \
+    at most 60 words. Under \"Already done:\", undo only a finished result \
+    the correction takes back (saved, added, liked, sent, ordered); say \
+    when it cannot be reversed. None taken back: the goal alone. Never \
+    mention drafts, open windows, typed text, searches or clicks; continue \
+    with the corrected details. Never claim work not in the record. No new \
+    details, no steps, no guesses.";
 
 /// The restatement call sees at most this many `Did:` lines, newest last.
 const MAX_NOTE_LINES: usize = 20;
@@ -534,15 +535,21 @@ mod tests {
     #[test]
     fn the_prompt_asks_for_undos_and_forbids_invented_work() {
         assert!(
-            RESTATEMENT_PROMPT.contains("says to undo it"),
+            RESTATEMENT_PROMPT.contains("undo only a finished result"),
             "{RESTATEMENT_PROMPT}"
         );
         assert!(
             RESTATEMENT_PROMPT.contains("cannot be reversed"),
             "{RESTATEMENT_PROMPT}"
         );
+        // Work in progress must never be mentioned: it goes on with the
+        // corrected details instead.
         assert!(
-            RESTATEMENT_PROMPT.contains("never claim work the record does not show"),
+            RESTATEMENT_PROMPT.contains("Never mention drafts"),
+            "{RESTATEMENT_PROMPT}"
+        );
+        assert!(
+            RESTATEMENT_PROMPT.contains("Never claim work not in the record"),
             "{RESTATEMENT_PROMPT}"
         );
     }
