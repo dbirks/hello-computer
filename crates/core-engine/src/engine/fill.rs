@@ -12,9 +12,8 @@ use agent_types::{
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
-    RunIo, RunState,
     action::{ActionOutcome, perform_typing, typing_control},
-    failed,
+    state::{RunIo, RunState, failed},
 };
 
 /// The combos a fill needs. Built directly because they are fixed: parsing a

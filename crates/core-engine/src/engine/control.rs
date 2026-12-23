@@ -7,7 +7,7 @@ use agent_types::{
 };
 use tokio::sync::{broadcast, mpsc};
 
-use super::{CommandEffect, RunIo, RunState, failed};
+use super::state::{CommandEffect, RunIo, RunState, failed};
 use crate::screen_diff::changed_fraction;
 
 #[derive(Clone, Copy)]

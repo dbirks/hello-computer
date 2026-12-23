@@ -6,10 +6,9 @@ use agent_types::{Action, DesktopBackend, SessionCommand, SessionStatus, Takeove
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
-    CommandEffect, RunIo, RunState,
     control::{apply_command, apply_takeover, wait_for_duration},
-    failed,
     fill::perform_fill,
+    state::{CommandEffect, RunIo, RunState, failed},
 };
 
 pub(crate) enum ActionOutcome {
