@@ -256,3 +256,9 @@ One of the four extra failures comes from the change: it told the agent to disca
 The lesson: an optional field is one the model will skip. The paired calls before the test compared only actions and missed both problems, because they used first steps only.
 
 **Experiment 10b:** note and coordinates are required again, and `seen` has no word limit. Only `text`, `replace`, `submit`, `amount` and `why_risky` may be left out. Same rule: faster on common tasks and at most 2 of 96 passes behind.
+
+## 18. Say when a click repeats an earlier one, planned (23 December 2026, 18:52)
+
+Several failed runs repeat an action because nothing on the screen shows that it worked (one song was queued five times). Experiment 17 adds one sentence to the note of a click that repeats an earlier one: same place, same target, and the screen before both clicks looks the same. No prompt rule, nothing blocked. A first version without the screen comparison fired in 38% of old runs, often wrongly; this one fires in 15% of passed runs and 38% of failed ones.
+
+**Test:** all 16 tasks, 3 repeats, two sets, side by side with main (`bdd833f`), and the queue-and-like correction task 5 times. **Kept if** it passes more than main over both sets together, is behind in neither, and does not lose the correction task. An equal result means not kept: code has to earn its place.
