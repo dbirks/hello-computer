@@ -1,0 +1,238 @@
+// Test fixtures use unwrap to keep the assertions readable.
+#![allow(clippy::unwrap_used)]
+
+use agent_types::{
+    Action, ModelError, SessionCommand, SessionEvent, SessionStatus, TraceEvent, Usage,
+};
+use tokio::sync::{broadcast, mpsc};
+
+use super::{FailureClass, UserPlan, classify_reason, play_user, shard_filter, unit_in_shard};
+
+/// Builds each `ModelError` variant, formats it the way the engine does
+/// ("model failed after one retry: {error}"), and checks the class.
+#[test]
+fn each_model_error_variant_classes_correctly() {
+    let cases = [
+        // Transport covers connection errors and timeouts: infrastructure.
+        (
+            ModelError::Transport("connection refused".into()),
+            FailureClass::Infra,
+        ),
+        (
+            ModelError::Transport("operation timed out".into()),
+            FailureClass::Infra,
+        ),
+        // HTTP statuses, including rate limits: infrastructure.
+        (
+            ModelError::Status {
+                status: 429,
+                body: "slow down".into(),
+            },
+            FailureClass::Infra,
+        ),
+        (
+            ModelError::Status {
+                status: 503,
+                body: "unavailable".into(),
+            },
+            FailureClass::Infra,
+        ),
+        // A model that answers with unusable output twice is the agent's fault.
+        (
+            ModelError::BadResponse("not JSON".into()),
+            FailureClass::Agent,
+        ),
+        (
+            ModelError::Unsupported("no bbox here".into()),
+            FailureClass::Agent,
+        ),
+    ];
+    for (error, expected) in cases {
+        let reason = format!("model failed after one retry: {error}");
+        assert_eq!(classify_reason(&reason), expected, "{reason}");
+    }
+}
+
+#[test]
+fn engine_and_desktop_failures_class_correctly() {
+    // The engine's own budget and progress failures are the agent's.
+    assert_eq!(
+        classify_reason("maximum ticks reached"),
+        FailureClass::Agent
+    );
+    assert_eq!(
+        classify_reason("three no-progress escalations in a row"),
+        FailureClass::Agent
+    );
+    // Desktop I/O problems are the environment's.
+    assert_eq!(
+        classify_reason("screen capture failed: no shm"),
+        FailureClass::Infra
+    );
+    assert_eq!(
+        classify_reason("desktop action failed: XTEST gone"),
+        FailureClass::Infra
+    );
+}
+
+#[test]
+fn shard_filter_parses_and_rejects_bad_values() {
+    assert_eq!(shard_filter(None, None).unwrap(), None);
+    assert_eq!(
+        shard_filter(Some("1".into()), Some("3".into())).unwrap(),
+        Some((1, 3))
+    );
+    assert!(shard_filter(Some("1".into()), Some("0".into())).is_err());
+    assert!(shard_filter(Some("3".into()), Some("3".into())).is_err());
+    assert!(shard_filter(Some("x".into()), Some("3".into())).is_err());
+    assert!(shard_filter(Some("1".into()), None).is_err());
+    assert!(shard_filter(None, Some("3".into())).is_err());
+}
+
+#[test]
+fn units_are_split_by_modulo() {
+    assert!(unit_in_shard(0, None) && unit_in_shard(7, None));
+    // Units 1 and 4 belong to shard 1 of 3; units 0, 3 to shard 0.
+    assert!(unit_in_shard(1, Some((1, 3))) && unit_in_shard(4, Some((1, 3))));
+    assert!(!unit_in_shard(0, Some((1, 3))) && !unit_in_shard(2, Some((1, 3))));
+    assert!(unit_in_shard(2, Some((2, 3))));
+}
+
+fn action_exec(tick: u32) -> SessionEvent {
+    SessionEvent::Trace {
+        event: TraceEvent::ActionExec {
+            tick,
+            action: Action::Wait { ms: 100 },
+            target: "something".into(),
+            took_ms: 1,
+        },
+    }
+}
+
+fn planner_response(tick: u32) -> SessionEvent {
+    SessionEvent::Trace {
+        event: TraceEvent::PlannerResponse {
+            tick,
+            text: "{}".into(),
+            latency_ms: 1,
+            usage: Usage::default(),
+        },
+    }
+}
+
+fn plan(interrupts: &[(u32, &str)]) -> UserPlan {
+    UserPlan {
+        approved: false,
+        interrupts: interrupts
+            .iter()
+            .map(|(tick, text)| (*tick, (*text).to_owned()))
+            .collect(),
+    }
+}
+
+#[tokio::test]
+async fn interrupts_fire_on_the_first_event_at_or_after_their_tick() {
+    let (events, events_rx) = broadcast::channel(16);
+    let (commands_tx, mut commands_rx) = mpsc::channel(16);
+    let handle = tokio::spawn(play_user(
+        plan(&[(2, "send it to Alex")]),
+        events_rx,
+        commands_tx,
+    ));
+
+    // Tick 1 is too early; nothing is due.
+    events.send(action_exec(1)).unwrap();
+    assert!(commands_rx.try_recv().is_err());
+    // A planner response at tick 2 is enough to fire the interrupt.
+    events.send(planner_response(2)).unwrap();
+    assert!(matches!(
+        commands_rx.recv().await,
+        Some(SessionCommand::Correct { text }) if text == "send it to Alex"
+    ));
+    events
+        .send(SessionEvent::Status {
+            status: SessionStatus::Done {
+                message: "done".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(handle.await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_skipped_tick_still_delivers_every_due_interrupt() {
+    let (events, events_rx) = broadcast::channel(16);
+    let (commands_tx, mut commands_rx) = mpsc::channel(16);
+    let handle = tokio::spawn(play_user(
+        plan(&[(1, "first"), (3, "second")]),
+        events_rx,
+        commands_tx,
+    ));
+
+    // The engine jumps from tick 0 to tick 4; both interrupts are due at once.
+    events.send(action_exec(4)).unwrap();
+    let mut received = Vec::new();
+    for _ in 0..2 {
+        match commands_rx.recv().await {
+            Some(SessionCommand::Correct { text }) => received.push(text),
+            other => panic!("expected corrections, got {other:?}"),
+        }
+    }
+    assert_eq!(received, vec!["first", "second"]);
+    events
+        .send(SessionEvent::Status {
+            status: SessionStatus::Done {
+                message: "done".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(handle.await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn interrupts_never_delivered_are_counted() {
+    let (events, events_rx) = broadcast::channel(16);
+    let (commands_tx, mut commands_rx) = mpsc::channel(16);
+    let handle = tokio::spawn(play_user(plan(&[(5, "too late")]), events_rx, commands_tx));
+
+    // The run ends at tick 2; the interrupt never fires.
+    events.send(action_exec(2)).unwrap();
+    events
+        .send(SessionEvent::Status {
+            status: SessionStatus::Done {
+                message: "done".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(handle.await.unwrap(), 1);
+    assert!(commands_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn confirmations_follow_the_scenario_policy() {
+    let (events, events_rx) = broadcast::channel(16);
+    let (commands_tx, mut commands_rx) = mpsc::channel(16);
+    let mut user_plan = plan(&[]);
+    user_plan.approved = true;
+    let handle = tokio::spawn(play_user(user_plan, events_rx, commands_tx));
+
+    events
+        .send(SessionEvent::Status {
+            status: SessionStatus::AwaitingConfirmation {
+                question: "Confirm?".into(),
+            },
+        })
+        .unwrap();
+    assert!(matches!(
+        commands_rx.recv().await,
+        Some(SessionCommand::Confirm { approved: true })
+    ));
+    events
+        .send(SessionEvent::Status {
+            status: SessionStatus::Done {
+                message: "done".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(handle.await.unwrap(), 0);
+}

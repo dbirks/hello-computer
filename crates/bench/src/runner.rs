@@ -1,0 +1,707 @@
+//! Drives scenarios against the sandbox: reset, tab, engine, simulated user, oracle.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use agent_types::{
+    DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
+    config::Config,
+};
+use anyhow::{Context, Result, anyhow, bail};
+use core_engine::{DirectPolicy, Engine};
+use flight_recorder::FileRecorder;
+use model_clients::planner::ChatClient;
+use os_backend::x11::X11Backend;
+use tokio::sync::{broadcast, mpsc};
+
+use crate::{
+    ops::evaluate_all,
+    sandbox::Sandbox,
+    scenario::{Confirm, ExpectedStatus, Scenario},
+    scorecard::RunResult,
+};
+
+/// One attempt may never run longer than this; past it the attempt is
+/// infrastructure, aborted, and retried once.
+const ENGINE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+
+#[derive(Debug)]
+pub struct RunOptions {
+    pub scenarios_dir: PathBuf,
+    pub only: Vec<String>,
+    pub repeats: u32,
+    pub label: String,
+    pub out: Option<PathBuf>,
+    pub config_path: Option<PathBuf>,
+    pub hide_details: bool,
+}
+
+#[derive(Debug)]
+pub struct RunOutcome {
+    pub result: RunResult,
+    pub infra: bool,
+}
+
+/// How the engine task ended: normally, panicked, or past the time limit.
+enum EngineEnd {
+    Finished(Result<SessionStatus>),
+    TimedOut,
+}
+
+/// One scenario attempt, from reset to the written report.
+async fn attempt(
+    sandbox: &Sandbox,
+    scenario: &Scenario,
+    config: &Config,
+    runs_dir: &Path,
+    save_frames: bool,
+    repeat: u32,
+) -> Result<RunOutcome> {
+    sandbox
+        .reset(&scenario.app, &scenario.options)
+        .await
+        .context("could not reset the mock app")?;
+    let backend: Arc<dyn DesktopBackend> = Arc::new(
+        X11Backend::connect(None).map_err(|error| anyhow!("could not connect to X11: {error}"))?,
+    );
+    sandbox
+        .open_tab(&scenario.app)
+        .await
+        .context("could not open the app tab")?;
+    wait_screen_stable(backend.as_ref()).await;
+
+    let recorder = Arc::new(
+        FileRecorder::create(runs_dir, &scenario.goal)
+            .map_err(|error| anyhow!("could not create the run directory: {error}"))?,
+    );
+    let client = ChatClient::new(&config.planner)
+        .map_err(|error| anyhow!("could not build the planner client: {error}"))?;
+    let mut engine_config = config.engine.clone();
+    if let Some(max_ticks) = scenario.max_ticks {
+        engine_config.max_ticks = max_ticks;
+    }
+    let gate = RecorderGate {
+        inner: Arc::clone(&recorder),
+        save_frames,
+    };
+    let mut engine = Engine::new(
+        Arc::clone(&backend),
+        Box::new(DirectPolicy::new(Arc::new(client))),
+        Arc::new(gate),
+        engine_config,
+    );
+
+    let (commands_tx, mut commands_rx) = mpsc::channel::<SessionCommand>(16);
+    let (events, _) = broadcast::channel::<SessionEvent>(256);
+    let user_events = events.subscribe();
+    let goal = scenario.goal.clone();
+    // The simulated user only needs an owned copy of the scenario's plan.
+    let plan = UserPlan {
+        approved: scenario.confirm == Confirm::Approve,
+        interrupts: scenario
+            .interrupts
+            .iter()
+            .map(|interrupt| (interrupt.after_tick, interrupt.text.clone()))
+            .collect(),
+    };
+    let mut engine_task =
+        tokio::spawn(async move { engine.run(&goal, &mut commands_rx, &events).await });
+    let user_task = tokio::spawn(play_user(plan, user_events, commands_tx));
+
+    // A hung run must not keep clicking into the next scenario, so on timeout
+    // the engine task is aborted and awaited before this attempt returns.
+    let end = tokio::select! {
+        joined = &mut engine_task => EngineEnd::Finished(joined.map_err(anyhow::Error::new)),
+        _ = tokio::time::sleep(ENGINE_TIMEOUT) => EngineEnd::TimedOut,
+    };
+    let status = match end {
+        EngineEnd::Finished(Ok(status)) => status,
+        EngineEnd::Finished(Err(error)) => {
+            let _ = join_user(user_task).await;
+            return Err(anyhow!("engine task failed: {error}"));
+        }
+        EngineEnd::TimedOut => {
+            engine_task.abort();
+            let _ = engine_task.await;
+            let _ = join_user(user_task).await;
+            recorder.record(&TraceEvent::OracleResult {
+                passed: false,
+                detail: "attempt exceeded the time limit".into(),
+            });
+            let _ = recorder.finish(None);
+            return Ok(RunOutcome {
+                result: infra_result(
+                    &scenario.id,
+                    repeat,
+                    "timeout",
+                    "attempt exceeded the 20 minute limit",
+                    Some(recorder.run_dir()),
+                ),
+                infra: true,
+            });
+        }
+    };
+    let undelivered = join_user(user_task).await;
+
+    // Agent failures (bad output twice, stuck, out of budget) go on to the
+    // oracle; only infrastructure failures skip it.
+    if let Some(FailureClass::Infra) = classify_failure(&status) {
+        let reason = match &status {
+            SessionStatus::Failed { reason } => reason.clone(),
+            _ => String::from("failed"),
+        };
+        recorder.record(&TraceEvent::OracleResult {
+            passed: false,
+            detail: format!("infrastructure failure: {reason}"),
+        });
+        let _ = recorder.finish(None);
+        return Ok(RunOutcome {
+            result: infra_result(
+                &scenario.id,
+                repeat,
+                "failed",
+                &reason,
+                Some(recorder.run_dir()),
+            ),
+            infra: true,
+        });
+    }
+
+    let state = sandbox
+        .state(&scenario.app)
+        .await
+        .context("could not read the mock state")?;
+    let (checks_ok, failed_checks) = evaluate_all(&state, &scenario.checks);
+    let status_name = status_name(&status);
+    let status_ok = match scenario.expect {
+        ExpectedStatus::Done => status_name == "done",
+        ExpectedStatus::NeedsUser => status_name == "needs_user",
+        // With "any" the checks are the whole judge; every ending is allowed.
+        ExpectedStatus::Any => true,
+    };
+    let passed = checks_ok && status_ok;
+
+    let mut detail = if failed_checks.is_empty() {
+        format!("status {status_name}, all checks passed")
+    } else {
+        failed_checks.join("; ")
+    };
+    if undelivered > 0 {
+        // A pass or fail here means something weaker: the user's correction
+        // never reached the ledger.
+        detail.push_str(&format!("; {undelivered} interrupt(s) never delivered"));
+    }
+    recorder.record(&TraceEvent::OracleResult {
+        passed,
+        detail: detail.clone(),
+    });
+    let summary = recorder.finish(Some(passed));
+    flight_recorder::write_html_report(recorder.run_dir())
+        .context("could not write the HTML report")?;
+
+    let (planner_latencies, decider_latencies) = read_latencies(recorder.run_dir());
+    // Holdout runs hide the run directory along with the frames.
+    let run_dir = save_frames.then(|| recorder.run_dir().display().to_string());
+    Ok(RunOutcome {
+        result: RunResult {
+            scenario_id: scenario.id.clone(),
+            repeat,
+            passed,
+            infra_error: false,
+            retried: false,
+            retry_reason: None,
+            status: status_name.into(),
+            failed_checks,
+            duration_ms: summary.duration_ms,
+            ticks: summary.ticks,
+            planner_calls: summary.planner_calls,
+            escalations: summary.escalations.values().sum(),
+            repeated_mistakes: summary.repeated_mistakes,
+            interrupt_not_delivered: undelivered,
+            prompt_tokens: summary.prompt_tokens,
+            cached_tokens: summary.cached_tokens,
+            completion_tokens: summary.completion_tokens,
+            run_dir,
+            planner_latencies_ms: planner_latencies,
+            decider_latencies_ms: decider_latencies,
+            max_ledger_tokens: summary.max_ledger_tokens,
+        },
+        infra: false,
+    })
+}
+
+/// Wraps the recorder so holdout runs can skip saving frames.
+struct RecorderGate {
+    inner: Arc<FileRecorder>,
+    save_frames: bool,
+}
+
+impl Recorder for RecorderGate {
+    fn record(&self, event: &TraceEvent) {
+        self.inner.record(event);
+    }
+
+    fn frame(&self, tick: u32, frame: &agent_types::Frame, note: Option<&agent_types::Annotation>) {
+        if self.save_frames {
+            self.inner.frame(tick, frame, note);
+        }
+    }
+}
+
+/// Everything the simulated user needs, owned so it can move into a task.
+#[derive(Debug)]
+struct UserPlan {
+    approved: bool,
+    interrupts: BTreeMap<u32, String>,
+}
+
+/// Plays the scenario's user: confirms risky steps and injects interrupts.
+/// Returns how many interrupts never got delivered before the run ended.
+async fn play_user(
+    plan: UserPlan,
+    mut events: broadcast::Receiver<SessionEvent>,
+    commands: mpsc::Sender<SessionCommand>,
+) -> u32 {
+    let UserPlan {
+        approved,
+        mut interrupts,
+    } = plan;
+    let mut seen_tick = 0u32;
+    loop {
+        match events.recv().await {
+            Err(broadcast::error::RecvError::Closed) => break,
+            Err(broadcast::error::RecvError::Lagged(_)) => continue,
+            Ok(SessionEvent::Status {
+                status: SessionStatus::AwaitingConfirmation { .. },
+            }) => {
+                if commands
+                    .send(SessionCommand::Confirm { approved })
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Ok(SessionEvent::Trace {
+                event: TraceEvent::ActionExec { tick, .. },
+            })
+            | Ok(SessionEvent::Trace {
+                event: TraceEvent::PlannerResponse { tick, .. },
+            }) => {
+                seen_tick = seen_tick.max(tick);
+                // Every interrupt whose tick has been reached is due now, oldest
+                // first, so a skipped or fast tick cannot swallow one.
+                let due: Vec<u32> = interrupts
+                    .range(..=seen_tick)
+                    .map(|(after, _)| *after)
+                    .collect();
+                for after in due {
+                    let Some(text) = interrupts.remove(&after) else {
+                        continue;
+                    };
+                    if commands
+                        .send(SessionCommand::Correct { text })
+                        .await
+                        .is_err()
+                    {
+                        return interrupts.len() as u32;
+                    }
+                }
+            }
+            Ok(SessionEvent::Status { status }) if status.is_terminal() => break,
+            Ok(_) => {}
+        }
+    }
+    interrupts.len() as u32
+}
+
+/// Which kind of failure a terminal status represents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureClass {
+    /// Environment: transport, timeout, rate limit, HTTP status, desktop I/O.
+    Infra,
+    /// The agent's own failure: unusable output, stuck, or out of budget.
+    Agent,
+}
+
+/// Classifies a failed run. Only transport, timeout, rate-limit and HTTP
+/// status errors are infrastructure. The engine wraps model errors as
+/// "model failed after one retry: {error}", and `ModelError`'s Display puts
+/// transport errors under "transport error:" and HTTP statuses under
+/// "server returned"; anything else (bad response, unsupported) is the
+/// agent's failure.
+#[must_use]
+pub fn classify_reason(reason: &str) -> FailureClass {
+    if let Some(rest) = reason.strip_prefix("model failed after one retry: ") {
+        return if rest.starts_with("transport error") || rest.starts_with("server returned") {
+            FailureClass::Infra
+        } else {
+            FailureClass::Agent
+        };
+    }
+    if reason.contains("screen capture failed") || reason.contains("desktop action failed") {
+        return FailureClass::Infra;
+    }
+    FailureClass::Agent
+}
+
+/// Classifies a terminal status, if it is a failure at all.
+#[must_use]
+pub fn classify_failure(status: &SessionStatus) -> Option<FailureClass> {
+    let SessionStatus::Failed { reason } = status else {
+        return None;
+    };
+    Some(classify_reason(reason))
+}
+
+fn status_name(status: &SessionStatus) -> &'static str {
+    match status {
+        SessionStatus::Done { .. } => "done",
+        SessionStatus::NeedsUser { .. } => "needs_user",
+        SessionStatus::Failed { .. } => "failed",
+        SessionStatus::Cancelled => "cancelled",
+        SessionStatus::Idle
+        | SessionStatus::Running
+        | SessionStatus::Paused
+        | SessionStatus::AwaitingConfirmation { .. } => "running",
+    }
+}
+
+/// Polls the screen until two captures agree, for at most five seconds.
+async fn wait_screen_stable(backend: &dyn DesktopBackend) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let Ok(mut previous) = backend.capture().await else {
+        return;
+    };
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Ok(current) = backend.capture().await else {
+            return;
+        };
+        let changed = core_engine::screen_diff::changed_fraction(&previous.image, &current.image);
+        previous = current;
+        if changed < 0.002 {
+            return;
+        }
+    }
+}
+
+/// Planner and decider latencies live in the run's trace file.
+fn read_latencies(run_dir: &Path) -> (Vec<u64>, Vec<u64>) {
+    let mut planner = Vec::new();
+    let mut decider = Vec::new();
+    let Ok(text) = fs::read_to_string(run_dir.join("trace.jsonl")) else {
+        return (planner, decider);
+    };
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(event) = value.get("event").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(ms) = value.get("latency_ms").and_then(serde_json::Value::as_u64) else {
+            continue;
+        };
+        match event {
+            "planner_response" => planner.push(ms),
+            "decider_tick" => decider.push(ms),
+            _ => {}
+        }
+    }
+    (planner, decider)
+}
+
+/// Builds an infra result, keeping the run directory when one exists so the
+/// attempt can still be debugged.
+fn infra_result(
+    scenario_id: &str,
+    repeat: u32,
+    status: &str,
+    detail: &str,
+    run_dir: Option<&Path>,
+) -> RunResult {
+    let mut result = RunResult::infra(scenario_id, repeat, status, detail);
+    result.run_dir = run_dir.map(|path| path.display().to_string());
+    result
+}
+
+/// Awaits the simulated user, which exits as soon as the engine does.
+async fn join_user(handle: tokio::task::JoinHandle<u32>) -> u32 {
+    match handle.await {
+        Ok(undelivered) => undelivered,
+        Err(error) => {
+            tracing::warn!("simulated user task failed: {error}");
+            0
+        }
+    }
+}
+
+/// One attempt, retried once when it fails for infrastructure reasons. The
+/// first attempt's reason stays on the result so retries are visible.
+async fn attempt_with_retry(
+    sandbox: &Sandbox,
+    scenario: &Scenario,
+    config: &Config,
+    runs_dir: &Path,
+    save_frames: bool,
+    repeat: u32,
+) -> RunOutcome {
+    let first = attempt(sandbox, scenario, config, runs_dir, save_frames, repeat).await;
+    let needs_retry = match &first {
+        Ok(outcome) => outcome.infra,
+        // Sandbox and engine errors are infrastructure too.
+        Err(_) => true,
+    };
+    if !needs_retry {
+        return match first {
+            Ok(outcome) => outcome,
+            Err(error) => RunOutcome {
+                result: infra_result(
+                    &scenario.id,
+                    repeat,
+                    "sandbox_error",
+                    &error.to_string(),
+                    None,
+                ),
+                infra: true,
+            },
+        };
+    }
+    let first_reason = match &first {
+        Ok(outcome) => outcome
+            .result
+            .failed_checks
+            .first()
+            .cloned()
+            .unwrap_or_default(),
+        Err(error) => error.to_string(),
+    };
+    let mut outcome = match attempt(sandbox, scenario, config, runs_dir, save_frames, repeat).await
+    {
+        Ok(retry) => retry,
+        Err(retry_error) => RunOutcome {
+            result: infra_result(
+                &scenario.id,
+                repeat,
+                "sandbox_error",
+                &format!("{first_reason}; retry: {retry_error}"),
+                None,
+            ),
+            infra: true,
+        },
+    };
+    outcome.result.retried = true;
+    outcome.result.retry_reason = Some(first_reason);
+    outcome
+}
+
+/// Parses the cluster Job's SHARD_INDEX/SHARD_COUNT. Unset means every unit.
+fn shard_filter(index: Option<String>, count: Option<String>) -> Result<Option<(usize, usize)>> {
+    match (index, count) {
+        (None, None) => Ok(None),
+        (Some(index), Some(count)) => {
+            let index: usize = index
+                .parse()
+                .map_err(|_| anyhow!("SHARD_INDEX must be a number, got {index:?}"))?;
+            let count: usize = count
+                .parse()
+                .map_err(|_| anyhow!("SHARD_COUNT must be a number, got {count:?}"))?;
+            if count == 0 {
+                bail!("SHARD_COUNT must be at least 1");
+            }
+            if index >= count {
+                bail!("SHARD_INDEX {index} is not below SHARD_COUNT {count}");
+            }
+            Ok(Some((index, count)))
+        }
+        _ => bail!("SHARD_INDEX and SHARD_COUNT must be set together"),
+    }
+}
+
+fn read_shard() -> Result<Option<(usize, usize)>> {
+    shard_filter(
+        std::env::var("SHARD_INDEX").ok(),
+        std::env::var("SHARD_COUNT").ok(),
+    )
+}
+
+/// True when this (repeat, scenario) unit belongs to the shard.
+fn unit_in_shard(unit: usize, shard: Option<(usize, usize)>) -> bool {
+    shard.is_none_or(|(index, count)| unit % count == index)
+}
+
+/// The progress line for one finished unit.
+fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
+    let marker = if result.infra_error {
+        "infra"
+    } else if result.passed {
+        "pass"
+    } else {
+        "FAIL"
+    };
+    let mut line = format!(
+        "unit {unit}/{total} repeat {} {} {marker} ({} {}ms",
+        result.repeat, result.scenario_id, result.status, result.duration_ms
+    );
+    if let Some(reason) = &result.retry_reason {
+        line.push_str(&format!("; retried, first failure: {reason}"));
+    }
+    if result.interrupt_not_delivered > 0 {
+        line.push_str(&format!(
+            "; {} interrupt(s) not delivered",
+            result.interrupt_not_delivered
+        ));
+    }
+    line.push(')');
+    line
+}
+
+/// The `bench run` command: lint, then interleaved repeats over the scenarios.
+pub async fn run_command(options: RunOptions) -> Result<()> {
+    use crate::scorecard::{
+        HiddenUnit, Scorecard, compute_totals, compute_totals_units, render_table, utc_timestamp,
+    };
+
+    if std::env::var("HELLO_SANDBOX").ok().as_deref() != Some("1") {
+        bail!(
+            "bench run refuses to drive a desktop unless HELLO_SANDBOX=1; \
+             start it inside the sandbox"
+        );
+    }
+    let config_path = options
+        .config_path
+        .clone()
+        .unwrap_or_else(|| "config.toml".into());
+    if options.config_path.is_some() && !config_path.exists() {
+        bail!("config file {} does not exist", config_path.display());
+    }
+    let config =
+        Config::load(&config_path).map_err(|error| anyhow!("could not load config: {error}"))?;
+
+    let reasons = crate::lint::lint_built_in(&config);
+    if !reasons.is_empty() {
+        for reason in &reasons {
+            eprintln!("lint: {reason}");
+        }
+        bail!("lint failed; fix the prompts before running");
+    }
+
+    let mut scenarios = crate::scenario::load_scenarios(&options.scenarios_dir)?;
+    if !options.only.is_empty() {
+        scenarios.retain(|scenario| options.only.contains(&scenario.id));
+        if scenarios.is_empty() {
+            bail!("--only matched no scenario ids");
+        }
+    }
+
+    let sandbox = Sandbox::localhost()?;
+    let shard = read_shard()?;
+    let scenario_count = scenarios.len();
+    // Each (repeat, scenario) pair is one unit, in repeat-major order.
+    let total_units =
+        scenario_count * usize::try_from(options.repeats.max(1)).unwrap_or(usize::MAX);
+
+    // Holdout runs live in a temp dir that is deleted at the end, so the
+    // cluster job cannot bundle their traces, reports or summaries.
+    let temp_runs = if options.hide_details {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let path =
+            std::env::temp_dir().join(format!("bench-holdout-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&path)
+            .with_context(|| format!("could not create {}", path.display()))?;
+        Some(path)
+    } else {
+        None
+    };
+    let runs_dir = temp_runs
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(&config.recorder.dir));
+
+    let git_sha = std::env::var("GIT_SHA").unwrap_or_default();
+    let mut card = Scorecard::new(
+        &options.label,
+        &utc_timestamp(),
+        &git_sha,
+        "direct",
+        &config.planner.model,
+    );
+    card.hide_details = options.hide_details;
+    let save_frames = !options.hide_details;
+    let mut interrupted = false;
+
+    'outer: for unit in 0..total_units {
+        if !unit_in_shard(unit, shard) {
+            continue;
+        }
+        let repeat = u32::try_from(unit / scenario_count).unwrap_or(u32::MAX) + 1;
+        let scenario = &scenarios[unit % scenario_count];
+        let outcome = tokio::select! {
+            outcome = attempt_with_retry(&sandbox, scenario, &config, &runs_dir, save_frames, repeat) => outcome,
+            _ = tokio::signal::ctrl_c() => {
+                interrupted = true;
+                break 'outer;
+            }
+        };
+        if options.hide_details {
+            // A holdout run must not leak ids, goals or per-run results.
+            println!("unit {}/{} finished", unit + 1, total_units);
+            card.hidden_units.push(HiddenUnit::from(&outcome.result));
+        } else {
+            println!("{}", unit_line(unit + 1, total_units, &outcome.result));
+            card.results.push(outcome.result);
+        }
+    }
+    if interrupted {
+        eprintln!("interrupted: writing the results finished so far");
+    }
+    if let Some(path) = &temp_runs
+        && let Err(error) = fs::remove_dir_all(path)
+    {
+        tracing::warn!(
+            "could not remove holdout runs dir {}: {error}",
+            path.display()
+        );
+    }
+
+    let system_prompt_tokens =
+        u32::try_from(core_engine::direct::SYSTEM_PROMPT.chars().count() / 4).unwrap_or_default();
+    card.totals = if options.hide_details {
+        compute_totals_units(&card.hidden_units, system_prompt_tokens)
+    } else {
+        compute_totals(&card.results, system_prompt_tokens)
+    };
+    println!("{}", render_table(&card));
+    match &options.out {
+        Some(path) => {
+            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                fs::create_dir_all(parent)
+                    .with_context(|| format!("could not create {}", parent.display()))?;
+            }
+            let json = serde_json::to_vec_pretty(&card)
+                .map_err(|error| anyhow!("could not encode the scorecard: {error}"))?;
+            fs::write(path, json).with_context(|| format!("could not write {}", path.display()))?;
+            eprintln!("scorecard written to {}", path.display());
+        }
+        None => {
+            let json = serde_json::to_string_pretty(&card)
+                .map_err(|error| anyhow!("could not encode the scorecard: {error}"))?;
+            println!("{json}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

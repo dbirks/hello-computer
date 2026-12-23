@@ -1,0 +1,110 @@
+// Test fixtures use unwrap to keep the assertions readable.
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+use crate::scorecard::{RunResult, Totals};
+
+fn card(label: &str, passes: &[(&str, bool)]) -> Scorecard {
+    let mut results = Vec::new();
+    for (id, passed) in passes {
+        results.push(RunResult {
+            scenario_id: (*id).into(),
+            repeat: 1,
+            passed: *passed,
+            infra_error: false,
+            retried: false,
+            retry_reason: None,
+            status: "done".into(),
+            failed_checks: Vec::new(),
+            duration_ms: 100,
+            ticks: 1,
+            planner_calls: 1,
+            escalations: 0,
+            repeated_mistakes: 0,
+            interrupt_not_delivered: 0,
+            prompt_tokens: 10,
+            cached_tokens: 0,
+            completion_tokens: 1,
+            run_dir: None,
+            planner_latencies_ms: vec![10],
+            decider_latencies_ms: Vec::new(),
+            max_ledger_tokens: 0,
+        });
+    }
+    let totals = Totals {
+        runs: results.len() as u32,
+        ..Totals::default()
+    };
+    Scorecard {
+        label: label.into(),
+        started_at: String::new(),
+        git_sha: String::new(),
+        policy: "direct".into(),
+        planner_model: "model".into(),
+        hide_details: false,
+        results,
+        hidden_units: Vec::new(),
+        totals,
+        notes: Vec::new(),
+    }
+}
+
+#[test]
+fn seeded_generator_is_reproducible() {
+    let mut a = Rng::new(7);
+    let mut b = Rng::new(7);
+    for _ in 0..10 {
+        assert_eq!(a.next_u64(), b.next_u64());
+    }
+    assert_eq!(Rng::new(1).below(0), 0);
+}
+
+#[test]
+fn better_candidate_gets_better_verdict() {
+    let base = card("base", &[("a", false), ("b", false), ("c", false)]);
+    let cand = card("cand", &[("a", true), ("b", true), ("c", true)]);
+    let (low, high) = bootstrap_interval(&base, &cand);
+    assert!(low > 0.0 && high > 0.0, "interval {low}..{high}");
+    assert_eq!(verdict(&(low, high)), "better");
+    let out = render(&base, &cand);
+    assert!(out.contains("VERDICT: better"));
+    assert!(out.contains("better: a, b, c"));
+}
+
+#[test]
+fn worse_candidate_gets_worse_verdict() {
+    let base = card("base", &[("a", true), ("b", true)]);
+    let cand = card("cand", &[("a", false), ("b", false)]);
+    let interval = bootstrap_interval(&base, &cand);
+    assert_eq!(verdict(&interval), "worse");
+}
+
+#[test]
+fn identical_cards_have_no_clear_difference() {
+    let base = card("base", &[("a", true), ("b", false)]);
+    let cand = card("cand", &[("a", true), ("b", false)]);
+    let interval = bootstrap_interval(&base, &cand);
+    assert_eq!(verdict(&interval), "no clear difference");
+    let out = render(&base, &cand);
+    assert!(out.ends_with("VERDICT: no clear difference\n"));
+}
+
+#[test]
+fn too_many_infra_errors_refuse_a_verdict() {
+    let mut base = card("base", &[("a", true), ("b", true)]);
+    base.totals.infra_errors = 2; // 2 of 4 attempts: 50%, over the limit.
+    let cand = card("cand", &[("a", true), ("b", true)]);
+    let out = render(&base, &cand);
+    assert!(out.contains("VERDICT: refused"), "{out}");
+    assert!(!out.contains("VERDICT: better"));
+
+    base.totals.infra_errors = 0;
+    assert!(!render(&base, &cand).contains("refused"));
+}
+
+#[test]
+fn missing_shared_scenarios_give_an_empty_interval() {
+    let base = card("base", &[("a", true)]);
+    let cand = card("cand", &[("z", false)]);
+    assert_eq!(bootstrap_interval(&base, &cand), (0.0, 0.0));
+}
