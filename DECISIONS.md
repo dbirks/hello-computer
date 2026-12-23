@@ -214,3 +214,9 @@ Nearly all of the gain is on one task (11 against 5 of 24), and the second set w
 Experiment 16: the call that restates the goal also gets the agent's own action notes and says what to undo. Main passed 0 of 8 on "leave out the saving" when the save had already happened.
 
 **Test:** the six correction tasks and the two older ones, 5 repeats each, against main, side by side. **Kept if** it passes more on the two tasks that need an undo (`news-read-two-stories-drop-the-save`, `music-signal-fire-like-then-unlike`) and no fewer over the other six.
+
+## 16. Shorter prompt and answers, planned (23 December 2026, 17:32)
+
+Experiment 10 is the delete-and-simplify pass. Two statements on when to ask the user became one, and the model leaves out fields that do not apply. In 60 paired calls the answers were 20% shorter (157 to 125 tokens) and 9% faster (1,686 to 1,542 ms).
+
+**Test:** all 16 tasks, 3 repeats, two sets, side by side with main. This change is meant to simplify, not to pass more, so **it is kept if** it is faster on the common tasks and at most 2 of 96 passes behind over both sets.
