@@ -3,13 +3,26 @@
 use agent_types::ModelError;
 use serde_json::{Map, Value, json};
 
+use super::plan::MAX_FOLLOW_UPS;
 use crate::direct;
 
-/// Every key a follow-up item must carry, even when its value is null.
-const THEN_FIELDS: [&str; 6] = ["action", "target", "text", "amount", "expect", "risky"];
+/// Fields the direct answer carries that a follow-up does not: the
+/// coordinates and the progress note belong to the planner's own action.
+const FOLLOW_UP_EXCLUDED: [&str; 4] = ["seen", "progress", "x", "y"];
+
+/// The action kinds that end the run. Only a planner call that saw the
+/// current screen may end the run, so a follow-up never carries them.
+const PLANNER_ONLY_ACTIONS: [&str; 2] = ["done", "ask_user"];
+
+/// Every key a top-level answer must carry. `amount` stays out on purpose:
+/// the parser treats a missing amount as the scroll default, so prose
+/// answers may omit it.
+const TOP_LEVEL_FIELDS: [&str; 9] = [
+    "seen", "progress", "action", "target", "x", "y", "text", "risky", "then",
+];
 
 /// The DirectPolicy answer plus `then`. Strict servers need every key
-/// present, so the follow-up fields are nullable rather than optional.
+/// present, so the follow-up fields are required rather than optional.
 #[must_use]
 pub(crate) fn planner_schema() -> Value {
     let mut schema = direct::next_action_schema();
@@ -37,34 +50,55 @@ pub(crate) fn planner_schema() -> Value {
 fn then_schema() -> Value {
     json!({
         "type": ["array", "null"],
-        "maxItems": 4,
-        "items": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "enum": [
-                        "click",
-                        "double_click",
-                        "right_click",
-                        "hover",
-                        "type",
-                        "key",
-                        "scroll_down",
-                        "scroll_up",
-                        "wait"
-                    ]
-                },
-                "target": { "type": "string" },
-                "text": { "type": "string" },
-                "amount": { "type": "integer" },
-                "expect": { "type": "string" },
-                "risky": { "type": "boolean" }
-            },
-            "required": ["action", "target", "text", "amount", "expect", "risky"],
-            "additionalProperties": false
-        }
+        "maxItems": MAX_FOLLOW_UPS,
+        "items": then_item_schema(),
     })
+}
+
+/// The follow-up item schema: the direct answer's action fields, minus the
+/// planner's own coordinates and progress note, plus `expect`. Built from
+/// the direct schema, so a new action kind or field needs one change there,
+/// not two.
+fn then_item_schema() -> Value {
+    let mut item = direct::next_action_schema();
+    let Some(object) = item.as_object_mut() else {
+        // next_action_schema always returns an object; keep it unchanged
+        // rather than panicking if that stops being true.
+        return item;
+    };
+    for field in FOLLOW_UP_EXCLUDED {
+        if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
+            properties.remove(field);
+        }
+        if let Some(required) = object.get_mut("required").and_then(Value::as_array_mut) {
+            required.retain(|name| name.as_str() != Some(field));
+        }
+    }
+    if let Some(actions) = object
+        .get_mut("properties")
+        .and_then(|properties| properties.get_mut("action"))
+        .and_then(|action| action.get_mut("enum"))
+        .and_then(Value::as_array_mut)
+    {
+        actions.retain(|name| {
+            !name
+                .as_str()
+                .is_some_and(|name| PLANNER_ONLY_ACTIONS.contains(&name))
+        });
+    }
+    if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.insert(
+            "expect".into(),
+            json!({
+                "type": "string",
+                "description": "What must be visible on the screen before this follow-up runs."
+            }),
+        );
+    }
+    if let Some(required) = object.get_mut("required").and_then(Value::as_array_mut) {
+        required.push(json!("expect"));
+    }
+    item
 }
 
 /// Check the shape strict mode promises: every top-level key and every
@@ -73,18 +107,28 @@ pub(crate) fn validate_shape(value: &Value) -> Result<(), ModelError> {
     let object = value
         .as_object()
         .ok_or_else(|| ModelError::BadResponse("planner response is not an object".into()))?;
-    require_fields(
-        object,
-        &[
-            "seen", "progress", "action", "target", "x", "y", "text", "risky", "then",
-        ],
-    )?;
+    require_fields(object, &TOP_LEVEL_FIELDS)?;
     if let Some(items) = object.get("then").and_then(Value::as_array) {
+        // Derived from the item schema, so a new direct field is checked
+        // here too.
+        let schema = then_item_schema();
+        let required: Vec<String> = schema
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|required| {
+                required
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let required: Vec<&str> = required.iter().map(String::as_str).collect();
         for item in items {
             let object = item
                 .as_object()
                 .ok_or_else(|| ModelError::BadResponse("follow-up is not an object".into()))?;
-            require_fields(object, &THEN_FIELDS)?;
+            require_fields(object, &required)?;
         }
     }
     Ok(())

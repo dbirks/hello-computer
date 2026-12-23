@@ -34,7 +34,7 @@ pub(crate) fn request(ctx: &StepContext<'_>, follow_up: &FollowUp) -> DecisionRe
         "Goal: {}\nWindow: {}\nFollow-up: {}{target_part}\nExpected before: {}",
         ctx.goal,
         window,
-        follow_up.action.name(),
+        crate::policy::action_label(&follow_up.action),
         follow_up.expect
     );
     let mut questions = vec![Question {
@@ -62,14 +62,14 @@ pub(crate) fn request(ctx: &StepContext<'_>, follow_up: &FollowUp) -> DecisionRe
             },
         });
     }
-    if follow_up.action.uses_point() {
+    if follow_up.uses_point() {
         questions.push(Question {
             name: "where".into(),
             instructions: format!("Find \"{}\" on the screen.", follow_up.target),
             kind: QuestionKind::Locate,
         });
     }
-    if follow_up.action.is_click() {
+    if follow_up.is_click() {
         questions.push(Question {
             name: "destructive".into(),
             instructions: format!(
@@ -107,7 +107,7 @@ pub(crate) fn interpret(
             return Ok(Gate::Stop { reason: "blocker" });
         }
     }
-    if follow_up.action.is_click() {
+    if follow_up.is_click() {
         let destructive = probability(response, "destructive")?;
         if destructive >= config.risk_threshold {
             return Ok(Gate::Stop {
@@ -115,7 +115,7 @@ pub(crate) fn interpret(
             });
         }
     }
-    if follow_up.action.uses_point() {
+    if follow_up.uses_point() {
         let Answer::Locate {
             point, confidence, ..
         } = answer(response, "where")?

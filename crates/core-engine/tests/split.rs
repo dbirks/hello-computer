@@ -95,7 +95,7 @@ fn follow_up(action: &str, target: &str) -> Value {
     json!({
         "action": action,
         "target": target,
-        "text": null,
+        "text": "",
         "amount": null,
         "expect": format!("{target} is ready"),
         "risky": false
@@ -750,7 +750,7 @@ async fn a_wait_with_no_target_runs_with_the_expectation_only() {
     // A wait carries no target, so the decider is asked only about the
     // expectation; there is nothing to cover or locate.
     let mut wait = follow_up("wait", "the screen");
-    wait["target"] = json!(null);
+    wait["target"] = json!("");
     let planner = Arc::new(FakeChatModel::from_json(vec![
         click_answer(json!([wait])),
         done_answer(),
@@ -782,7 +782,7 @@ async fn a_wait_with_no_target_runs_with_the_expectation_only() {
 
     // Every other action still needs a target.
     let mut click = follow_up("click", "the target");
-    click["target"] = json!(null);
+    click["target"] = json!("");
     let planner = Arc::new(FakeChatModel::from_json(vec![click_answer(json!([click]))]));
     let decider = Arc::new(ScriptedDecider::new(vec![]));
     let mut policy = SplitPolicy::new(planner, decider, SplitConfig::default());
@@ -820,7 +820,7 @@ async fn malformed_planner_answers_are_rejected() {
             click_answer(json!([{
                 "action": "click",
                 "target": "t",
-                "text": null,
+                "text": "",
                 "amount": null,
                 "risky": false
             }])),
@@ -828,16 +828,13 @@ async fn malformed_planner_answers_are_rejected() {
         ),
         (
             click_answer(json!([follow_up("done", "t")])),
-            "unknown follow-up action",
+            "cannot end the run",
         ),
         (
             click_answer(json!([follow_up("type", "t")])),
-            "requires text",
+            "requires non-empty text",
         ),
-        (
-            click_answer(json!([bad_key])),
-            "invalid follow-up key combo",
-        ),
+        (click_answer(json!([bad_key])), "invalid key combo"),
         (
             click_answer(json!([empty_expect])),
             "expect cannot be empty",
@@ -921,7 +918,8 @@ async fn follow_ups_use_the_planner_payload_and_the_valen_point() {
         other => panic!("expected a scroll, got {other:?}"),
     }
 
-    // A wait follows the planner's milliseconds.
+    // A wait ignores the amount and uses the DirectPolicy default of
+    // 1000 ms, exactly as the single-model policy does.
     let mut wait = follow_up("wait", "the screen");
     wait["amount"] = json!(250);
     let (step, _) = follow_up_step(wait, pass()).await;
@@ -929,8 +927,21 @@ async fn follow_ups_use_the_planner_payload_and_the_valen_point() {
         Step::Act {
             action: Action::Wait { ms },
             ..
-        } => assert_eq!(ms, 250),
+        } => assert_eq!(ms, 1000),
         other => panic!("expected a wait, got {other:?}"),
+    }
+
+    // A scroll amount outside 1 to 15 falls back to the DirectPolicy
+    // default of five notches, exactly as the single-model policy does.
+    let mut out_of_range = follow_up("scroll_down", "the list");
+    out_of_range["amount"] = json!(20);
+    let (step, _) = follow_up_step(out_of_range, pass()).await;
+    match step {
+        Step::Act {
+            action: Action::Scroll { dy, .. },
+            ..
+        } => assert_eq!(dy, 5),
+        other => panic!("expected a scroll, got {other:?}"),
     }
 
     // A key press carries the planner's combination, parsed once.
@@ -1049,6 +1060,7 @@ const DIRECT_PROMPT: &str = r#"You operate a Linux desktop for a user. Each turn
 - If an action did not work, try a different way instead of repeating it.
 - Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
+- For "scroll_down" or "scroll_up", "amount" is how many notches to move, and one notch moves about 120 pixels, so 1 or 2 suits a short list and 8 to 10 suits a long page.
 
 Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the target."#;
 
@@ -1076,14 +1088,20 @@ fn direct_schema() -> Value {
                 "type": "string",
                 "description": "Text to type, a key combination, a final message, or a question."
             },
+            "amount": {
+                "type": "integer",
+                "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+            },
             "risky": { "type": "boolean" }
         },
-        "required": ["seen", "progress", "action", "target", "x", "y", "text", "risky"],
+        "required": ["seen", "progress", "action", "target", "x", "y", "text", "amount", "risky"],
         "additionalProperties": false
     })
 }
 
-/// The exact split schema: the pinned direct schema plus `then`.
+/// The exact split schema: the pinned direct schema plus `then`. The
+/// follow-up items carry the direct answer's action fields, minus the
+/// planner's own coordinates and progress note, plus `expect`.
 fn split_schema_expected() -> Value {
     let mut schema = direct_schema();
     schema["properties"]["then"] = json!({
@@ -1097,12 +1115,21 @@ fn split_schema_expected() -> Value {
                     "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up", "wait"]
                 },
                 "target": { "type": "string" },
-                "text": { "type": "string" },
-                "amount": { "type": "integer" },
-                "expect": { "type": "string" },
-                "risky": { "type": "boolean" }
+                "text": {
+                    "type": "string",
+                    "description": "Text to type, a key combination, a final message, or a question."
+                },
+                "amount": {
+                    "type": "integer",
+                    "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+                },
+                "risky": { "type": "boolean" },
+                "expect": {
+                    "type": "string",
+                    "description": "What must be visible on the screen before this follow-up runs."
+                }
             },
-            "required": ["action", "target", "text", "amount", "expect", "risky"],
+            "required": ["action", "target", "text", "amount", "risky", "expect"],
             "additionalProperties": false
         }
     });
@@ -1122,7 +1149,7 @@ async fn split_reuses_the_direct_prompt_layout_and_schema() {
     let frame = frame(0);
     let window = window();
     let last = changed_click();
-    // DirectPolicy answers with its own eight-field schema, which has no
+    // DirectPolicy answers with its own nine-field schema, which has no
     // `then`; SplitPolicy answers with the same fields plus `then`. Both must
     // produce the same step and the same request apart from the schema.
     let mut direct_answer = click_answer(json!(null));
@@ -1138,6 +1165,10 @@ async fn split_reuses_the_direct_prompt_layout_and_schema() {
 
     // The split prompt is the direct prompt plus the follow-up sentences.
     assert_eq!(direct.system_prompt(), DIRECT_PROMPT);
+    assert!(
+        split.system_prompt().starts_with(DIRECT_PROMPT),
+        "the split prompt must start with the direct prompt, exactly"
+    );
     assert_eq!(
         split.system_prompt(),
         format!("{DIRECT_PROMPT}\n\n{FOLLOW_UP_SENTENCES}")

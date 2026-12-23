@@ -1,7 +1,9 @@
 //! The state machine connecting the planner and the follow-up gate.
 //!
-//! Every step makes at most one planner call and at most one decider call,
-//! so the split policy is never slower than the single-model policy.
+//! Every step makes at most one planner call, the same ceiling as the
+//! single-model policy, plus at most one decider call; the follow-ups only
+//! ever replace planner calls, never add to them, so the split policy is
+//! never slower in planner calls than the single-model policy.
 
 use std::time::Duration;
 
@@ -33,13 +35,15 @@ pub(crate) async fn next_step(
     // 2. The last action must have done something the decider can see. The
     //    engine only measures a reliable change fraction around a point, so
     //    this gate covers clicks, hovers and scrolls; typing is covered by
-    //    the follow-up's own expectation instead.
+    //    the follow-up's own expectation instead. The change decision is
+    //    shared with the "Screen changed" wording, so the two cannot
+    //    disagree about what counts as a change.
     if drop_reason.is_none() && !policy.follow_ups().is_empty() {
         let stale = match ctx.last {
             None => true,
             Some(last) => {
                 let point_action = crate::policy::action_point(&last.action).is_some();
-                point_action && !crate::direct::screen_changed(last)
+                point_action && !crate::policy::last_action_changed(last)
             }
         };
         if stale {

@@ -147,6 +147,14 @@ fn clip_typed_text(text: &str) -> String {
 /// also change what the policies consider a change.
 const LAST_ACTION_CHANGED_FRACTION: f64 = 0.001;
 
+/// Whether the last action changed the screen enough to count as a change.
+/// Shared so the wording and the split policy's follow-up gate cannot
+/// disagree about what counts as a change.
+#[must_use]
+pub fn last_action_changed(last: &LastAction) -> bool {
+    last.changed >= LAST_ACTION_CHANGED_FRACTION
+}
+
 /// The "Last action" line both policies send to the model. One shared
 /// function so the wording cannot drift between them.
 #[must_use]
@@ -154,7 +162,7 @@ pub fn last_action_line(last: Option<&LastAction>) -> String {
     let Some(last) = last else {
         return "Last action: none. Screen changed: not applicable.".to_owned();
     };
-    let changed = if last.changed >= LAST_ACTION_CHANGED_FRACTION {
+    let changed = if last_action_changed(last) {
         "yes"
     } else {
         "no"

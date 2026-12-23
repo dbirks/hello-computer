@@ -14,9 +14,13 @@ use crate::{
     policy::{LastAction, Policy, Step, StepContext, last_action_line},
 };
 
-/// The planner instructions are intentionally stable: changing them invalidates
-/// the prefix shared by all turns in a run.
-pub const SYSTEM_PROMPT: &str = r#"You operate a Linux desktop for a user. Each turn you see the goal, what has happened so far, and one current screenshot. Choose the single next action.
+/// The planner instructions, as a macro so SplitPolicy can build its own
+/// prompt from this exact text with `concat!`: a change here reaches both
+/// policies at compile time, and the two cannot drift apart.
+#[macro_export]
+macro_rules! planner_instructions {
+    () => {
+        r#"You operate a Linux desktop for a user. Each turn you see the goal, what has happened so far, and one current screenshot. Choose the single next action.
 
 - Judge from the screenshot, not from what you expected to happen.
 - If something covers what you need, such as a cookie banner or popup, deal with it first.
@@ -27,7 +31,13 @@ pub const SYSTEM_PROMPT: &str = r#"You operate a Linux desktop for a user. Each 
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
 - For "scroll_down" or "scroll_up", "amount" is how many notches to move, and one notch moves about 120 pixels, so 1 or 2 suits a short list and 8 to 10 suits a long page.
 
-Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the target."#;
+Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at the centre of the target."#
+    };
+}
+
+/// The planner instructions are intentionally stable: changing them invalidates
+/// the prefix shared by all turns in a run.
+pub const SYSTEM_PROMPT: &str = planner_instructions!();
 
 /// Scroll notches a scroll action uses when the model gives no usable amount:
 /// the fixed five every scroll used before, so a missing or odd answer keeps
