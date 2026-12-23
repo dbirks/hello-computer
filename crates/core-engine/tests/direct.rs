@@ -181,13 +181,14 @@ async fn maps_every_action_and_builds_strict_request() {
     let (name, schema) = request.schema.as_ref().unwrap();
     assert_eq!(name, "next_action");
     assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(schema["required"].as_array().unwrap().len(), 12);
-    assert!(
-        schema["required"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("why_risky"))
-    );
+    // Only the fields every answer carries stay required; the fields that
+    // apply to some actions only are optional.
+    let required = schema["required"].as_array().unwrap();
+    let required: Vec<&str> = required
+        .iter()
+        .map(|value| value.as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(required, ["seen", "action", "target", "risky"]);
     assert_eq!(schema["properties"]["amount"]["type"], "integer");
     assert_eq!(schema["properties"]["replace"]["type"], "boolean");
     assert_eq!(schema["properties"]["submit"]["type"], "boolean");
@@ -226,6 +227,10 @@ const FIELD_ORDER: [&str; 12] = [
     "risky",
     "progress",
 ];
+
+/// The fields the schema keeps required: every answer carries them; the
+/// fields that apply to some actions only are optional.
+const REQUIRED_FIELDS: [&str; 4] = ["seen", "action", "target", "risky"];
 
 #[tokio::test]
 async fn the_request_body_writes_the_answer_fields_in_order() {
@@ -270,8 +275,8 @@ async fn the_request_body_writes_the_answer_fields_in_order() {
         );
         written_at = at;
     }
-    // `required` lists the same fields in the same order.
-    assert_eq!(required_fields(body), FIELD_ORDER);
+    // `required` lists the core fields, in the same order.
+    assert_eq!(required_fields(body), REQUIRED_FIELDS);
 }
 
 #[tokio::test]
@@ -474,6 +479,64 @@ async fn malformed_key_and_empty_type_are_bad_responses() {
             result,
             Err(agent_types::ModelError::BadResponse(_))
         ));
+    }
+}
+
+#[tokio::test]
+async fn a_click_without_coordinates_is_a_bad_response() {
+    // SAFETY: the schema leaves x and y out for actions that do not use
+    // them, so a click that drops them must stay an error: the parser may
+    // never guess (0, 0) and click the top-left corner.
+    let mut value = answer("click", "");
+    value.as_object_mut().unwrap().remove("x");
+    value.as_object_mut().unwrap().remove("y");
+    let model = Arc::new(FakeChatModel::from_json(vec![value]));
+    let mut policy = DirectPolicy::new(model);
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let result = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await;
+    assert!(matches!(
+        result,
+        Err(agent_types::ModelError::BadResponse(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_risky_answer_without_why_risky_still_carries_the_risk() {
+    // SAFETY: the schema leaves why_risky out for actions that are not
+    // risky, and a risky answer without one must still reach the
+    // confirmation with the engine's generic text; the risk flag may never
+    // be lost on the way.
+    let mut value = answer("click", "");
+    value["risky"] = json!(true);
+    let model = Arc::new(FakeChatModel::from_json(vec![value]));
+    let mut policy = DirectPolicy::new(model);
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let window = WindowInfo {
+        title: "Window".into(),
+        class: "test".into(),
+    };
+    let step = policy
+        .next_step(context(&ledger, &frame, &window), &recorder)
+        .await
+        .unwrap();
+    match step {
+        Step::Act {
+            risk, why_risky, ..
+        } => {
+            assert!(risk, "the risk flag must survive a missing why_risky");
+            assert!(why_risky.is_empty());
+        }
+        other => panic!("wrong step kind: {other:?}"),
     }
 }
 

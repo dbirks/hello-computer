@@ -21,14 +21,14 @@ use crate::{
 #[macro_export]
 macro_rules! planner_instructions {
     () => {
-        r#"You operate a Linux desktop for a user. Each turn you see the goal, what has happened so far, and one current screenshot. Choose the single next action.
+        r#"You operate a Linux desktop for a user. Each turn you see the goal, what has happened so far, and one current screenshot. Choose the single next action. Leave out fields that do not apply to it.
 
 - Judge from the screenshot, not from what you expected to happen.
 - If something covers what you need, such as a cookie banner or popup, deal with it first.
-- "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
+- "type" fills a text field: point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
-- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
+- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only when something only the user can know or decide is missing; look for details like an address, name, amount or password in the goal or screen first, never guess them, and ask only if you cannot find them.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
 - For "scroll_down" or "scroll_up", "amount" is notches; one notch is about 120 pixels, so 1 or 2 suits a short list and 8 to 10 a long page.
 
@@ -221,48 +221,61 @@ pub(crate) fn duration_millis(duration: std::time::Duration) -> u64 {
 // the note for the next turn, true once this action is done — written
 // early it described the state before the action and went stale on the
 // next turn.
+//
+// Only `seen`, `action`, `target` and `risky` stay required: every other
+// field applies to some actions only, and the parser reads a missing one
+// as today's neutral value, so the answer can leave it out. A risky action
+// without `why_risky` still parses as risky, so the engine asks for the
+// confirmation with its generic text; a point action without x or y is an
+// error in the parser, never (0, 0).
 pub(crate) fn next_action_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
             "seen": {
                 "type": "string",
-                "description": "One sentence on what the screen shows and whether the last action worked."
+                "description": "In at most 15 words: what the screen shows and whether the last action worked."
             },
             "action": {
                 "type": "string",
                 "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up", "wait", "done", "ask_user"]
             },
             "target": { "type": "string" },
-            "x": { "type": "integer" },
-            "y": { "type": "integer" },
+            "x": {
+                "type": "integer",
+                "description": "Only for click, double_click, right_click, hover, type, scroll_down or scroll_up; leave out otherwise."
+            },
+            "y": {
+                "type": "integer",
+                "description": "Only for click, double_click, right_click, hover, type, scroll_down or scroll_up; leave out otherwise."
+            },
             "text": {
                 "type": "string",
-                "description": "Text to type, a key combination, a final message, or a question."
+                "description": "Only for type, key, done or ask_user: text to type, a key combination, a final message, or a question. Leave out otherwise."
             },
             "replace": {
                 "type": "boolean",
-                "description": "For type only: select and clear the field's old text before typing. False for every other action."
+                "description": "For type only: select and clear the field's old text before typing. Leave out for every other action."
             },
             "submit": {
                 "type": "boolean",
-                "description": "For type only: press Enter after the text is typed. False for every other action."
+                "description": "For type only: press Enter after the text is typed. Leave out for every other action."
             },
             "amount": {
                 "type": "integer",
-                "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+                "description": "Only for scroll_down or scroll_up: notches to move, 1 to 15. Leave out otherwise."
             },
             "why_risky": {
                 "type": "string",
-                "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
+                "description": "Only for a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Leave out otherwise."
             },
             "risky": { "type": "boolean" },
             "progress": {
                 "type": "string",
-                "description": "A new fact worth remembering after this action, or empty."
+                "description": "Only when there is a new fact worth remembering after this action; leave out otherwise."
             }
         },
-        "required": ["seen", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
+        "required": ["seen", "action", "target", "risky"],
         "additionalProperties": false
     })
 }
@@ -271,26 +284,36 @@ pub(crate) fn next_action_schema() -> Value {
 #[serde(deny_unknown_fields)]
 struct NextAction {
     seen: String,
+    // The schema leaves progress out for actions without a new fact: a
+    // missing note reads as "no note", as an empty one did.
+    #[serde(default)]
     progress: String,
     action: ActionKind,
     target: String,
-    x: i64,
-    y: i64,
-    text: String,
-    // The schema marks amount required, but an answer without it still has to
-    // parse: it falls back to SCROLL_DEFAULT.
+    // Only the actions that act at a point carry x and y. A missing pair
+    // makes the parser error on those actions below; it never falls back
+    // to (0, 0), which would click the top-left corner.
     #[serde(default)]
-    amount: Option<i64>,
-    // Same rule for the two fill flags: an answer without them still parses,
-    // and false is the old behaviour for every action.
+    x: Option<i64>,
+    #[serde(default)]
+    y: Option<i64>,
+    // A missing text reads as empty, which the type and key checks below
+    // already reject for the actions that need one.
+    #[serde(default)]
+    text: String,
+    // The schema leaves the fill flags out for every action but type:
+    // false is the old behaviour for every action.
     #[serde(default)]
     replace: bool,
     #[serde(default)]
     submit: bool,
+    // An answer without amount still parses: it falls back to SCROLL_DEFAULT.
+    #[serde(default)]
+    amount: Option<i64>,
     risky: bool,
-    // Same story as amount: the schema requires why_risky, but a prose
-    // answer without it still parses, and an empty reason simply reads as
-    // "no details" at the confirmation.
+    // The schema leaves why_risky out for every action but a risky one, and
+    // a risky answer without it still parses as risky, so the engine asks
+    // for the confirmation with its generic text.
     #[serde(default)]
     why_risky: String,
 }
@@ -323,13 +346,18 @@ fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
 pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
     let parsed: NextAction = serde_json::from_value(value.clone())
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
-    let at = NormPoint::from_thousandths(parsed.x as f64, parsed.y as f64);
+    // The point only exists when the answer carries both coordinates; the
+    // actions that need one error out below instead of guessing (0, 0).
+    let at = match (parsed.x, parsed.y) {
+        (Some(x), Some(y)) => Some(NormPoint::from_thousandths(x as f64, y as f64)),
+        _ => None,
+    };
     let note = (!parsed.progress.trim().is_empty()).then_some(parsed.progress.clone());
 
     match parsed.action {
         ActionKind::Click => Ok(act(
             Action::Click {
-                at,
+                at: point_at(at)?,
                 button: agent_types::MouseButton::Left,
                 count: 1,
             },
@@ -340,7 +368,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         )),
         ActionKind::DoubleClick => Ok(act(
             Action::Click {
-                at,
+                at: point_at(at)?,
                 button: agent_types::MouseButton::Left,
                 count: 2,
             },
@@ -351,7 +379,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         )),
         ActionKind::RightClick => Ok(act(
             Action::Click {
-                at,
+                at: point_at(at)?,
                 button: agent_types::MouseButton::Right,
                 count: 1,
             },
@@ -361,7 +389,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             parsed.why_risky,
         )),
         ActionKind::Hover => Ok(act(
-            Action::Hover { at },
+            Action::Hover { at: point_at(at)? },
             parsed.target,
             note,
             parsed.risky,
@@ -377,7 +405,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             }
             Ok(act(
                 Action::Fill {
-                    at,
+                    at: point_at(at)?,
                     text: parsed.text,
                     replace: parsed.replace,
                     submit: parsed.submit,
@@ -408,7 +436,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         }
         ActionKind::ScrollDown => Ok(act(
             Action::Scroll {
-                at,
+                at: point_at(at)?,
                 dx: 0,
                 dy: scroll_amount(parsed.amount),
             },
@@ -419,7 +447,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         )),
         ActionKind::ScrollUp => Ok(act(
             Action::Scroll {
-                at,
+                at: point_at(at)?,
                 dx: 0,
                 dy: -scroll_amount(parsed.amount),
             },
@@ -442,6 +470,13 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             question: message_or_seen(parsed.text, &parsed.seen),
         }),
     }
+}
+
+/// The coordinate a point action needs. An answer without both x and y is
+/// an error: a guessed (0, 0) would act on the top-left corner, so the
+/// parser never fills one in.
+fn point_at(at: Option<NormPoint>) -> Result<NormPoint, ModelError> {
+    at.ok_or_else(|| ModelError::BadResponse("action requires x and y coordinates".into()))
 }
 
 fn message_or_seen(text: String, seen: &str) -> String {
@@ -531,9 +566,9 @@ mod tests {
 
     #[test]
     fn why_risky_parses_and_a_missing_one_stays_empty() {
-        // The schema requires why_risky, but an old answer without it must
-        // still parse: the empty string reads as "no details" at the
-        // confirmation.
+        // The schema leaves why_risky out for every action but a risky
+        // one, and an answer without it still parses: the empty string
+        // reads as "no details" at the confirmation.
         let mut with_reason = response("click", "");
         with_reason.json.as_mut().unwrap()["why_risky"] =
             json!("This sends \"Fwd: Invoice 2214\" to accounting@example.com.");
@@ -553,19 +588,129 @@ mod tests {
     }
 
     #[test]
-    fn the_schema_asks_for_why_risky() {
+    fn the_schema_requires_only_the_core_fields() {
         let schema = next_action_schema();
+        let required = schema["required"].as_array().unwrap();
+        let required: Vec<&str> = required
+            .iter()
+            .map(|value| value.as_str().unwrap_or_default())
+            .collect();
+        // Only the fields every answer carries stay required; the rest are
+        // optional so the model can leave them out.
+        assert_eq!(required, ["seen", "action", "target", "risky"]);
         let description = schema["properties"]["why_risky"]["description"]
             .as_str()
             .unwrap_or_default();
         assert!(description.contains("recipient"), "{description}");
-        assert!(description.contains("Otherwise empty"), "{description}");
-        assert!(
-            schema["required"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("why_risky"))
+        assert!(description.contains("Leave out otherwise"), "{description}");
+        let seen = schema["properties"]["seen"]["description"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(seen.contains("15 words"), "{seen}");
+    }
+
+    #[test]
+    fn a_risky_action_without_why_risky_stays_risky() {
+        // SAFETY: a risky action with no reason sentence must still reach
+        // the confirmation, which then shows its generic text; the missing
+        // field may never skip it.
+        let mut value = response("click", "");
+        value.json.as_mut().unwrap()["risky"] = json!(true);
+        value
+            .json
+            .as_mut()
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove("why_risky");
+        match parse_step(&value) {
+            Ok(Step::Act {
+                risk, why_risky, ..
+            }) => {
+                assert!(risk, "a risky answer must stay risky");
+                assert!(why_risky.is_empty());
+            }
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
+    fn a_click_without_coordinates_is_an_error() {
+        // SAFETY: a click without x or y is an error, never (0, 0): the
+        // parser may not guess a point. Same for every other point action.
+        for action in [
+            "click",
+            "double_click",
+            "right_click",
+            "hover",
+            "type",
+            "scroll_down",
+        ] {
+            for missing in ["x", "y", "both"] {
+                let mut value = response(action, "text");
+                let object = value.json.as_mut().unwrap().as_object_mut().unwrap();
+                match missing {
+                    "x" => {
+                        object.remove("x");
+                    }
+                    "y" => {
+                        object.remove("y");
+                    }
+                    _ => {
+                        object.remove("x");
+                        object.remove("y");
+                    }
+                }
+                let result = parse_step(&value);
+                assert!(
+                    matches!(result, Err(ModelError::BadResponse(_))),
+                    "{action} without {missing} must be a bad response, got {result:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn optional_fields_read_as_their_neutral_values() {
+        // An answer that carries only the required fields parses: no note,
+        // no fill flags, no reason sentence.
+        let value = json!({
+            "seen": "screen sentence",
+            "action": "click",
+            "target": "target",
+            "x": 100,
+            "y": 200,
+            "risky": false
+        });
+        let step = parse_step_value(&value).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            step,
+            Step::Act {
+                action: Action::Click {
+                    at: NormPoint::from_thousandths(100.0, 200.0),
+                    button: agent_types::MouseButton::Left,
+                    count: 1,
+                },
+                target: "target".into(),
+                note: None,
+                risk: false,
+                why_risky: String::new(),
+            }
         );
+        // A missing progress is no note; a present one still is.
+        let value = json!({
+            "seen": "screen sentence",
+            "action": "wait",
+            "target": "target",
+            "risky": false,
+            "progress": "a fact"
+        });
+        match parse_step_value(&value) {
+            Ok(Step::Act { note, .. }) => assert_eq!(note.as_deref(), Some("a fact")),
+            Ok(other) => panic!("wrong step kind: {other:?}"),
+            Err(error) => panic!("{error}"),
+        }
     }
 
     #[test]
