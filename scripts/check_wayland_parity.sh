@@ -55,6 +55,17 @@ TARGET_VOLUME=hello-gnome-target
 SCRATCH=$ROOT/target/scratch/gnome-parity
 FEATURES=os-backend/wayland,os-backend/x11
 
+# The container scripts, the wait helper they call and the target app are
+# baked into the image. Mount the repo versions over them so the gate runs
+# what is in the tree without an image rebuild (the trick step (c2) already
+# used for check-paste.sh); the entrypoint mount also keeps the
+# HELLO_TARGET_DELAY_MS test knob working inside the gate.
+OVER_IMAGE_MOUNTS=(
+    -v "$ROOT/sandbox/gnome/entrypoint.sh:/usr/local/bin/hello-entrypoint:ro"
+    -v "$ROOT/sandbox/gnome/wait-ready.py:/usr/local/bin/hello-wait-ready:ro"
+    -v "$ROOT/sandbox/gnome/target.js:/opt/hello/target.js:ro"
+)
+
 # Every printable ASCII character, 0x20 to 0x7e, for the exact-typing gate.
 PRINTABLE_ASCII=$(printf '%b' \
     "$(for ((code = 32; code <= 126; code++)); do printf '\\x%02x' "$code"; done)")
@@ -196,6 +207,8 @@ run_c() {
             -e "HELLO_TARGET_STATE=/work/state-$scale.json" \
             -e "HELLO_TARGET_FRAME=/work/frame-$scale.png" \
             -v "$SCRATCH:/work" \
+            "${OVER_IMAGE_MOUNTS[@]}" \
+            -v "$ROOT/sandbox/gnome/check-parity.sh:/usr/local/bin/hello-check-parity:ro" \
             "$RUNTIME_IMAGE" \
             /usr/local/bin/hello-check-parity /work/wayland_smoke; then
             pass "(c) wayland_smoke parity at scale $scale"
@@ -211,6 +224,8 @@ run_c() {
             -e "HELLO_TARGET_STATE=/work/state-ascii-$scale.json" \
             -e "HELLO_TARGET_FRAME=/work/frame-ascii-$scale.png" \
             -v "$SCRATCH:/work" \
+            "${OVER_IMAGE_MOUNTS[@]}" \
+            -v "$ROOT/sandbox/gnome/check-parity.sh:/usr/local/bin/hello-check-parity:ro" \
             "$RUNTIME_IMAGE" \
             /usr/local/bin/hello-check-parity /work/wayland_smoke; then
             pass "(c) every printable ASCII character at scale $scale"
@@ -256,6 +271,7 @@ run_c2() {
             -e "HELLO_TARGET_STATE=/work/state-paste-$scale.json" \
             -e "HELLO_TARGET_FRAME=/work/frame-paste-$scale.png" \
             -v "$SCRATCH:/work" \
+            "${OVER_IMAGE_MOUNTS[@]}" \
             -v "$ROOT/sandbox/gnome/check-paste.sh:/usr/local/bin/hello-check-paste:ro" \
             "$RUNTIME_IMAGE" \
             /usr/local/bin/hello-check-paste /work/wayland_smoke; then
@@ -291,6 +307,8 @@ run_c3() {
         -e "HELLO_TARGET_STATE=/work/state-unicode.json" \
         -e "HELLO_TARGET_FRAME=/work/frame-unicode.png" \
         -v "$SCRATCH:/work" \
+        "${OVER_IMAGE_MOUNTS[@]}" \
+        -v "$ROOT/sandbox/gnome/check-parity.sh:/usr/local/bin/hello-check-parity:ro" \
         "$RUNTIME_IMAGE" \
         /usr/local/bin/hello-check-parity /work/wayland_smoke; then
         pass "$label"
@@ -330,6 +348,8 @@ run_d() {
             -e HELLO_WAYLAND_DIRECT=1 \
             -v "$ROOT/gnome-extension:/opt/hello-extension:ro" \
             -v "$SCRATCH:/work" \
+            "${OVER_IMAGE_MOUNTS[@]}" \
+            -v "$ROOT/sandbox/gnome/check-extension.sh:/usr/local/bin/hello-check-extension:ro" \
             "$RUNTIME_IMAGE" \
             /usr/local/bin/hello-check-extension /work/wayland_smoke; then
             pass "$label (scale $scale)"

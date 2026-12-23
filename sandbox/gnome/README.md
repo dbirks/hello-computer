@@ -71,8 +71,10 @@ screen, no idle blank, no welcome tour package installed. Logs are in
 `/var/log/hello/`.
 
 Environment knobs: `SCREEN` (default `1280x800`), `SCALE` (default `1`),
-`HELLO_WAYLAND_DIRECT` and `HELLO_SMOKE_TEXT` (passed through to the
-command). The smoke example also understands `HELLO_SMOKE_HOLD_SECONDS`
+`HELLO_WAYLAND_DIRECT`, `HELLO_SMOKE_TEXT` and `HELLO_TARGET_DELAY_MS`
+(passed through to the command; the last one is milliseconds the target
+app waits before showing its window, a test knob for the window race).
+The smoke example also understands `HELLO_SMOKE_HOLD_SECONDS`
 (keep the backend session alive after typing, so a checker can inspect
 the restored clipboard) and the backend understands
 `HELLO_WAYLAND_NO_CLIPBOARD=1` (refuse untypeable text instead of
@@ -83,11 +85,12 @@ pasting it).
 | File | Role |
 |---|---|
 | `entrypoint.sh` | the session bootstrap described above |
-| `target.js` | gjs/GTK4 test app (run it with `gjs -m`: the ESM imports only parse in module mode): fullscreen window, big centred button that counts clicks, an entry; writes `{"clicks","text","last_click"}` to `$HELLO_TARGET_STATE` on every change |
+| `target.js` | gjs/GTK4 test app (run it with `gjs -m`: the ESM imports only parse in module mode): fullscreen window, big centred button that counts clicks, an entry; writes `{"clicks","text","last_click","ready"}` to `$HELLO_TARGET_STATE` on every change; `ready` turns true only once the window is mapped, has its final size and has drawn a frame (`HELLO_TARGET_DELAY_MS` delays the window on purpose) |
 | `set-scale.py` | applies the virtual monitor scale over Mutter's DisplayConfig D-Bus |
 | `hello-shot` | captures the monitor via `org.gnome.Shell.Screenshot` |
 | `hello-shot-app` | starts an app (`SHOT_APP`, default the test app), waits for it, then captures; this is what `gnome.sh shot` runs |
 | `close-overview.py` | installed as `hello-close-overview`: sends Escape through Mutter's RemoteDesktop input session so the overview stops covering the screen (it would swallow clicks and clutter captures) |
+| `wait-ready.py` | installed as `hello-wait-ready`: waits up to 30 s for `target.js`'s `"ready": true`, then checks a capture shows the app window (bright corners) rather than the overview or the empty desktop (both dark); the checkers call it instead of a fixed sleep before clicking |
 | `screenshot-trusted.py` | fallback capture that owns a session name GNOME Shell trusts (for shells without `--unsafe-mode`) |
 | `frame-check.py` | reports `SIZE`, `BLANK` and (with two images) `DIFF` for captured frames |
 | `ring-check.py` | verifies the extension's accent ring is centred on an expected 0-1 point of a captured frame (overlay position check) |
@@ -155,6 +158,15 @@ reports "Failed to connect to GNOME Shell").
   through Mutter's RemoteDesktop session so captures and input see the
   app window. The session object dies with the connection that created
   it, so CreateSession, Start and the key events share one connection.
+- The checkers used to `sleep 1` after `hello-close-overview`, which
+  could expire before the app window was mapped under load (the
+  "clicks=0" flake: the saved frame showed an empty desktop). Now
+  `target.js` sets `"ready": true` only once the window is mapped, has
+  its final size and has drawn a frame, and `hello-wait-ready` waits
+  for that flag and then proves the overview is really gone: the open
+  overview and the empty desktop are dark, the fullscreen app window is
+  bright, so bright frame corners mean the click has somewhere to land.
+  A lost click is never retried; it fails the check.
 - The extension (`gnome-extension/`) is installed by the entrypoint when
   mounted read-only at `/opt/hello-extension`; GNOME 48+ only scans
   extensions at shell startup.

@@ -59,7 +59,15 @@ fi
 # The headless shell opens the overview at startup; its surface would
 # swallow the clicks below.
 hello-close-overview
-sleep 1
+# The app wrote its state right after present(), but under load its window
+# may still be unmapped, and the overview may still be coming down: wait
+# until the app is mapped, sized, drawn and really on screen before the
+# clicks below. A lost click must fail the check, never be retried.
+if ! wait_msg=$(hello-wait-ready "$STATE"); then
+    fail "target app was not on screen before the clicks: ${wait_msg:-hello-wait-ready failed}"
+    kill "$app_pid" 2>/dev/null || true
+    exit 1
+fi
 
 # ------------------------------------------------------- 1. info + state --
 list=$(gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \

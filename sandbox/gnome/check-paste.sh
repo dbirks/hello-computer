@@ -174,7 +174,15 @@ if [[ ! -s "$STATE" ]]; then
 fi
 # Its surface covers the whole screen and would swallow the paste combo.
 hello-close-overview
-sleep 1
+# The app wrote its state right after present(), but under load its window
+# may still be unmapped, and the overview may still be coming down: wait
+# until the app is mapped, sized, drawn and really on screen before the
+# smoke clicks. A lost click must fail the check, never be retried.
+if ! wait_msg=$(hello-wait-ready "$STATE"); then
+    fail "target app was not on screen before the paste: ${wait_msg:-hello-wait-ready failed}"
+    kill "$app_pid" 2>/dev/null || true
+    exit 1
+fi
 
 # ------------------------------------------------------------------ holder --
 python3 "$HELPER" hold "$KEEP" >"$WORK/clip-holder.log" 2>&1 &

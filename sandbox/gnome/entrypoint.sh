@@ -13,6 +13,9 @@
 #   HELLO_WAYLAND_DIRECT passed through to the command (1 = use Mutter's
 #                        direct D-Bus instead of the portal consent flow)
 #   HELLO_SMOKE_TEXT     passed through to the command
+#   HELLO_TARGET_DELAY_MS passed through to the command: milliseconds the
+#                        target app (target.js) waits before showing its
+#                        window; a test knob for the window-race checks
 set -euo pipefail
 
 SCREEN=${SCREEN:-1280x800}
@@ -258,6 +261,7 @@ as_agent env \
     HELLO_SANDBOX=1 \
     "HELLO_WAYLAND_DIRECT=${HELLO_WAYLAND_DIRECT:-}" \
     "HELLO_SMOKE_TEXT=${HELLO_SMOKE_TEXT:-}" \
+    "HELLO_TARGET_DELAY_MS=${HELLO_TARGET_DELAY_MS:-}" \
     "$@" &
 command_pid=$!
 wait "$command_pid"

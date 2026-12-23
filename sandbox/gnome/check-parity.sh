@@ -71,7 +71,15 @@ fi
 # First close the overview: its surface covers the whole screen and would
 # swallow the smoke's click and its typed text.
 hello-close-overview
-sleep 1
+# The app wrote its state right after present(), but under load its window
+# may still be unmapped, and the overview may still be coming down: wait
+# until the app is mapped, sized, drawn and really on screen before the
+# smoke clicks. A lost click must fail the check, never be retried.
+if ! wait_msg=$(hello-wait-ready "$STATE"); then
+    fail "target app was not on screen before the click: ${wait_msg:-hello-wait-ready failed}"
+    kill "$app_pid" 2>/dev/null || true
+    exit 1
+fi
 export HELLO_WAYLAND_DIRECT=1
 smoke_log=/work/hello-smoke.log
 smoke_ok=1
