@@ -163,3 +163,23 @@ The cost is time: 27 s and 35 s per passed task against 24 s and 32 s. Part of t
 Experiment 11 passed 24 of 32 on the four tasks chosen for it, and so did main. The rule that refuses "done" while something is left never fired in 32 runs.
 
 The traces show why. After a correction the model first writes the right list ("read the three stories, save the first one"). A few turns later the list has shrunk to "save the first one". It writes the list from scratch each turn, and nothing carries it over. **Experiment 14** therefore restates the whole goal once, right after the correction, and keeps that text in the prompt.
+
+## 12. First fair result for the chains: slower, not faster (23 December 2026, 15:35)
+
+| One full set, side by side | Direct | Chains |
+|---|---:|---:|
+| Passed | 40 of 48 | 34 of 48 |
+| Time on the 14 tasks both pass | 23.8 s | 26.9 s (+13%) |
+| Total time, all runs | 1,238 s | 1,522 s |
+| Mistral calls per run | 9.3 | 6.7 |
+| Time per Mistral call | 2.2 s | 3.2 s |
+| Valen checks per run | 0 | 5.7, at 0.6 s |
+| Real follow-ups per Mistral call | - | 0.50 |
+
+By the rule in section 9, chains do not become the default. The rule needs both sets to win, so the second set was stopped: it could not change the outcome. Another project's browser tests kept all 8 processor cores busy for part of this set. Both arms ran at the same time.
+
+**Valen is not the problem.** There were no Valen errors, and 0.6 s a check is cheap. The time goes into Mistral writing the plan: 28% fewer calls, each 45% longer.
+
+**Where chains work:** steps that stay on one screen. At checkout one call filled in four fields. **Where they break:** steps after a page change or a popup, where Mistral describes a screen it has not seen.
+
+**Next, experiment 15:** run the first action as soon as it is written, while Mistral is still writing the rest, and ask for shorter plans. An estimate from these numbers: if the extra writing time disappears completely, chains would need about 15% less model time than direct. That is the most to expect, so this is the deciding attempt. The stop rule in section 9 stays.
