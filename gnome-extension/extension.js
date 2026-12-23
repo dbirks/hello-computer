@@ -3,6 +3,7 @@
 // and exports the focused window over D-Bus. disable() undoes it all.
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -22,6 +23,11 @@ const PANEL_GAP = 12;
 const PIN_APP_IDS = new Set(['hello-computer-ui', 'io.github.dbirks.hellocomputer']);
 const DBUS_NAME = 'io.github.dbirks.HelloComputer.Shell';
 const DBUS_PATH = '/io/github/dbirks/HelloComputer/Shell';
+// GNOME 50 removed the affectsInputRegion chrome parameter (chrome actors
+// are no longer part of any input region; what keeps an actor out of the
+// pick path is its reactive flag). GNOME 49 still knows the parameter and
+// defaults it to true, so pass false there explicitly.
+const HAS_CHROME_INPUT_REGION = Number.parseInt(Config.PACKAGE_VERSION, 10) < 50;
 const DBUS_IFACE_XML = '<node><interface name="io.github.dbirks.HelloComputer.Shell">'
     + '<method name="GetActiveWindow">'
     + '<arg name="title" type="s" direction="out"/>'
@@ -82,20 +88,30 @@ export default class HelloComputerExtension extends Extension {
     }
 
     _buildOverlay() {
-        // reactive: false keeps the overlay out of the pick path; addTopChrome
-        // puts it above windows without claiming struts or input.
+        // reactive: false keeps the overlay out of the pick path; Clutter
+        // actors default to reactive=false, but the flag is set on every
+        // actor of the subtree (including the label's internal ClutterText)
+        // so no part of the overlay can ever claim a click. addTopChrome
+        // puts it above windows without claiming struts.
         this._overlay = new Clutter.Actor({reactive: false, visible: false});
-        this._ring = new St.DrawingArea({width: RING_BOX, height: RING_BOX});
+        this._ring = new St.DrawingArea({width: RING_BOX, height: RING_BOX, reactive: false});
         this._ring.connect('repaint', area => this._paintRing(area));
         this._label = new St.Label({
             text: '',
+            reactive: false,
             style: 'color: #ffffff; background-color: rgba(12, 12, 12, 0.8);'
                 + ' border-radius: 6px; padding: 2px 8px; font-size: 10pt;',
         });
+        // St.Label renders through an internal ClutterText; make sure that
+        // one stays out of the pick path too.
+        if (this._label.clutterText)
+            this._label.clutterText.reactive = false;
         this._overlay.add_child(this._ring);
         this._overlay.add_child(this._label);
-        Main.layoutManager.addTopChrome(this._overlay,
-            {affectsInputRegion: false, affectsStruts: false});
+        const params = {affectsStruts: false};
+        if (HAS_CHROME_INPUT_REGION)
+            params.affectsInputRegion = false;
+        Main.layoutManager.addTopChrome(this._overlay, params);
     }
     _paintRing(area) {
         const cr = area.get_context();
