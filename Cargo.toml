@@ -30,14 +30,18 @@ os-backend = { path = "crates/os-backend" }
 
 ab_glyph = "0.2.33"
 anyhow = "1.0.105"
+ashpd = { version = "0.14.3", default-features = false, features = ["tokio", "remote_desktop", "screencast", "global_shortcuts"] }
 async-trait = "0.1.92"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
+evdev = "0.13.2"
 futures-util = "0.3.34"
 hound = "3.5.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 imageproc = { version = "0.27.0", default-features = false }
+pipewire = "0.10.1"
+reis = { version = "0.7.1", features = ["tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.17.0", features = ["server", "transport-io"] }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -51,6 +55,7 @@ toml = "1.2.3"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 wiremock = "0.6.5"
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 x11rb = { version = "0.14.0", features = ["shm", "xinput", "xtest"] }
 
 [workspace.lints.rust]

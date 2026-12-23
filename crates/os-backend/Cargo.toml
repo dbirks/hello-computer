@@ -14,16 +14,22 @@ workspace = true
 [features]
 default = ["x11"]
 x11 = ["dep:x11rb"]
-wayland = []
+wayland = ["dep:ashpd", "dep:evdev", "dep:futures-util", "dep:pipewire", "dep:reis", "dep:zbus"]
 
 [dependencies]
 agent-types.workspace = true
+ashpd = { workspace = true, optional = true }
 async-trait.workspace = true
+evdev = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
 image.workspace = true
+pipewire = { workspace = true, optional = true }
+reis = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 x11rb = { workspace = true, optional = true }
+zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
 anyhow.workspace = true
