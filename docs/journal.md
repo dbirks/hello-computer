@@ -174,3 +174,14 @@ Also: one Qwen4 worker used up its output limit on planning and wrote no code in
 - **What made it work:** keeping a spoken task open until it ends. When we confirmed it at once, the model understood 0 of 9 corrections. The server also needs about 20 s between sessions.
 - **The user caught a wrong conclusion.** They asked whether we had lost track of chaining quick Valen checks between Mistral calls. We had: the orchestrator had rejected it on a test in which Valen was down for 20 of 50 runs. The errors were in the traces all along and nobody had counted them. The design is open again as experiment 13, and the benchmark will refuse to score runs with a failing decision model.
 - **voice-live-2** (Qwen4): accepted without a fix round, including a careful live experiment. **voice-serve** (Qwen4): hit its output limit once.
+
+## Chains get a fair test, and a test that clicked too early (14:35, 23 December)
+
+- **Chains, first try: nothing was planned.** The first version passed its two trial tasks, but Mistral listed no follow-ups, so Valen was never asked. Our own text had told it that an empty list was fine. A two-task trial caught this before an hour of benchmarks.
+- **hc13-chains** (Qwen4 medium): built the second look and the planned alternatives, then tuned its own wording over seven live tries (v2 to v8) with a script that prints how many steps were planned and run. It went from none to 26 follow-ups in 37 answers. It also found that Mistral often repeated the first action as the first follow-up, and removed those. It said plainly that the target of one follow-up per answer was not reached.
+- **Counting trap.** The script counted waits as executed follow-ups. Counted apart, the last try ran 12 real follow-ups, not 16.
+- **mic-connecting** (Qwen4 low): took over from voice-serve, which had run out of room. It found that a failing test counted messages wrongly and that the service was right.
+- **hc11-whats-left** (Qwen4 medium): clean merge onto the new field order, plus a proper trace event.
+- **Wayland check: 12 passed, 1 failed at 14:20.** The click came before the test window was on screen; the saved frame shows an empty desktop. Repeats failed 1 of 8 on a busy machine. The test is being fixed to wait for the window. It will not retry the click, so a lost click would still fail.
+- **Second opinion (Gemini):** gave three useful points on the chain test (time over all runs, a stop rule, streaming the first action). Streaming was measured before building it: about 1.5 s of a 13 s answer on a busy server, because most of the wait comes before the first word.
+- **Orchestrator's mistakes:** resolved a merge conflict by script and left one marker line in, which the compiler caught, but only after an image had been built from it. The first set of experiment 8's retest runs on that image; only a test file differs.
