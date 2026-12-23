@@ -19,17 +19,12 @@ const KEY_DELAY: Duration = Duration::from_millis(8);
 impl Input {
     pub async fn move_pointer(&self, to: NormPoint) -> Result<(), BackendError> {
         let (x, y) = self.logical_point(to);
-        {
-            let mut eis = self.eis().await?;
-            if let Some(session) = eis.as_mut() {
-                match session.move_absolute(x, y).await {
-                    Ok(()) => return Ok(()),
-                    Err(error) => {
-                        tracing::debug!(%error, "EIS absolute motion failed; using remote input fallback");
-                    }
-                }
-            }
+        let mut eis = self.eis().await?;
+        if let Some(session) = eis.as_mut() {
+            return session.move_absolute(x, y).await;
         }
+        self.ensure_notify_allowed()?;
+        drop(eis);
         self.inner.remote.absolute(self.inner.stream, x, y).await
     }
 
@@ -57,34 +52,24 @@ impl Input {
     }
 
     async fn pointer_button(&self, button: i32, pressed: bool) -> Result<(), BackendError> {
-        {
-            let mut eis = self.eis().await?;
-            if let Some(session) = eis.as_mut() {
-                match session.button(button, pressed).await {
-                    Ok(()) => return Ok(()),
-                    Err(error) => {
-                        tracing::debug!(%error, "EIS button failed; using remote input fallback");
-                    }
-                }
-            }
+        let mut eis = self.eis().await?;
+        if let Some(session) = eis.as_mut() {
+            return session.button(button, pressed).await;
         }
+        self.ensure_notify_allowed()?;
+        drop(eis);
         self.inner.remote.pointer_button(button, pressed).await
     }
 
     pub async fn scroll(&self, at: NormPoint, dx: i32, dy: i32) -> Result<(), BackendError> {
         self.move_pointer(at).await?;
         tokio::time::sleep(SCROLL_GAP).await;
-        {
-            let mut eis = self.eis().await?;
-            if let Some(session) = eis.as_mut() {
-                match session.scroll(dx, dy).await {
-                    Ok(()) => return Ok(()),
-                    Err(error) => {
-                        tracing::debug!(%error, "EIS scroll failed; using remote input fallback");
-                    }
-                }
-            }
+        let mut eis = self.eis().await?;
+        if let Some(session) = eis.as_mut() {
+            return session.scroll(dx, dy).await;
         }
+        self.ensure_notify_allowed()?;
+        drop(eis);
         for (axis, amount) in [(ScrollAxis::Vertical, dy), (ScrollAxis::Horizontal, dx)] {
             let step = if amount >= 0 { 1 } else { -1 };
             for _ in 0..amount.unsigned_abs() {
@@ -95,22 +80,30 @@ impl Input {
         Ok(())
     }
 
+    /// Types through the server keymap, then through EIS text keysyms for
+    /// characters outside that layout. No Notify fallback is used after EIS
+    /// connects, and unsupported characters return an error.
     pub async fn type_text(&self, text: &str) -> Result<(), BackendError> {
         for character in text.chars() {
-            let mut mapped = false;
-            {
-                let mut eis = self.eis().await?;
-                if let Some(session) = eis.as_mut() {
-                    match session.tap_char(character).await {
-                        Ok(true) => mapped = true,
-                        Ok(false) => {}
-                        Err(error) => {
-                            tracing::debug!(%error, "EIS character mapping failed; using keysym fallback");
+            let mut eis = self.eis().await?;
+            if let Some(session) = eis.as_mut() {
+                match session.tap_char(character).await {
+                    Ok(true) => {}
+                    Ok(false) => match session.tap_text_keysym(character).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            return Err(BackendError::Input(
+                                "character is unavailable in the EIS keymap and text capability"
+                                    .into(),
+                            ));
                         }
-                    }
+                        Err(error) => return Err(error),
+                    },
+                    Err(error) => return Err(error),
                 }
-            }
-            if !mapped {
+            } else {
+                self.ensure_notify_allowed()?;
+                drop(eis);
                 self.tap_keysym(keysym_for_char(character)).await?;
             }
             tokio::time::sleep(KEY_DELAY).await;
@@ -125,18 +118,18 @@ impl Input {
     }
 
     pub async fn press(&self, combo: &KeyCombo) -> Result<(), BackendError> {
-        {
-            let mut eis = self.eis().await?;
-            if let Some(session) = eis.as_mut() {
-                match session.press_combo(combo).await {
-                    Ok(true) => return Ok(()),
-                    Ok(false) => {}
-                    Err(error) => {
-                        tracing::debug!(%error, "EIS key combo failed; using remote input fallback");
-                    }
-                }
-            }
+        let mut eis = self.eis().await?;
+        if let Some(session) = eis.as_mut() {
+            return match session.press_combo(combo).await {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(BackendError::Input(
+                    "key combo is unavailable in the EIS keymap".into(),
+                )),
+                Err(error) => Err(error),
+            };
         }
+        self.ensure_notify_allowed()?;
+        drop(eis);
         self.press_fallback(combo).await
     }
 

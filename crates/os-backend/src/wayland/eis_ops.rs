@@ -9,6 +9,7 @@ use super::{
     eis::EisSession,
     keymap::KeyChoice,
     keys::{key_symbol, modifier_symbol},
+    keysym::keysym_for_char,
 };
 
 impl EisSession {
@@ -59,8 +60,9 @@ impl EisSession {
         self.frame(index)
     }
 
-    /// Returns `Ok(false)` when the layout cannot produce this character and
-    /// the caller should use the portal's Unicode keysym operation.
+    /// Returns `Ok(false)` when the layout cannot produce this character.
+    /// The caller can then use the EIS text keysym path, or the remote
+    /// keysym operation only when EIS is not connected.
     pub async fn tap_char(&mut self, character: char) -> Result<bool, BackendError> {
         self.pump().await?;
         let Some((index, choice)) = self.find_char(character) else {
@@ -76,6 +78,29 @@ impl EisSession {
             return Ok(false);
         }
         self.tap_choice(index, choice).await?;
+        Ok(true)
+    }
+
+    /// Send an unmapped character through libei's text keysym interface.
+    /// Success is reported only after EIS accepts and flushes both frames.
+    /// `ei_text.utf8` is intentionally not used: it may bypass keyboard input.
+    pub async fn tap_text_keysym(&mut self, character: char) -> Result<bool, BackendError> {
+        self.pump().await?;
+        let Some(index) = self
+            .devices
+            .iter()
+            .position(|entry| entry.interface::<ei::Text>().is_some())
+        else {
+            return Ok(false);
+        };
+        let text = self.devices[index]
+            .interface::<ei::Text>()
+            .ok_or_else(|| BackendError::Input("EIS text interface disappeared".into()))?;
+        let keysym = keysym_for_char(character);
+        text.keysym(keysym, ei::keyboard::KeyState::Press);
+        self.frame(index)?;
+        text.keysym(keysym, ei::keyboard::KeyState::Released);
+        self.frame(index)?;
         Ok(true)
     }
 

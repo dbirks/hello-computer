@@ -1,4 +1,12 @@
 //! Input abstraction with libei and portal/D-Bus fallbacks.
+//!
+//! Once EIS is connected, every input operation uses EIS; the portal's
+//! `Notify*` methods are forbidden by then. Notify calls are used only when
+//! EIS could not be established. A failed EIS handshake after a successful
+//! `ConnectToEIS` also forbids Notify calls. Unmapped characters use
+//! `ei_text.keysym` when available, and otherwise return an error instead of
+//! claiming that text was typed. `ei_text.utf8` is not used because it may
+//! bypass the keyboard input path.
 
 use std::{
     fmt,
@@ -43,6 +51,7 @@ pub(super) struct InputInner {
     pub(super) eis_fd: Mutex<Option<OwnedFd>>,
     pub(super) eis: Mutex<Option<EisSession>>,
     pub(super) eis_attempted: AtomicBool,
+    pub(super) notify_allowed: AtomicBool,
 }
 
 impl fmt::Debug for Input {
@@ -67,6 +76,7 @@ impl Input {
         geometry: GeometryHandle,
         eis_fd: Option<OwnedFd>,
     ) -> Self {
+        let notify_allowed = eis_fd.is_none();
         Self {
             inner: Arc::new(InputInner {
                 remote,
@@ -75,6 +85,7 @@ impl Input {
                 eis_fd: Mutex::new(eis_fd),
                 eis: Mutex::new(None),
                 eis_attempted: AtomicBool::new(false),
+                notify_allowed: AtomicBool::new(notify_allowed),
             }),
         }
     }
@@ -97,12 +108,27 @@ impl Input {
                         *self.inner.eis.lock().await = Some(session);
                     }
                     Err(error) => {
-                        tracing::debug!(%error, "EIS unavailable; using portal input fallback");
+                        if self.inner.notify_allowed.load(Ordering::Acquire) {
+                            tracing::debug!(%error, "EIS unavailable; using remote input fallback");
+                        } else {
+                            tracing::debug!(%error, "EIS initialization failed; Notify input is forbidden");
+                        }
                     }
                 }
             }
         }
         Ok(self.inner.eis.lock().await)
+    }
+
+    pub(super) fn ensure_notify_allowed(&self) -> Result<(), BackendError> {
+        if self.inner.notify_allowed.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err(BackendError::Input(
+                "EIS was established but could not be initialized; Notify input is forbidden"
+                    .into(),
+            ))
+        }
     }
 
     pub(super) fn logical_point(&self, point: NormPoint) -> (f64, f64) {

@@ -57,6 +57,7 @@ impl DeviceEntry {
             || self.interface::<ei::Keyboard>().is_some()
             || self.interface::<ei::Scroll>().is_some()
             || self.interface::<ei::Button>().is_some()
+            || self.interface::<ei::Text>().is_some()
     }
 }
 
@@ -326,6 +327,7 @@ fn wanted_interface(interface: &str) -> bool {
         || interface == ei::Keyboard::NAME
         || interface == ei::Scroll::NAME
         || interface == ei::Button::NAME
+        || interface == ei::Text::NAME
 }
 
 fn decode_event(

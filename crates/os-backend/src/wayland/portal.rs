@@ -199,10 +199,13 @@ impl PortalSource {
             logical_size,
             logical_position,
         ));
-        if let Some(token) = selected.restore_token() {
-            write_token(&token_path, token).map_err(|error| {
-                BackendError::Connect(format!("could not save portal restore token: {error}"))
-            })?;
+        if let Some(token) = selected.restore_token()
+            && let Err(error) = write_token(&token_path, token)
+        {
+            tracing::warn!(
+                %error,
+                "could not save portal restore token; continuing without persisted restoration"
+            );
         }
         let pipewire_fd = screencast
             .open_pipe_wire_remote(&session, Default::default())

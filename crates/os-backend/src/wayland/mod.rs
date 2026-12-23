@@ -29,6 +29,7 @@ mod pixels;
 mod portal;
 mod source;
 mod takeover;
+mod touch;
 
 use frames::Frames;
 use mutter::MutterSource;
@@ -70,7 +71,7 @@ impl WaylandBackend {
         let (source, frames) = runtime.block_on(connect_source())?;
         let shortcut_takeover = takeover.clone();
         runtime.block_on(async move {
-            shortcut_takeover.start_global_shortcuts().await;
+            shortcut_takeover.start();
             Ok(())
         })?;
         Ok(Self {
