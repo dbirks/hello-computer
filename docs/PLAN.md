@@ -53,7 +53,7 @@ This is the owner's first Rust project, so the repo should show normal Rust prac
 Gates close in order. Work that depends only on the shared traits may start early.
 
 ### 0. Contract (orchestrator)
-Branch `agent/bootstrap`, the Rust setup above with CI, workspace skeleton, `docs/ARCHITECTURE.md` with traits, event types, config keys and file ownership.
+Work goes straight to `main`, in small commits that pass the checks. The Rust setup above with CI, the workspace skeleton, and `docs/ARCHITECTURE.md` with traits, event types, config keys and file ownership.
 **Gate:** the pre-commit checks pass on the skeleton, locally and in CI.
 
 ### 1. Clients, sandbox, mocks (parallel)

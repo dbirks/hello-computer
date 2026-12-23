@@ -1,0 +1,113 @@
+# Architecture
+
+`crates/agent-types` is the contract. Read its source first; this file covers what types can't say. Only the orchestrator edits `agent-types`, the root `Cargo.toml`, `Cargo.lock` and each crate's `lib.rs` module list.
+
+```text
+voice / UI / CLI / MCP / bench
+        | SessionCommand            ^ SessionEvent
+        v                           |
+   core-engine::Engine ---- Policy ---- ChatModel, Decider   (model-clients)
+        |                                
+        +---- DesktopBackend  (os-backend)
+        +---- Recorder        (flight-recorder)
+```
+
+## Rules for all crates
+- Positions are 0-1 fractions everywhere except inside a model client or `os-backend`.
+- Libraries return `thiserror` types. Binaries use `anyhow`. No `unwrap` or `expect` outside tests.
+- Log with `tracing`. Never log an API key, a base URL or image data.
+- `bench` and `agent` are built static against musl, so no crate they use may link a system C library.
+- Tests never call a live model. Use `wiremock`, an `axum` server on port 0, or a fake that implements the trait.
+
+## model-clients
+| Module | Public items |
+|---|---|
+| `encode` | `jpeg_data_url(&RgbImage, quality: u8) -> Result<String, ModelError>`, `png_base64(&RgbImage) -> Result<String, ModelError>` |
+| `planner` | `ChatClient::new(&PlannerConfig) -> Result<Self, ModelError>`, implements `ChatModel`. `ChatClient::list_models(&self) -> Result<Vec<String>, ModelError>` |
+| `chat_decider` | `ChatDecider::new(Arc<dyn ChatModel>)`, implements `Decider` |
+| `valen` | `ValenDecider::new(&DeciderConfig) -> Result<Self, ModelError>`, implements `Decider` |
+| `probe` | `probe(&Config) -> Vec<ProbeResult>` where `ProbeResult { name, ok, detail, latency }` |
+| `voice` | `VoiceClient::connect(&VoiceConfig) -> Result<Self, ModelError>`, implements `VoiceSession` |
+
+## os-backend
+`x11::X11Backend::connect(display: Option<&str>) -> Result<Self, BackendError>` implements `DesktopBackend`. The Wayland backend sits behind the `wayland` feature.
+
+## flight-recorder
+`FileRecorder::create(root: &Path, goal: &str) -> Result<Self, RecorderError>` makes `root/<YYYYMMDD-HHMMSS>_<slug>/`. It implements `Recorder`. `run_dir(&self) -> &Path`. `finish(&self, passed: Option<bool>) -> RunSummary` writes `summary.json`. `annotate(&Frame, &Annotation) -> RgbImage`.
+
+Layout: `trace.jsonl`, `summary.json`, `frames/tick_004_raw.png`, `frames/tick_004_annotated.png`. Each trace line is the event's JSON plus `"t_ms"`, milliseconds since the run began.
+
+## core-engine
+```rust
+pub struct Engine { /* backend, policy, recorder, config */ }
+impl Engine {
+    pub fn new(backend: Arc<dyn DesktopBackend>, policy: Box<dyn Policy>,
+               recorder: Arc<dyn Recorder>, config: EngineConfig) -> Self;
+    /// Runs one goal to a terminal status.
+    pub async fn run(&mut self, goal: &str, commands: &mut mpsc::Receiver<SessionCommand>,
+                     events: &broadcast::Sender<SessionEvent>) -> SessionStatus;
+}
+
+pub struct StepContext<'a> {
+    pub goal: &'a str,
+    pub ledger: &'a Ledger,
+    pub frame: &'a Frame,
+    pub window: Option<&'a WindowInfo>,
+    pub tick: u32,
+    pub last: Option<&'a LastAction>,   // action, target, fraction of screen changed
+    pub effort: Effort,
+}
+pub enum Step {
+    Act { action: Action, target: String, note: Option<String>, risk: bool },
+    Done { message: String },
+    AskUser { question: String },
+}
+#[async_trait]
+pub trait Policy: Send {
+    fn name(&self) -> &str;
+    fn system_prompt(&self) -> &str;
+    async fn next_step(&mut self, ctx: StepContext<'_>, recorder: &dyn Recorder) -> Result<Step, ModelError>;
+    async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError>;
+}
+```
+- `DirectPolicy` makes one planner call per step. `SplitPolicy` uses a planner plus a `Decider`.
+- **Prompt order never changes:** system prompt, then goal and ledger, then the volatile tail (window, last action, screenshot). Nothing before the tail may contain a time, run ID or tick number. Only the newest screenshot is sent.
+- The **ledger** is append-only text. It is compacted only past `ledger_compact_threshold`.
+- `Correct` adds a `UserUpdate:` line to the ledger. The goal is never rewritten.
+- A risky step pauses for `Confirm`. Rejecting it adds a ledger line and the run goes on.
+
+## Mock sites
+`mocks/server.mjs` is Node with no dependencies. The app port (default 8080) serves the sites. The control port (default 8081) is for tests only, and the agent is never told about it.
+
+| Request | Result |
+|---|---|
+| `GET :8080/<app>/` | the page |
+| `GET :8080/<app>/api/state` | `view(state)` as JSON |
+| `POST :8080/<app>/api/action` | runs `reduce(state, action)`, returns the new view |
+| `GET :8081/__state/<app>` | full state |
+| `POST :8081/__reset` with `{"app": "mail", "options": {}}` | back to `initialState(options)` |
+
+Each `mocks/<app>/app.mjs` exports `initialState(options)`, `reduce(state, action)` and `view(state)`. They are pure and have no clock or randomness, so a run can be repeated exactly. `state.log` is an array of every action applied. Every interactive element has a `data-label` with a short human description that is unique on the page, such as `Compose button`. The grounding test uses it.
+
+## Scenarios
+```toml
+id = "mail-send-basic"
+app = "mail"
+goal = "Email Priya that the report is ready"
+max_ticks = 20
+confirm = "approve"          # or "reject": how the simulated user answers risky steps
+options = {}                 # passed to initialState
+expect = "done"              # or "needs_user"
+
+[[interrupts]]
+after_tick = 3
+text = "Actually, send that to Alex instead"
+
+[[checks]]
+pointer = "/sent/0/to"       # JSON pointer into the full state
+op = "equals"                # equals, contains, not_contains, length, exists, absent
+value = "alex@example.com"
+```
+
+## Sandbox
+One container runs Xvfb, Openbox, Chromium with its debugging port on 9222, the mock server, x11vnc and noVNC on 6080. It sets `HELLO_SANDBOX=1`. `bench` refuses to run without that, so it can never drive a real desktop.
