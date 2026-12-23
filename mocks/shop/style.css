@@ -793,7 +793,6 @@ textarea.text-input {
 .delivery-card input {
   position: absolute;
   opacity: 0;
-  pointer-events: none;
 }
 
 .delivery-card:has(input:focus-visible) {

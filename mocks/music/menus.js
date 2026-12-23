@@ -12,12 +12,18 @@ export function isMenuOpen() {
   return menuEl !== null || timer !== null;
 }
 
+// Removes the menu from the page without touching the anchor or the slow-open
+// timer, so callers can swap one menu for another without toggling state.
+function removeMenu() {
+  if (menuEl) menuEl.remove();
+  menuEl = null;
+}
+
 export function closeMenu() {
   clearTimeout(timer);
   timer = null;
   anchor = null;
-  if (menuEl) menuEl.remove();
-  menuEl = null;
+  removeMenu();
 }
 
 export function openTrackMenu(button, state, trackId, playlistId) {
@@ -45,6 +51,9 @@ function show(button, state, track, playlistId) {
     ? state.playlists.find((p) => p.id === playlistId)
     : null;
   const canRemove = playlist && playlist.trackIds.includes(track.id);
+  // The Back item reaches this function directly; never leave the old menu on
+  // the page, or a second menu would stack on top of the first.
+  removeMenu();
   menuEl = document.createElement("div");
   menuEl.className = "row-menu";
   menuEl.setAttribute("role", "menu");
@@ -57,11 +66,20 @@ function show(button, state, track, playlistId) {
         : ""
     }`;
   menuEl.addEventListener("click", (event) => {
-    if (event.target.closest('[data-action="menu-playlists"]')) {
-      showSubmenu(button, state, track, playlistId);
-    } else if (event.target.closest('[data-action="menu-back"]')) {
-      show(button, state, track, playlistId);
-    }
+    const item = event.target.closest(".menu-item");
+    if (!item) return;
+    const action = item.dataset.action;
+    if (action !== "menu-playlists" && action !== "menu-back") return;
+    // Swap the contents only after this click has finished bubbling. Replacing
+    // the innerHTML now would detach the clicked button, and the document-level
+    // handler in page.js would then find no .row-menu ancestor and close the
+    // whole menu instead of showing the submenu (or Back).
+    const opened = menuEl;
+    setTimeout(() => {
+      if (menuEl !== opened) return; // the menu was closed or replaced meanwhile
+      if (action === "menu-playlists") showSubmenu(button, state, track, playlistId);
+      else show(button, state, track, playlistId);
+    }, 0);
   });
   document.body.append(menuEl);
   position(button);
