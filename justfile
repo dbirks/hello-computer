@@ -38,3 +38,7 @@ sandbox-bins:
 # Check that each model we use answers. Reads settings from the environment.
 probe:
     . scripts/env.sh && cargo run --locked -q -p mcp-cli --bin agent -- --probe
+
+# Look for secrets in the whole git history.
+secrets:
+    docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact --no-banner

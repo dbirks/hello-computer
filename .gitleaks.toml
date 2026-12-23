@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "A public model name that sits next to the words 'API searches' in the research notes"
+regexes = ['''Valen-Decision-1\.5-9B''']
