@@ -185,3 +185,24 @@ Also: one Qwen4 worker used up its output limit on planning and wrote no code in
 - **Wayland check: 12 passed, 1 failed at 14:20.** The click came before the test window was on screen; the saved frame shows an empty desktop. Repeats failed 1 of 8 on a busy machine. The test is being fixed to wait for the window. It will not retry the click, so a lost click would still fail.
 - **Second opinion (Gemini):** gave three useful points on the chain test (time over all runs, a stop rule, streaming the first action). Streaming was measured before building it: about 1.5 s of a 13 s answer on a busy server, because most of the wait comes before the first word.
 - **Orchestrator's mistakes:** resolved a merge conflict by script and left one marker line in, which the compiler caught, but only after an image had been built from it. Both sets of experiment 8's retest run on that image; only a test file differs.
+
+## Chains measured properly, corrections fixed, voice end to end (17:20, 23 December)
+
+- **First fair chain set (15:27): 13% slower, 34 against 40 passes.** Reading the traces gave three causes: Mistral's planning answers are longer, the second look helped 2 times in 46, and plans that cross a page change go wrong.
+- **Streaming helped less than hoped.** The orchestrator's probe on a busy server suggested 1.5 s. In real runs acting early won 0.2 to 0.6 s. The estimate was made on long plans; most plans are short.
+- **Second chain set (17:18): 5% faster, 39 against 44 passes.** Three of the five lost passes are one task. Mistral planned "add to cart" before it had seen the page, the button was there, Valen said yes, and the preselected colour was wrong. Valen checks what Mistral expected, not what Mistral did not think of.
+- **Experiment 14 kept:** restating the goal once after a correction, 50 against 42 of 72. The idea came from reading why experiment 11 failed.
+- **Voice, end to end and live:** request, correction and stop all work through `agent serve`: about 0.2 s from the end of speech to the task or the correction, 0.7 s from the word "stop" to the end of the run. Worker 6 of 6, orchestrator 3 of 3.
+
+| Task | Model | Rounds | Notes |
+|---|---|---|---|
+| hc14-goal-now | Qwen4 medium | 1 fix | clean module; kept an outdated goal when the second restatement failed |
+| hc15-stream | Qwen4 medium | gave up half way | finished the streaming client, then used up its output on planning the next part |
+| hc15-act-early | Qwen4 medium | 1 merge round | same work cut into small steps; very careful with aborting old plans; repaired a build error it had inherited |
+| correction-tasks | Qwen4 medium | none | six tasks, each proven solvable and proven to fail when only half done; the orchestrator loosened the turn limits |
+| voice-e2e | Qwen4 medium | none | replaced the microphone command by a script, so no product code changed |
+| parity-wait | Qwen4 low | none | fixed the cause (window not drawn yet), not the symptom |
+| service-notice | Qwen4 low | none | a service message was shown as the user's words |
+| hc16-undo | Qwen4 medium | none | treats notes from the screen as untrusted text |
+
+**Orchestrator's mistakes:** designed the second look, which cost time and helped almost never; trusted a streaming estimate from one probe on a busy server.
