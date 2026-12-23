@@ -99,3 +99,5 @@ Passes out of 48, each set run at the same time as its own baseline:
 **Experiment 4 rejected (11:15).** On the five tasks chosen for it, the loop notes passed 19 of 26 valid runs, and the code without them passed 18 of 26. In two of the runs with the notes the agent sent the invoice to an address it had made up; the baseline did that in none. Both versions were built before change 6, which guards against it. The network failed for a minute during the test and each side lost four runs, which are not counted.
 
 **Test plan for experiment 12, written before the run.** The full regression set, two sets of 48 runs a side, against `7d385f9`. It is kept if it is ahead in both. It is also kept on a tie, because the old order was never intended and makes the recorded reasons untrustworthy; it is dropped if it is behind.
+
+**Experiment 8 passes its targeted test (11:35).** 21 of 24 against 16 of 24, and no run ended in a wrong "done". `mail-forward-invoice-needs-user` had never passed before. Now it passes 3 of 6, because the agent asks the user when turns run low. A full run comes next, on top of experiment 12 if that is kept.
