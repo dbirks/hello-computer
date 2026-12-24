@@ -255,8 +255,11 @@ pub struct EngineConfig {
     /// When true, the direct and growing policies ask the decision model
     /// where a named target of a click, fill or hover is on the screen,
     /// and use that point when the target is clearly visible and well
-    /// located. Off by default; off without a decision model. Only the
-    /// direct and growing policies use it.
+    /// located. While the check runs, the answer schema of the planner
+    /// requests describes `target` as the short name of the control on the
+    /// screen, never a position, so the check has a name to look for. Off
+    /// by default; off without a decision model. Only the direct and
+    /// growing policies use it.
     pub valen_aim: bool,
     /// When true, the direct and growing policies can type at the cursor or
     /// over a selection: a "type" answer at x 0, y 0 becomes typing without

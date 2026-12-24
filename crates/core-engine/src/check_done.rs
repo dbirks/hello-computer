@@ -4,10 +4,13 @@
 //! the user corrected the goal mid-run, or the goal holds several parts
 //! joined by "and", "then" or a number word, and the planner stopped after
 //! the last one it did. With `[engine] check_done = true`, a done answer on
-//! such a goal is not returned yet. The policy appends the planner's own
-//! answer and one user message — [`CHECK_DONE_MESSAGE`], with no new
-//! picture — to the conversation and asks again with the same schema and
-//! effort. The second answer counts: a done ends the run, any other step is
+//! such a goal is not returned yet. The policy appends the answer that
+//! stands — the planner's own, or the senior's when its answer is the one
+//! kept — and one user message, [`CHECK_DONE_MESSAGE`], with no new
+//! picture, and asks again with the same schema and effort. When the
+//! senior's answer stands the question rides on a fresh request with one
+//! picture, never on the growing conversation, like every other senior
+//! call. The second answer counts: a done ends the run, any other step is
 //! carried out as usual, and the conversation goes on from there, including
 //! both extra messages.
 //!
@@ -154,11 +157,15 @@ fn closes_quote(next: Option<char>) -> bool {
     next.is_none_or(|next| next.is_whitespace() || next.is_ascii_punctuation())
 }
 
-/// Ask once more before a done run ends: append the planner's own answer
-/// and [`CHECK_DONE_MESSAGE`] — with no new picture — to `turns`, the turns
-/// of the request the first answer came from, and ask again with the same
-/// schema and effort. The extra call is traced like any other, on the same
-/// tick. The second answer counts:
+/// Ask once more before a done run ends: append the answer that stands and
+/// [`CHECK_DONE_MESSAGE`] — with no new picture — and ask again with the
+/// same schema and effort. `turns` are the turns of the conversation the
+/// commit grows from: the request the first answer came from. `ask_base`
+/// are the turns the question is asked on: the same conversation for the
+/// planner's own check, the fresh request of the policy when the senior's
+/// answer stands, so the senior never sees the growing conversation.
+/// The extra call is traced like any other, on the same tick. The second
+/// answer counts:
 ///
 /// - a `done` ends the run on it, with the reason [`confirmed_reason`];
 /// - any other step is carried out as usual, and the conversation keeps
@@ -169,12 +176,15 @@ fn closes_quote(next: Option<char>) -> bool {
 ///
 /// Returns the step the run goes on with, and the conversation the policy
 /// commits afterwards. A terminal outcome keeps the plain commit; only the
-/// went-on outcome adds the planner's answer, the question and the second
-/// answer as three more messages.
+/// went-on outcome adds the answer, the question and the second answer as
+/// three more messages.
+#[allow(clippy::too_many_arguments)] // the commit's turns and the ask's turns, the answer that stands, the first step and the run plumbing
 pub(crate) async fn confirm(
     model: &dyn ChatModel,
     ctx: &StepContext<'_>,
     turns: Vec<ChatTurn>,
+    ask_base: Vec<ChatTurn>,
+    aim: bool,
     answer: &ChatResponse,
     first: Step,
     type_at_cursor: bool,
@@ -183,12 +193,15 @@ pub(crate) async fn confirm(
     // The plain commit: what the conversation would hold without the check.
     let mut plain = turns;
     plain.push(ChatTurn::text(ChatRole::Assistant, answer.text.clone()));
-    // The question rides on it, with no new picture: the check reads the
-    // same screen the done answer was made on.
-    let mut asked = plain.clone();
+    // The question rides after the answer that stands, with no new picture:
+    // the check reads the same screen the done answer was made on. It rides
+    // on `ask_base`, the conversation the planner answers on, or the fresh
+    // request of the senior when its answer stands.
+    let mut asked = ask_base;
+    asked.push(ChatTurn::text(ChatRole::Assistant, answer.text.clone()));
     asked.push(ChatTurn::text(ChatRole::User, CHECK_DONE_MESSAGE));
 
-    let request = direct::planner_request_from_turns(asked.clone(), ctx.effort);
+    let request = direct::planner_request_from_turns(asked.clone(), ctx.effort, aim);
     recorder.record(&TraceEvent::PlannerRequest {
         tick: ctx.tick,
         effort: direct::effort_name(ctx.effort).into(),
@@ -226,7 +239,11 @@ pub(crate) async fn confirm(
                 tick: ctx.tick,
                 reason: went_on_reason(),
             });
-            let mut conversation = asked;
+            // The conversation keeps the answer, the question and the
+            // second answer, in that order. It grows from the commit base,
+            // so the planner's own conversation stays the prefix of it.
+            let mut conversation = plain;
+            conversation.push(ChatTurn::text(ChatRole::User, CHECK_DONE_MESSAGE));
             conversation.push(ChatTurn::text(ChatRole::Assistant, second.text));
             (step, conversation)
         }

@@ -630,3 +630,135 @@ async fn the_growing_option_off_makes_no_call() {
     assert!(events.iter().all(|event| !is_aim_event(event)));
     assert_eq!(step_point(&steps[0]), NormPoint::new(0.8, 0.55));
 }
+
+// The answer schema of the requests: with the aim check really running —
+// the option on and a decider configured — the target description tells the
+// planner to name the control, never to answer a position; with the check
+// off the schema is the one schema byte for byte.
+
+/// The schema every planner request carries, on the wire with its name as
+/// the server sees it, when the aim check is off: the one schema of
+/// `direct`, byte for byte. Pinned here so any change to it shows up as a
+/// test failure.
+const SCHEMA_WITHOUT_AIM: &str = r#"next_action:{"type":"object","properties":{"seen":{"type":"string","description":"One sentence on what the screen shows and whether the last action worked."},"action":{"type":"string","enum":["click","double_click","right_click","hover","type","key","scroll_down","scroll_up","wait","done","ask_user"]},"target":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"},"text":{"type":"string","description":"Text to type, a key combination, a final message, or a question."},"replace":{"type":"boolean","description":"For type only: select and clear the field's old text before typing. False for every other action."},"submit":{"type":"boolean","description":"For type only: press Enter after the text is typed. False for every other action."},"amount":{"type":"integer","description":"Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."},"why_risky":{"type":"string","description":"For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."},"risky":{"type":"boolean"},"progress":{"type":"string","description":"A new fact worth remembering after this action, or empty."}},"required":["seen","action","target","x","y","text","replace","submit","amount","why_risky","risky","progress"],"additionalProperties":false}"#;
+
+/// The same schema on the wire when the aim check really runs: the one
+/// change is the description on `target`, word for word, and the key order
+/// of everything else stays.
+const SCHEMA_WITH_AIM: &str = r#"next_action:{"type":"object","properties":{"seen":{"type":"string","description":"One sentence on what the screen shows and whether the last action worked."},"action":{"type":"string","enum":["click","double_click","right_click","hover","type","key","scroll_down","scroll_up","wait","done","ask_user"]},"target":{"type":"string","description":"Short name of the control, as on the screen. Never a position."},"x":{"type":"integer"},"y":{"type":"integer"},"text":{"type":"string","description":"Text to type, a key combination, a final message, or a question."},"replace":{"type":"boolean","description":"For type only: select and clear the field's old text before typing. False for every other action."},"submit":{"type":"boolean","description":"For type only: press Enter after the text is typed. False for every other action."},"amount":{"type":"integer","description":"Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."},"why_risky":{"type":"string","description":"For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."},"risky":{"type":"boolean"},"progress":{"type":"string","description":"A new fact worth remembering after this action, or empty."}},"required":["seen","action","target","x","y","text","replace","submit","amount","why_risky","risky","progress"],"additionalProperties":false}"#;
+
+/// The schema of one request the way the server sees it: the schema name
+/// and the wire text of the JSON schema, keys in the order they were
+/// written.
+fn schema_wire(request: &ChatRequest) -> String {
+    let Some((name, schema)) = request.schema.as_ref() else {
+        panic!("the request carries no schema");
+    };
+    format!("{name}:{}", serde_json::to_string(schema).unwrap())
+}
+
+/// One direct-policy run of the given turns on wait answers, with the aim
+/// check configured the way the test asks. Returns the planner requests.
+async fn run_direct_turns(
+    decider: Option<Arc<FakeDecider>>,
+    enabled: bool,
+    turns: u32,
+) -> Vec<ChatRequest> {
+    let planner = Arc::new(FakeChatModel::from_json(
+        (0..turns).map(|_| answer("wait", "page", 0, 0)).collect(),
+    ));
+    let mut policy = DirectPolicy::new(Arc::clone(&planner) as Arc<dyn ChatModel>).with_valen_aim(
+        decider
+            .as_ref()
+            .map(|decider| Arc::clone(decider) as Arc<dyn Decider>),
+        enabled,
+    );
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let recorder = FakeRecorder::default();
+    for tick in 1..=turns {
+        let ctx = StepContext {
+            goal: "test goal",
+            ledger: &ledger,
+            frame: &frame,
+            window: None,
+            tick,
+            last: None,
+            effort: Effort::Low,
+            turn_limit: None,
+        };
+        policy.next_step(ctx, &recorder).await.unwrap();
+    }
+    planner.requests()
+}
+
+#[tokio::test]
+async fn the_direct_requests_name_the_target_when_the_aim_check_runs() {
+    let decider = FakeDecider::new(vec![]);
+    let requests = run_direct_turns(Some(Arc::clone(&decider)), true, 2).await;
+    // The first request and the later one carry the named schema.
+    assert_eq!(schema_wire(&requests[0]), SCHEMA_WITH_AIM);
+    assert_eq!(schema_wire(&requests[1]), SCHEMA_WITH_AIM);
+    // The description is the one source's wording, word for word.
+    assert!(SCHEMA_WITH_AIM.contains(core_engine::direct::AIM_TARGET_DESCRIPTION));
+}
+
+#[tokio::test]
+async fn the_direct_schema_stays_the_one_schema_when_the_aim_check_is_off() {
+    let decider = FakeDecider::new(vec![]);
+    let requests = run_direct_turns(Some(Arc::clone(&decider)), false, 2).await;
+    assert_eq!(schema_wire(&requests[0]), SCHEMA_WITHOUT_AIM);
+    assert_eq!(schema_wire(&requests[1]), SCHEMA_WITHOUT_AIM);
+}
+
+#[tokio::test]
+async fn the_direct_option_on_without_a_decider_keeps_the_schema_as_today() {
+    // The option needs a decision model: without one the check stays off,
+    // and the schema stays the one schema byte for byte.
+    let requests = run_direct_turns(None, true, 2).await;
+    assert_eq!(schema_wire(&requests[0]), SCHEMA_WITHOUT_AIM);
+    assert_eq!(schema_wire(&requests[1]), SCHEMA_WITHOUT_AIM);
+}
+
+#[tokio::test]
+async fn the_growing_requests_name_the_target_when_the_aim_check_runs() {
+    let decider = FakeDecider::new(vec![]);
+    let (_, requests, _) = run_growing(
+        Some(Arc::clone(&decider)),
+        true,
+        vec![answer("wait", "page", 0, 0), answer("wait", "page", 0, 0)],
+    )
+    .await;
+    assert_eq!(requests.len(), 2);
+    // The first request is the fresh one and the second the continuation of
+    // the conversation; both carry the named schema.
+    assert_eq!(requests[0].turns.len(), 2);
+    assert!(requests[1].turns.len() > 2);
+    assert_eq!(schema_wire(&requests[0]), SCHEMA_WITH_AIM);
+    assert_eq!(schema_wire(&requests[1]), SCHEMA_WITH_AIM);
+}
+
+#[tokio::test]
+async fn the_growing_schema_stays_the_one_schema_when_the_aim_check_is_off() {
+    let decider = FakeDecider::new(vec![]);
+    let (_, requests, _) = run_growing(
+        Some(Arc::clone(&decider)),
+        false,
+        vec![answer("wait", "page", 0, 0), answer("wait", "page", 0, 0)],
+    )
+    .await;
+    assert_eq!(schema_wire(&requests[0]), SCHEMA_WITHOUT_AIM);
+    assert_eq!(schema_wire(&requests[1]), SCHEMA_WITHOUT_AIM);
+}
+
+#[tokio::test]
+async fn the_growing_option_on_without_a_decider_keeps_the_schema_as_today() {
+    let (_, requests, _) = run_growing(
+        None,
+        true,
+        vec![answer("wait", "page", 0, 0), answer("wait", "page", 0, 0)],
+    )
+    .await;
+    assert_eq!(schema_wire(&requests[0]), SCHEMA_WITHOUT_AIM);
+    assert_eq!(schema_wire(&requests[1]), SCHEMA_WITHOUT_AIM);
+}

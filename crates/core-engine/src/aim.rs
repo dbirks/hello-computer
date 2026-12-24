@@ -79,6 +79,17 @@ impl Aim {
         }
     }
 
+    /// Whether the check really runs: the option on and a decision model
+    /// configured. [`Aim::new`] turns the option off when there is no
+    /// decider, so this is the one answer to "is the check on?". The
+    /// policies ask it to pick the answer schema their planner requests
+    /// carry: with the check on, `target` must name the control, never
+    /// hold a position, so the check can find the name on the screen.
+    /// See [`crate::direct::next_action_schema_with_aim`].
+    pub(crate) fn enabled(&self) -> bool {
+        self.enabled
+    }
+
     /// One aim pass on a finished step: when the step is a click, fill or
     /// hover whose target names something, ask the decision model on the
     /// step's picture and replace the point when it saw the target clearly

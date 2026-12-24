@@ -3,7 +3,9 @@
 //! The first request is the same prompt as `DirectPolicy`. Later requests
 //! retain every earlier message and add only the previous raw answer and the
 //! new turn. A fresh `DirectPolicy` request is used whenever the conversation
-//! cannot grow safely: the image limit, ledger compaction, or a corrected goal.
+//! cannot grow safely: the image limit, ledger compaction, or a corrected
+//! goal. The senior never reads the conversation: every senior call, and the
+//! done check over a senior answer, carries a fresh request with one picture.
 
 use std::{fmt, sync::Arc};
 
@@ -265,14 +267,7 @@ impl Policy for GrowingPolicy {
         }
 
         let (request, prompt) = if restart {
-            direct::planner_request_with_hint(
-                &ctx,
-                self.goal_state.goal_now(),
-                self.recipe_hint
-                    .as_ref()
-                    .map(recipe_hint::RecipeHint::paragraph),
-                &self.system_prompt,
-            )
+            self.fresh_request(&ctx)
         } else {
             self.continuation_request(&ctx, new_lines.unwrap_or_default())
         };
@@ -311,6 +306,10 @@ impl Policy for GrowingPolicy {
         // the planner's stands while the senior fails.
         let mut used = response;
         let mut from_planner = true;
+        // The turns of the fresh request the senior was asked with, when
+        // the senior took the turn: the done check asks the senior on the
+        // fresh request too, never on the growing conversation.
+        let mut senior_ask: Option<Vec<ChatTurn>> = None;
         if let Some(senior_model) = self.senior.as_deref()
             && let Some(reason) = senior::after_planner(&step, &self.recent_steps)
         {
@@ -318,13 +317,26 @@ impl Policy for GrowingPolicy {
                 tick: ctx.tick,
                 reason: senior::escalation_reason(reason),
             });
-            match ask_senior(senior_model, &request, &ctx, recorder, self.type_at_cursor).await {
+            // The senior gets a fresh request with one picture, never the
+            // growing conversation: it has none of it in its cache, and a
+            // request without it is the fast call it was built for.
+            let senior_request = self.fresh_request(&ctx);
+            match ask_senior(
+                senior_model,
+                &senior_request.0,
+                &ctx,
+                recorder,
+                self.type_at_cursor,
+            )
+            .await
+            {
                 Ok((senior_response, senior_step)) => {
                     // The senior's answer is final, also when it says the
                     // same; the planner's answer is thrown away.
                     used = senior_response;
                     step = senior_step;
                     from_planner = false;
+                    senior_ask = Some(senior_request.0.turns);
                 }
                 Err(error) => {
                     // The senior failed: the planner's answer stands when
@@ -349,10 +361,16 @@ impl Policy for GrowingPolicy {
                 Some(senior) if !from_planner => &**senior,
                 _ => &*self.model,
             };
+            // The commit grows from the planner's own conversation; the
+            // question is asked on the fresh request when the senior's
+            // answer stands, and on the conversation itself otherwise.
+            let ask_base = senior_ask.unwrap_or_else(|| request.turns.clone());
             let (checked_step, kept) = check_done::confirm(
                 checker,
                 &ctx,
                 request.turns,
+                ask_base,
+                self.aim.enabled(),
                 &used,
                 step,
                 self.type_at_cursor,
@@ -394,11 +412,35 @@ impl Policy for GrowingPolicy {
 }
 
 impl GrowingPolicy {
-    /// The senior takes the turn INSTEAD of the planner: it is asked with
-    /// the request the planner would get, and its answer is the turn's
-    /// decision, word for word. When the senior fails, there is no planner
-    /// answer to fall back to, so the planner is asked; the run fails only
-    /// when both fail.
+    /// The request the policy sends when it starts its conversation again:
+    /// the fresh request with the system prompt, the goal zone, the recipe
+    /// hint of the run and one picture of this turn, built from the one
+    /// [`direct::planner_request_with_hint`]. Both the restart branch of
+    /// `next_step` and every senior call build from it, so the senior
+    /// always sees exactly what a fresh conversation would see, and the
+    /// planner's own requests keep their shape.
+    fn fresh_request(&self, ctx: &StepContext<'_>) -> (ChatRequest, String) {
+        direct::planner_request_with_hint(
+            ctx,
+            self.goal_state.goal_now(),
+            self.recipe_hint
+                .as_ref()
+                .map(recipe_hint::RecipeHint::paragraph),
+            &self.system_prompt,
+            self.aim.enabled(),
+        )
+    }
+
+    /// The senior takes the turn INSTEAD of the planner: it is asked with a
+    /// fresh request — the one the policy sends when it starts its
+    /// conversation again — and its answer is the turn's decision, word for
+    /// word. It never sees the growing conversation: the senior has none of
+    /// it in its cache, and a request without it is the fast call it was
+    /// built for. The planner's conversation keeps growing as before: the
+    /// request the planner would have got, with the senior's answer word
+    /// for word appended to it. When the senior fails, there is no planner
+    /// answer to fall back to, so the planner is asked with its normal
+    /// request; the run fails only when both fail.
     async fn senior_instead(
         &mut self,
         ctx: &StepContext<'_>,
@@ -410,7 +452,8 @@ impl GrowingPolicy {
             tick: ctx.tick,
             reason,
         });
-        match self.ask_the_senior(&request, ctx, recorder).await {
+        let senior_request = self.fresh_request(ctx);
+        match self.ask_the_senior(&senior_request.0, ctx, recorder).await {
             Ok((response, step)) => {
                 // The decision is made: these corrections will not trigger
                 // another restatement until a new correction arrives.
@@ -425,14 +468,16 @@ impl GrowingPolicy {
                     tick: ctx.tick,
                     reason: senior::error_reason(),
                 });
+                // The planner is asked with its normal request, the one
+                // this turn built for it.
                 self.planner_fallback(ctx, recorder, request).await
             }
         }
     }
 
-    /// The senior call of an instead-of turn: the request the planner would
-    /// get, traced like any other call. The `Err` is the failed call or the
-    /// unreadable answer; the caller decides what stands.
+    /// The senior call of an instead-of turn: the fresh request, traced
+    /// like any other call. The `Err` is the failed call or the unreadable
+    /// answer; the caller decides what stands.
     async fn ask_the_senior(
         &self,
         request: &ChatRequest,
@@ -531,7 +576,7 @@ impl GrowingPolicy {
             role: ChatRole::User,
             parts,
         });
-        let request = direct::planner_request_from_turns(turns, ctx.effort);
+        let request = direct::planner_request_from_turns(turns, ctx.effort, self.aim.enabled());
         let prompt = prompt_from_turns(&request.turns);
         (request, prompt)
     }
@@ -545,10 +590,11 @@ fn conversation_with(request_turns: Vec<ChatTurn>, answer: &ChatResponse) -> Vec
     turns
 }
 
-/// Ask the senior with exactly the request the planner got, traced like any
-/// other call: one `PlannerRequest` before the call and one
-/// `PlannerResponse` after it. The `Err` is the failed call or the
-/// unreadable answer; the caller decides which answer stands.
+/// Ask the senior with the request the caller gives it — a fresh request in
+/// every call, never the growing conversation — traced like any other call:
+/// one `PlannerRequest` before the call and one `PlannerResponse` after it.
+/// The `Err` is the failed call or the unreadable answer; the caller decides
+/// which answer stands.
 async fn ask_senior(
     senior: &dyn ChatModel,
     request: &ChatRequest,

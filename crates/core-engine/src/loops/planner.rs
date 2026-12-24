@@ -45,7 +45,10 @@ async fn planner_call_inner(
         scroll_to: !force_normal && !policy.is_suppressed("scroll_to", ctx.tick),
     };
     let (mut request, mut prompt) =
-        direct::planner_request(&ctx, policy.direct.goal_now(), direct::SYSTEM_PROMPT);
+        // The loops policy runs no aim check, so the request carries the
+        // schema without the aim description; it replaces the schema right
+        // after with its own loop schema anyway.
+        direct::planner_request(&ctx, policy.direct.goal_now(), direct::SYSTEM_PROMPT, false);
     request.schema = Some((
         "next_action".into(),
         schema::planner_schema(&policy.config, offer),

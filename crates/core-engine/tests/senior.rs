@@ -10,7 +10,7 @@ use std::{
 };
 
 use agent_types::{
-    Action, Answer, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, Decider,
+    Action, Answer, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider,
     DecisionResponse, Effort, Frame, ModelError, MouseButton, NormPoint, TraceEvent, Usage,
 };
 use async_trait::async_trait;
@@ -150,6 +150,100 @@ fn click_action(at: NormPoint) -> Action {
         at,
         button: MouseButton::Left,
         count: 1,
+    }
+}
+
+/// The text of one turn, its text parts joined; images left out.
+fn turn_text(turn: &ChatTurn) -> String {
+    turn.parts
+        .iter()
+        .filter_map(|part| match part {
+            ChatPart::Text(text) => Some(text.as_str()),
+            ChatPart::Image(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The number of image parts a request holds.
+fn image_count(request: &ChatRequest) -> usize {
+    request
+        .turns
+        .iter()
+        .map(|turn| {
+            turn.parts
+                .iter()
+                .filter(|part| matches!(part, ChatPart::Image(_)))
+                .count()
+        })
+        .sum()
+}
+
+/// True when `after` starts with every message of `before`, part for part:
+/// the same roles, the same text and the very same image Arcs. This is the
+/// rule the planner's cache needs: its next request must begin with exactly
+/// its earlier messages.
+fn starts_with(before: &[ChatTurn], after: &[ChatTurn]) -> bool {
+    if after.len() < before.len() {
+        return false;
+    }
+    for (expected, actual) in before.iter().zip(after) {
+        if expected.role != actual.role || expected.parts.len() != actual.parts.len() {
+            return false;
+        }
+        for (expected_part, actual_part) in expected.parts.iter().zip(&actual.parts) {
+            match (expected_part, actual_part) {
+                (ChatPart::Text(left), ChatPart::Text(right)) => {
+                    if left != right {
+                        return false;
+                    }
+                }
+                (ChatPart::Image(left), ChatPart::Image(right)) => {
+                    if !Arc::ptr_eq(left, right) {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+    }
+    true
+}
+
+/// The shape every fresh request carries — and every senior call carries,
+/// late in a run or right after a correction: one system turn with the
+/// policy instructions, one user turn with the goal zone, the volatile tail
+/// and exactly one picture, the current one. `goal` is the goal the zone
+/// must carry.
+fn assert_fresh_request(request: &ChatRequest, system_prompt: &str, frame: &Frame, goal: &str) {
+    assert_eq!(request.turns.len(), 2, "a fresh request has two turns");
+    assert_eq!(request.turns[0].role, ChatRole::System);
+    assert_eq!(turn_text(&request.turns[0]), system_prompt);
+    assert_eq!(request.turns[1].role, ChatRole::User);
+    assert_eq!(image_count(request), 1, "a fresh request holds one picture");
+    match request.turns[1].parts.last().unwrap() {
+        ChatPart::Image(image) => assert!(Arc::ptr_eq(image, &frame.image)),
+        ChatPart::Text(_) => panic!("the newest screenshot is not last"),
+    }
+    let text = request_text(request);
+    assert!(
+        text.contains(&format!("Goal: {goal}")),
+        "the goal zone is missing"
+    );
+}
+
+/// The step context of the done-check tests: a goal with several parts, so
+/// a done answer deserves the check.
+fn multi_part_ctx<'a>(tick: u32, ledger: &'a Ledger, frame: &'a Frame) -> StepContext<'a> {
+    StepContext {
+        goal: "Read the report and send it",
+        ledger,
+        frame,
+        window: None,
+        tick,
+        last: None,
+        effort: Effort::Low,
+        turn_limit: Some(20),
     }
 }
 
@@ -341,7 +435,8 @@ async fn a_done_answer_is_thrown_away_and_the_senior_gets_the_same_request() {
         .unwrap();
     assert_eq!(step, wait_step());
     assert_eq!(escalations(&recorder.events()), vec!["senior (end)"]);
-    // The senior got exactly the request the planner got.
+    // On the first turn the planner's own request is the fresh request,
+    // so the senior got exactly what the planner would have got.
     assert!(same_request(&planner.requests()[0], &senior.requests()[0]));
 
     // Turn 2: the conversation holds the senior's answer word for word,
@@ -398,6 +493,135 @@ async fn the_seniors_answer_is_final_even_when_it_says_the_same() {
     );
 }
 
+// The senior's request is fresh wherever it is asked: late in a run,
+// after a correction, and in the done check; the planner's own conversation
+// keeps growing around it.
+
+#[tokio::test]
+async fn the_seniors_request_is_fresh_late_in_a_run() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer("wait", "page", 0, 0),
+        answer("click", "Send button", 500, 500),
+    ]));
+    let senior = Arc::new(FakeChatModel::from_json(vec![answer("wait", "page", 0, 0)]));
+    let mut policy = GrowingPolicy::new(Arc::clone(&planner) as Arc<dyn ChatModel>, 8)
+        .with_senior(Some(Arc::clone(&senior) as Arc<dyn ChatModel>));
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let recorder = FakeRecorder::default();
+    // Turn 1: the planner drives, and the conversation grows.
+    policy
+        .next_step(context(&ledger, &frame, 1, None), &recorder)
+        .await
+        .unwrap();
+    // Turn 2: the risky click throws the planner's answer away, and the
+    // senior takes the turn on a fresh request.
+    policy
+        .next_step(context(&ledger, &frame, 2, None), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(escalations(&recorder.events()), vec!["senior (risky)"]);
+    // The senior's request is the fresh one: the system prompt, the goal
+    // zone and one picture of this turn — never the growing conversation.
+    assert_fresh_request(
+        &senior.requests()[0],
+        policy.system_prompt(),
+        &frame,
+        "test goal",
+    );
+    // The turn 1 answer is nowhere in it.
+    assert!(
+        !request_text(&senior.requests()[0]).contains(&answer("wait", "page", 0, 0).to_string())
+    );
+    // The planner's own second request is the continuation it would have
+    // sent, and it is a different request from the senior's.
+    assert!(planner.requests()[1].turns.len() > 2);
+    assert!(!same_request(&planner.requests()[1], &senior.requests()[0]));
+}
+
+#[tokio::test]
+async fn the_seniors_request_holds_the_restated_goal_after_a_correction_late_in_a_run() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![answer("wait", "page", 0, 0)]));
+    let senior = Arc::new(FakeChatModel::new(vec![
+        // The restatement of the correction, then the decision.
+        json_response(json!({"goal": "the restated goal"})),
+        json_response(answer("wait", "page", 0, 0)),
+    ]));
+    let mut policy = GrowingPolicy::new(Arc::clone(&planner) as Arc<dyn ChatModel>, 8)
+        .with_senior(Some(Arc::clone(&senior) as Arc<dyn ChatModel>));
+    let mut ledger = Ledger::new();
+    let frame2 = frame(1);
+    let frame = frame(0);
+    // Turn 1: the planner drives, and the conversation grows.
+    policy
+        .next_step(context(&ledger, &frame, 1, None), &FakeRecorder::default())
+        .await
+        .unwrap();
+    // A correction arrives late in the run: the senior takes the next turn.
+    ledger.push("UserUpdate: no, the other file");
+    policy
+        .next_step(context(&ledger, &frame2, 2, None), &FakeRecorder::default())
+        .await
+        .unwrap();
+    // The restatement is the senior's first call; the decision is the
+    // second, on a fresh request with the current picture.
+    assert_eq!(senior.requests().len(), 2);
+    let decision = &senior.requests()[1];
+    assert_fresh_request(decision, policy.system_prompt(), &frame2, "test goal");
+    let text = request_text(decision);
+    // The restated goal is the current goal of the fresh request ...
+    assert!(text.contains("Goal now: the restated goal"), "{text}");
+    // ... and the growing conversation is nowhere in it.
+    assert!(!text.contains(&answer("wait", "page", 0, 0).to_string()));
+}
+
+#[tokio::test]
+async fn the_planners_next_request_starts_with_its_own_messages_and_the_seniors_answer() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        done_answer(),
+        answer("wait", "page", 0, 0),
+    ]));
+    // The senior's answer text is not a canonical serialization: the
+    // conversation must keep it word for word.
+    let senior = Arc::new(FakeChatModel::new(vec![oddly_formatted_wait()]));
+    let mut policy = GrowingPolicy::new(Arc::clone(&planner) as Arc<dyn ChatModel>, 8)
+        .with_senior(Some(Arc::clone(&senior) as Arc<dyn ChatModel>));
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    // Turn 1: the planner says done; the senior takes the turn instead.
+    policy
+        .next_step(context(&ledger, &frame, 1, None), &FakeRecorder::default())
+        .await
+        .unwrap();
+    // Turn 2: the planner's own request again.
+    policy
+        .next_step(context(&ledger, &frame, 2, None), &FakeRecorder::default())
+        .await
+        .unwrap();
+    // The next request begins with exactly the messages the planner saw
+    // on turn 1, so its cache keeps working ...
+    let first = &planner.requests()[0];
+    let second = &planner.requests()[1];
+    assert!(starts_with(&first.turns, &second.turns));
+    // ... then the senior's answer word for word, an assistant turn of its
+    // own, and the thrown-away done answer is nowhere in the request.
+    let text = request_text(second);
+    assert!(text.contains(ODDLY_FORMATTED_WAIT));
+    assert!(!text.contains(&done_answer().to_string()));
+    let assistant = second
+        .turns
+        .iter()
+        .find(|turn| turn.role == ChatRole::Assistant)
+        .unwrap();
+    assert_eq!(turn_text(assistant), ODDLY_FORMATTED_WAIT);
+    // One more picture than the conversation holds: the newest screenshot.
+    assert_eq!(image_count(second), 2);
+    match second.turns.last().unwrap().parts.last().unwrap() {
+        ChatPart::Image(image) => assert!(Arc::ptr_eq(image, &frame.image)),
+        ChatPart::Text(_) => panic!("the newest screenshot is not last"),
+    }
+}
+
 // The rules of the turn where the planner was asked first.
 
 #[tokio::test]
@@ -432,9 +656,19 @@ async fn a_risky_answer_goes_to_the_senior() {
         escalations(&recorder.events()),
         vec!["senior (risky)", "senior (risky)"]
     );
-    // The senior got exactly the requests the planner got.
+    // On the first turn the planner's own request is the fresh request,
+    // so the senior got exactly what the planner would have got.
     assert!(same_request(&planner.requests()[0], &senior.requests()[0]));
-    assert!(same_request(&planner.requests()[1], &senior.requests()[1]));
+    // On the second turn the planner's request is a continuation of the
+    // conversation, while the senior got a fresh request with one picture:
+    // it never sees the growing conversation.
+    assert!(planner.requests()[1].turns.len() > 2);
+    assert_fresh_request(
+        &senior.requests()[1],
+        policy.system_prompt(),
+        &frame,
+        "test goal",
+    );
 }
 
 #[tokio::test]
@@ -466,7 +700,15 @@ async fn a_repeated_action_goes_to_the_senior() {
         .await
         .unwrap();
     assert_eq!(escalations(&recorder.events()), vec!["senior (repeat)"]);
-    assert!(same_request(&planner.requests()[1], &senior.requests()[0]));
+    // The senior got a fresh request with one picture, while the
+    // planner's second request is a continuation of the conversation.
+    assert_fresh_request(
+        &senior.requests()[0],
+        policy.system_prompt(),
+        &frame,
+        "test goal",
+    );
+    assert!(planner.requests()[1].turns.len() > 2);
     // Turn 3: the target compared without upper case: a repeat too.
     policy
         .next_step(context(&ledger, &frame, 3, None), &recorder)
@@ -561,6 +803,56 @@ async fn scrolling_twice_does_not_count_as_a_repeat() {
 }
 
 // The failure paths: a failed senior never fails the run on its own.
+
+#[tokio::test]
+async fn a_failed_senior_late_in_a_run_leaves_the_planners_normal_request() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer("wait", "page", 0, 0),
+        answer("wait", "page", 0, 0),
+    ]));
+    // The senior has no answer left: its call fails.
+    let senior = Arc::new(FakeChatModel::new(vec![]));
+    let mut policy = GrowingPolicy::new(Arc::clone(&planner) as Arc<dyn ChatModel>, 8)
+        .with_senior(Some(Arc::clone(&senior) as Arc<dyn ChatModel>));
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    // Turn 1: the planner drives, and the conversation grows.
+    policy
+        .next_step(context(&ledger, &frame, 1, None), &FakeRecorder::default())
+        .await
+        .unwrap();
+    // Turn 2: the last action left the screen unchanged, so the senior
+    // would take the turn instead; it fails, and the planner is asked with
+    // its normal request.
+    let last = LastAction::new(click_action(NormPoint::new(0.5, 0.5)), "button", 0.0);
+    let recorder = FakeRecorder::default();
+    policy
+        .next_step(context(&ledger, &frame, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    // The senior was asked on the fresh request ...
+    assert_fresh_request(
+        &senior.requests()[0],
+        policy.system_prompt(),
+        &frame,
+        "test goal",
+    );
+    // ... and the planner got its normal request: the continuation of its
+    // own conversation, with one more picture.
+    let fallback = &planner.requests()[1];
+    assert_eq!(fallback.turns.len(), 4);
+    assert!(starts_with(&planner.requests()[0].turns, &fallback.turns));
+    assert_eq!(image_count(fallback), 2);
+    match fallback.turns.last().unwrap().parts.last().unwrap() {
+        ChatPart::Image(image) => assert!(Arc::ptr_eq(image, &frame.image)),
+        ChatPart::Text(_) => panic!("the newest screenshot is not last"),
+    }
+    assert!(!same_request(&senior.requests()[0], fallback));
+    assert_eq!(
+        escalations(&recorder.events()),
+        vec!["senior (unchanged)", "senior (error)"]
+    );
+}
 
 #[tokio::test]
 async fn a_failed_senior_keeps_the_planners_answer() {
@@ -823,4 +1115,98 @@ async fn the_done_check_asks_the_senior() {
         .find(&answer("wait", "page", 0, 0).to_string())
         .expect("the second answer is in the conversation");
     assert!(done_at < question_at && question_at < wait_at);
+}
+
+#[tokio::test]
+async fn the_done_check_on_a_late_senior_done_is_a_fresh_request() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        answer("click", "Search field", 300, 400),
+        done_answer(),
+        answer("wait", "page", 0, 0),
+    ]));
+    let senior = Arc::new(FakeChatModel::from_json(vec![
+        // The senior's own done, then the check's went-on.
+        json!({
+            "seen": "the senior's own done",
+            "progress": "",
+            "action": "done",
+            "target": "",
+            "x": 0,
+            "y": 0,
+            "text": "",
+            "risky": false
+        }),
+        answer("wait", "page", 0, 0),
+    ]));
+    let mut policy = GrowingPolicy::new(Arc::clone(&planner) as Arc<dyn ChatModel>, 8)
+        .with_senior(Some(Arc::clone(&senior) as Arc<dyn ChatModel>))
+        .with_check_done(true);
+    let ledger = Ledger::new();
+    let frames = [frame(1), frame(2), frame(3)];
+    // Turn 1: a safe click; the planner drives, and the conversation grows.
+    policy
+        .next_step(
+            multi_part_ctx(1, &ledger, &frames[0]),
+            &FakeRecorder::default(),
+        )
+        .await
+        .unwrap();
+    // Turn 2: the planner says done; the senior takes the turn, and the
+    // done check asks the senior on the fresh request, late in the run.
+    policy
+        .next_step(
+            multi_part_ctx(2, &ledger, &frames[1]),
+            &FakeRecorder::default(),
+        )
+        .await
+        .unwrap();
+    // Turn 3: the wait carries on, and the planner asks again.
+    policy
+        .next_step(
+            multi_part_ctx(3, &ledger, &frames[2]),
+            &FakeRecorder::default(),
+        )
+        .await
+        .unwrap();
+    let checks = senior.requests();
+    assert_eq!(checks.len(), 2);
+    // The end escalation carries the fresh request of the turn ...
+    assert_fresh_request(
+        &checks[0],
+        policy.system_prompt(),
+        &frames[1],
+        "Read the report and send it",
+    );
+    // ... and so does the check: it starts with the system prompt, holds
+    // the senior's own done answer and the question, and has exactly one
+    // picture — never the growing conversation.
+    let check = &checks[1];
+    assert_eq!(check.turns.len(), 4);
+    assert_eq!(check.turns[0].role, ChatRole::System);
+    assert_eq!(turn_text(&check.turns[0]), policy.system_prompt());
+    assert_eq!(image_count(check), 1);
+    match check.turns[1].parts.last().unwrap() {
+        ChatPart::Image(image) => assert!(Arc::ptr_eq(image, &frames[1].image)),
+        ChatPart::Text(_) => panic!("the check picture is not the turn's"),
+    }
+    let text = request_text(check);
+    assert!(text.contains(core_engine::check_done::CHECK_DONE_MESSAGE));
+    assert!(text.contains("the senior's own done"));
+    assert!(!text.contains(&answer("click", "Search field", 300, 400).to_string()));
+    // The conversation the planner keeps holds all of it in order: the
+    // turn 1 answer, the senior's done, the question, the second answer.
+    let third = request_text(&planner.requests()[2]);
+    let click_at = third
+        .find(&answer("click", "Search field", 300, 400).to_string())
+        .expect("the turn 1 answer is in the conversation");
+    let done_at = third
+        .find("the senior's own done")
+        .expect("the senior's done answer is in the conversation");
+    let question_at = third
+        .find(core_engine::check_done::CHECK_DONE_MESSAGE)
+        .expect("the check question is in the conversation");
+    let wait_at = third
+        .find(&answer("wait", "page", 0, 0).to_string())
+        .expect("the second answer is in the conversation");
+    assert!(click_at < done_at && done_at < question_at && question_at < wait_at);
 }

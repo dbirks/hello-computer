@@ -316,6 +316,7 @@ impl DirectPolicy {
             self.goal_state.goal_now(),
             &paragraph,
             &self.system_prompt,
+            self.aim.enabled(),
         );
         let response = self.planner_call(request, prompt, ctx, recorder).await?;
         let answer = parse_step_with(&response, self.type_at_cursor)?;
@@ -371,8 +372,12 @@ impl Policy for DirectPolicy {
                 self.circles.ran(ctx.last);
             }
         }
-        let (request, prompt) =
-            planner_request(&ctx, self.goal_state.goal_now(), &self.system_prompt);
+        let (request, prompt) = planner_request(
+            &ctx,
+            self.goal_state.goal_now(),
+            &self.system_prompt,
+            self.aim.enabled(),
+        );
         let response = self.planner_call(request, prompt, &ctx, recorder).await?;
         // The decision is made: these corrections will not trigger another
         // restatement until a new correction arrives.
@@ -402,13 +407,16 @@ impl Policy for DirectPolicy {
 /// The one planner request shared by policies that start a fresh prompt.
 /// The returned prompt is the trace representation of the same text zones.
 /// `system_prompt` is the instructions zone: the base [`SYSTEM_PROMPT`], or
-/// the type-at-cursor variant when that option is on.
+/// the type-at-cursor variant when that option is on. `aim` is whether the
+/// Valen aim check really runs, and picks the answer schema the request
+/// carries; see [`next_action_schema_with_aim`].
 pub(crate) fn planner_request(
     ctx: &StepContext<'_>,
     goal_now: Option<&str>,
     system_prompt: &str,
+    aim: bool,
 ) -> (ChatRequest, String) {
-    planner_request_with_hint(ctx, goal_now, None, system_prompt)
+    planner_request_with_hint(ctx, goal_now, None, system_prompt, aim)
 }
 
 /// [`planner_request`] with one extra paragraph between the goal zone and
@@ -421,6 +429,7 @@ pub(crate) fn planner_request_with_hint(
     goal_now: Option<&str>,
     hint: Option<&str>,
     system_prompt: &str,
+    aim: bool,
 ) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
     let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
@@ -445,16 +454,22 @@ pub(crate) fn planner_request_with_hint(
             parts,
         },
     ];
-    let request = planner_request_from_turns(turns, ctx.effort);
+    let request = planner_request_from_turns(turns, ctx.effort, aim);
     (request, prompt)
 }
 
 /// Build a planner request with the one schema and token ceiling used by all
 /// policies, while letting a growing policy supply its retained turns.
-pub(crate) fn planner_request_from_turns(turns: Vec<ChatTurn>, effort: Effort) -> ChatRequest {
+/// `aim` is whether the Valen aim check really runs; it picks the schema's
+/// `target` description, see [`next_action_schema_with_aim`].
+pub(crate) fn planner_request_from_turns(
+    turns: Vec<ChatTurn>,
+    effort: Effort,
+    aim: bool,
+) -> ChatRequest {
     ChatRequest {
         turns,
-        schema: Some(("next_action".into(), next_action_schema())),
+        schema: Some(("next_action".into(), next_action_schema_with_aim(aim))),
         effort,
         max_tokens: 3000,
     }
@@ -471,6 +486,7 @@ fn planner_request_with_paragraph(
     goal_now: Option<&str>,
     paragraph: &str,
     system_prompt: &str,
+    aim: bool,
 ) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
     let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
@@ -487,7 +503,7 @@ fn planner_request_with_paragraph(
             ],
         },
     ];
-    let request = planner_request_from_turns(turns, ctx.effort);
+    let request = planner_request_from_turns(turns, ctx.effort, aim);
     (request, prompt)
 }
 
@@ -621,6 +637,41 @@ pub(crate) fn next_action_schema() -> Value {
         "required": ["seen", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
         "additionalProperties": false
     })
+}
+
+/// The description the answer schema gives `target` while the Valen aim
+/// check really runs, word for word. A recorded run had the small planner
+/// answer positions such as "500, 429" as the target, and the check could
+/// not aim a position; a name it can look for on the screen is what the
+/// check needs. The one source of the wording: [`next_action_schema_with_aim`]
+/// is the only place that puts it into a schema.
+pub const AIM_TARGET_DESCRIPTION: &str =
+    "Short name of the control, as on the screen. Never a position.";
+
+/// The answer schema the direct and growing planner requests carry. With
+/// `aim` true — the Valen aim check really runs: the option on and a
+/// decision model configured — `target` carries [`AIM_TARGET_DESCRIPTION`],
+/// so the planner names the control instead of answering a position and
+/// the check can find the name on the screen. The description is put into
+/// the one [`next_action_schema`] at call time, never copied from it, so
+/// the two schemas cannot drift apart. With `aim` false the result is
+/// [`next_action_schema`] byte for byte, and the other policies — split,
+/// ahead and loops — keep using the one schema untouched.
+pub(crate) fn next_action_schema_with_aim(aim: bool) -> Value {
+    let mut schema = next_action_schema();
+    if !aim {
+        return schema;
+    }
+    // The one schema always nests a properties object with a target
+    // string. Anything else leaves the schema as it is rather than guess
+    // a new shape: a missing description only loses the hint.
+    if let Some(target) = schema
+        .get_mut("properties")
+        .and_then(|properties| properties.get_mut("target"))
+    {
+        target["description"] = json!(AIM_TARGET_DESCRIPTION);
+    }
+    schema
 }
 
 #[derive(Debug, Deserialize)]
@@ -1012,6 +1063,48 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .contains(&json!("why_risky"))
+        );
+    }
+
+    #[test]
+    fn the_schema_is_the_one_schema_when_the_aim_check_is_off() {
+        // Off, the request schema is the one schema byte for byte: same
+        // value, same wire text, and no description on target.
+        let schema = next_action_schema_with_aim(false);
+        assert_eq!(schema, next_action_schema());
+        assert_eq!(
+            serde_json::to_string(&schema).unwrap(),
+            serde_json::to_string(&next_action_schema()).unwrap()
+        );
+        assert!(schema["properties"]["target"].get("description").is_none());
+    }
+
+    #[test]
+    fn the_aim_schema_is_the_one_schema_with_one_description() {
+        // On, the target carries the aim description word for word; take
+        // it out again and the one schema comes back, in the same wire
+        // order, so nothing else in the schema changed.
+        let schema = next_action_schema_with_aim(true);
+        assert_eq!(
+            schema["properties"]["target"]["description"],
+            json!(AIM_TARGET_DESCRIPTION)
+        );
+        let mut stripped = schema.clone();
+        stripped["properties"]["target"]
+            .as_object_mut()
+            .unwrap()
+            .remove("description");
+        assert_eq!(
+            serde_json::to_string(&stripped).unwrap(),
+            serde_json::to_string(&next_action_schema()).unwrap()
+        );
+    }
+
+    #[test]
+    fn the_aim_description_is_the_wording_the_task_names() {
+        assert_eq!(
+            AIM_TARGET_DESCRIPTION,
+            "Short name of the control, as on the screen. Never a position."
         );
     }
 

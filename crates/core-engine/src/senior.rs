@@ -10,11 +10,17 @@
 //! asked, when a new user correction arrived with the turn (`Correction`)
 //! or the last action left the screen unchanged (`Unchanged`). Otherwise
 //! the planner is asked as today, and its answer is thrown away — the
-//! senior is asked with exactly the same request — when the answer ends
-//! the run or asks the user (`End`), is a risky step (`Risky`), or repeats
-//! one of the last steps of the policy (`Repeat`). A failed senior call
+//! senior is asked when the answer ends the run or asks the user (`End`),
+//! is a risky step (`Risky`), or repeats one of the last steps of the
+//! policy (`Repeat`). Every senior call carries a fresh request — the one
+//! the policy sends when it starts its conversation again: system prompt,
+//! goal zone, history and one picture — and never the growing conversation:
+//! the senior has none of it in its cache, so a request without it is a
+//! fast call. The done check asks the senior on the fresh request too,
+//! when the senior's answer is the one that stands. A failed senior call
 //! traces `Error` in addition, and the planner's answer stands when there
-//! is one; the run fails only when both fail.
+//! is one; the run fails only when both fail. In an instead-of turn the
+//! planner is then asked with its normal request.
 //!
 //! Every reason the senior traces starts with `senior (`, and the bench
 //! counts all of them towards the escalation score: unlike the aim,
