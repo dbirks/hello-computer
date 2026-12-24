@@ -587,3 +587,23 @@ Two runs of `direct` count for neither side: the server had no Mistral for a mom
 So it needs a second set on new runs, as every kept result does, and it stays off by default until then.
 
 **The scroll repair of section 38 works:** of 180 scrolls in these runs none went to the corner, and all of the 177 with a note moved something.
+
+## 43. Replay, last test (E27): misses its mark again, closed as the default (24 December 2026, 06:19)
+
+Rule of section 37, only new runs. Build 891fc55, both sides at the same time, siblings 6 repeats, regression 3.
+
+| | Passed, siblings | Passed, regression | Together | Time, siblings | Time, regression | Steps by Valen |
+|---|---|---|---|---|---|---|
+| direct | 43 of 48 | 42 of 46 | 85 of 94 | 20.8 s | 33.9 s | 0% |
+| replay, both options | 47 of 48 | 44 of 48 | **91 of 96** | 17.2 s (**-17.1%**) | 24.3 s (**-28.5%**) | 54% and 67% / 60% |
+| range for the time (90%) | | | | 6% to 27% shorter | 21% to 36% shorter | |
+
+(Two runs of `direct` again count for neither side, see section 42.)
+
+**Passes, Valen's share and regression meet the rule. The siblings do not: 17.1% where 25% was asked.** So replay does not become the default, and there is no third test of this version.
+
+**What is still true, over both tests of this version:** 157 of 168 passed against 150 of 166 for `direct`. When the same task comes again it is about 30% faster (range 23% to 36%), with the same kind of task and other details about 20% (12% to 27%). In no test did it pass fewer. The mark of 25% was our own choice, to make the extra machinery worth it. So the answer to the main question is not a plain no: **a chain of Valen decisions beats asking Mistral every step, but only where a recorded recipe exists, and by less than we asked for.** It stays in the code as an option. Two things are missing from this number: finding the right recipe, and tasks that nobody has done before, where replay is nothing but `direct`.
+
+**Part of the difference in passes is luck of timing.** Of the five failures of `direct` on these siblings, four were the news bar that slides in just before the click (E21). Replay did not meet it once in these runs, probably because it clicks sooner after its picture.
+
+**Correction to section 41: E21 is not rare.** I had put it last because it was seen in 3 of 130 runs. Counted again with tonight's runs: 10 of 65 runs of the sibling newsletter task failed that way, and nothing else failed there. It goes back into the queue, right after Qwen4.
