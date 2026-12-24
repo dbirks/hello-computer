@@ -8,7 +8,7 @@ use agent_types::{Action, Effort};
 
 use super::{
     action::same_action,
-    progress::{ActionProgress, screen_wording},
+    progress::{ActionProgress, action_wording},
     state::{Mistake, RunState},
 };
 use crate::policy::{LastAction, action_label, action_phrase};
@@ -103,7 +103,7 @@ pub(super) fn finish_plan(
     let mut did_line = format!(
         "Did: {}. {}",
         action_phrase(action, target),
-        screen_wording(progress)
+        action_wording(action, progress)
     );
     let note = note.filter(|note| !note.trim().is_empty());
     let repeated_note = note
