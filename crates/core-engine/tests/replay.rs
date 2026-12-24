@@ -16,7 +16,7 @@ use serde_json::json;
 async fn happy_path_fits_once_and_finishes_with_a_live_planner_check() {
     let saved = recipe_step("First button", false);
     let planner = Arc::new(FakeChatModel::from_json(vec![
-        json!({"usable": true, "steps": [serde_json::to_value(&saved).unwrap()]}),
+        json!({"usable": true, "steps": [{"from": 1, "target": "First button"}]}),
         direct_answer("done", ""),
     ]));
     let decider = ScriptedDecider::new(vec![pass()]);

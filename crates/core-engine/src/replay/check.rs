@@ -49,9 +49,9 @@ fn add_questions(questions: &mut Vec<Question>, prefix: &str, step: &RecipeStep)
     }
 }
 
-/// `Alternative` means the current step is already unnecessary: skip it and
-/// run the following step at its located point. A covered current target is
-/// never skipped, because that is exactly when the planner must look again.
+/// `Alternative` means a click-like current step is unnecessary or cannot be
+/// located: skip it and run the following step at its located point. A covered
+/// current target is never skipped, because the planner must look again.
 pub(crate) fn interpret(
     response: &DecisionResponse,
     current: &RecipeStep,
@@ -66,13 +66,21 @@ pub(crate) fn interpret(
         });
     }
     if visible < config.expect_threshold {
-        return skip_or_stop(response, next, config);
+        if can_skip_current(current) && next.is_some() {
+            return skip_or_stop(response, next, config);
+        }
+        return Ok(decide::Gate::Stop {
+            reason: "target_not_visible".into(),
+        });
     }
     if !current.action.uses_point() {
         return Ok(decide::Gate::Go { point: None });
     }
     let (point, confidence) = location(response, "where")?;
     if confidence < config.locate_threshold {
+        if can_skip_current(current) && next.is_some() {
+            return skip_or_stop(response, next, config);
+        }
         return Ok(decide::Gate::Stop {
             reason: format!("low_location_confidence ({confidence:.2})"),
         });
@@ -80,6 +88,13 @@ pub(crate) fn interpret(
     Ok(decide::Gate::Go {
         point: current.action.uses_point().then_some(point),
     })
+}
+
+fn can_skip_current(step: &RecipeStep) -> bool {
+    matches!(
+        step.action.kind.as_str(),
+        "click" | "double_click" | "hover"
+    )
 }
 
 fn skip_or_stop(

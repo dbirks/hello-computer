@@ -63,6 +63,7 @@ fn matches_action(action: &RecipeAction, target: &str, step: &RecipeStep) -> boo
 
 fn same_kind(left: &str, right: &str) -> bool {
     left == right
+        || (matches!(left, "click" | "double_click") && matches!(right, "click" | "double_click"))
         || (matches!(left, "type" | "fill") && matches!(right, "type" | "fill"))
         || (matches!(left, "key" | "press") && matches!(right, "key" | "press"))
 }
@@ -147,6 +148,13 @@ mod tests {
             find_match(&click("Add to cart"), "Add to cart", &steps, 1),
             Some(3)
         );
+    }
+
+    #[test]
+    fn click_and_double_click_are_the_same_kind() {
+        let saved = RecipeStep::new(RecipeAction::new("double_click"), "Row", false);
+        let action = RecipeAction::from_action(&click("Row")).unwrap();
+        assert!(matches_action(&action, "Row", &saved));
     }
 
     #[test]
