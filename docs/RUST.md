@@ -18,7 +18,7 @@ A short guide if Rust is new to you: how the project is laid out, what to type, 
 | `cargo test -p core-engine` | tests one crate |
 | `cargo doc --open` | builds and opens the docs for this code and its dependencies |
 
-You need `rustup` and `just`. The UI also needs the GTK 4 development files, and `just deny` needs `cargo install cargo-deny --locked`.
+You need `rustup` and `just`. `scripts/ci-tools.sh` installs both `just` and `cargo-deny` from their official releases, each checked against a pinned checksum. The UI also needs the GTK 4 development files, and the `wayland` feature below needs the PipeWire development files.
 
 ## Which Rust version
 `rust-toolchain.toml` pins an exact version. rustup reads it and installs that version the first time you run `cargo` here, so your machine and CI always match.
@@ -37,7 +37,7 @@ You need `rustup` and `just`. The UI also needs the GTK 4 development files, and
 | see why something is there | `cargo tree -i NAME` |
 | check for security problems and licences | `just deny` |
 
-Dependabot opens one grouped pull request a week. If CI passes, it is usually safe to merge.
+Dependabot opens one grouped pull request a week per ecosystem, so at most two: one for Cargo dependencies, one for GitHub Actions. If CI passes, it is usually safe to merge.
 
 ## House rules, and why
 - **No `unwrap()` outside tests.** It crashes the program when something is missing. Return an error with `?`.

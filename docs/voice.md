@@ -113,15 +113,15 @@ report the end of the task:
 - A session that ends with calls still open flushes a `stopped` receipt for
   each of them, so no call is ever left without one.
 
-**Callers that must change** (not edited here): `crates/mcp-cli` forwards
-intents as commands and never reports task ends, so with deferred receipts
-its tasks would only receipt at session end, as `stopped`. `serve/voice.rs`
-and `serve/factory.rs` need to keep the `ToolCallRecord`'s `call_id` beside
-the intent and call `report_task_end` when the task finishes, fails or is
-cancelled (`VoiceSession` in agent-types has no such method; the caller must
-use `VoiceClient` directly or the trait must grow, which is an agent-types
-change). `cli/wav_test.rs` streams one clip and ends the session after it,
-so it needs no change.
+**Callers.** `crates/mcp-cli` reports task ends. It defines a
+`VoiceTaskSession` trait in `cli/serve.rs` that extends
+`agent_types::VoiceSession` with `next_call` and `report_task_end`;
+`cli/serve/factory.rs` implements it for `VoiceClient`, and
+`cli/serve/receipts.rs` maps a `SessionStatus` to a `TaskEnd` (`Done`,
+`Failed` or `Stopped`). `cli/serve/voice.rs` keeps the call id beside the
+intent and reports the end when the task finishes, fails or is cancelled.
+`cli/wav_test.rs` streams one clip and ends the session after it, so it
+reports nothing and relies on the session-end flush.
 
 **Safety net**: the live model sometimes sends a plain stop command as a
 `task` delegate, which would start a new task named "stop". `stop_command.rs`

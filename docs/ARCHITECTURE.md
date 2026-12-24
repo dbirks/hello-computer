@@ -7,7 +7,7 @@ voice / UI / CLI / MCP / bench
         | SessionCommand            ^ SessionEvent
         v                           |
    core-engine::Engine ---- Policy ---- ChatModel, Decider   (model-clients)
-        |                                
+        |
         +---- DesktopBackend  (os-backend)
         +---- Recorder        (flight-recorder)
 ```
@@ -23,17 +23,17 @@ voice / UI / CLI / MCP / bench
 | Module | Public items |
 |---|---|
 | `encode` | `jpeg_data_url(&RgbImage, quality: u8) -> Result<String, ModelError>`, `png_base64(&RgbImage) -> Result<String, ModelError>` |
-| `planner` | `ChatClient::new(&PlannerConfig) -> Result<Self, ModelError>`, implements `ChatModel`. `ChatClient::list_models(&self) -> Result<Vec<String>, ModelError>` |
-| `chat_decider` | `ChatDecider::new(Arc<dyn ChatModel>)`, implements `Decider` |
+| `planner` | `ChatClient::new(&PlannerConfig) -> Result<Self, ModelError>`, implements `ChatModel`. `ChatClient::list_models(&self)` is `async` |
+| `chat_decider` | `ChatDecider::new(Arc<dyn ChatModel>)`, implements `Decider`. `decider_from_config(&Config, Arc<dyn ChatModel>)` picks chat, Valen or errors on `off` |
 | `valen` | `ValenDecider::new(&DeciderConfig) -> Result<Self, ModelError>`, implements `Decider` |
-| `probe` | `probe(&Config) -> Vec<ProbeResult>` where `ProbeResult { name, ok, detail, latency }` |
+| `probe` | `async fn probe(&Config) -> Vec<ProbeResult>` where `ProbeResult { name, ok, detail, latency }` |
 | `voice` | `VoiceClient::connect(&VoiceConfig) -> Result<Self, ModelError>`, implements `VoiceSession` |
 
 ## os-backend
-`x11::X11Backend::connect(display: Option<&str>) -> Result<Self, BackendError>` implements `DesktopBackend`. The Wayland backend sits behind the `wayland` feature.
+`x11::X11Backend::connect(display: Option<&str>) -> Result<Self, BackendError>` implements `DesktopBackend`. The Wayland backend sits behind the `wayland` feature: `wayland::WaylandBackend::connect()` takes no argument and finds the session through the portal.
 
 ## flight-recorder
-`FileRecorder::create(root: &Path, goal: &str) -> Result<Self, RecorderError>` makes `root/<YYYYMMDD-HHMMSS>_<slug>/`. It implements `Recorder`. `run_dir(&self) -> &Path`. `finish(&self, passed: Option<bool>) -> RunSummary` writes `summary.json`. `annotate(&Frame, &Annotation) -> RgbImage`.
+`FileRecorder::create(root: &Path, goal: &str) -> Result<Self, RecorderError>` makes `root/<YYYYMMDD-HHMMSS>_<slug>/`. It implements `Recorder`. `run_dir(&self) -> &Path`. `finish(&self, passed: Option<bool>) -> RunSummary` writes `summary.json`. `annotate(&Frame, &Annotation) -> RgbImage`. `set_system_prompt_tokens` stores the count the linter checks. `write_html_report` turns a run directory into the report `agent replay` prints.
 
 Layout: `trace.jsonl`, `summary.json`, `frames/tick_004_raw.png`, `frames/tick_004_annotated.png`. Each trace line is the event's JSON plus `"t_ms"`, milliseconds since the run began.
 
@@ -59,7 +59,8 @@ pub struct StepContext<'a> {
     pub turn_limit: Option<u32>, // shown to the model as "Turn N of M."
 }
 pub enum Step {
-    Act { action: Action, target: String, note: Option<String>, risk: bool },
+    Act { action: Action, target: String, note: Option<String>, risk: bool,
+          why_risky: String },   // the model's own sentence about a risky action
     Done { message: String },
     AskUser { question: String },
 }
@@ -71,14 +72,34 @@ pub trait Policy: Send {
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError>;
 }
 ```
-- `DirectPolicy` makes one planner call per step. `SplitPolicy` uses a planner plus a `Decider`.
-- **Prompt order never changes:** system prompt, then goal and ledger, then the volatile tail (window, last action, screenshot). Nothing before the tail may contain a time, run ID or tick number. Only the newest screenshot is sent.
+
+- **`direct` is the default policy** (`DECISIONS.md` section 17, `[engine] policy` in `config.example.toml`). `DirectPolicy` makes one planner call per step.
+- `SplitPolicy` uses a planner plus a `Decider` (`[decider] kind` must be `chat` or `valen`; the default `off` only works with `direct`). The planner answers with a first action plus follow-up steps. The decider checks each follow-up one by one against a fresh screenshot and answers `Go`, `Alternative` or `Stop`. The planner call streams: the first action runs as soon as it is ready, while the rest of the answer is still arriving, and the follow-ups are resolved on the next step.
+- **Prompt order never changes:** system prompt, then goal and ledger, then the volatile tail (turn line, window, last action), then the screenshot. Nothing before the tail may contain a time, run ID or tick number. Only the newest screenshot is sent.
 - The **ledger** is append-only text. It is compacted only past `ledger_compact_threshold`.
-- `Correct` adds a `UserUpdate:` line to the ledger. The goal is never rewritten.
-- A risky step pauses for `Confirm`. Rejecting it adds a ledger line and the run goes on.
+- `Correct` adds a `UserUpdate:` line to the ledger. The `Goal:` line is never rewritten. The next decision notices the new line and makes one extra planner call that restates the goal in light of the correction (`engine/goal_now.rs`). The prompt then shows the restated goal under `Goal now:` until the next correction. One `GoalRestated` trace event is recorded. A restatement that fails leaves the goal alone.
+- A risky step pauses for `Confirm`. Rejecting it adds a ledger line and the run goes on, unless the same action and target is refused again; that ends the run with `NeedsUser`.
+
+## One turn of the engine
+`Engine::run` calls `run_loop` in `crates/core-engine/src/engine.rs`. Each turn does these steps in order. The files below are under `crates/core-engine/src/engine/`.
+
+| Step | What happens | File |
+|---|---|---|
+| Stop check | Fail when `max_ticks` or `max_run_secs` is used up. | `engine.rs` |
+| Pause | Wait while the run is paused. | `control.rs` (`wait_until_resumed`) |
+| Compact | Summarise old ledger lines past the threshold. | `compact.rs` (`maybe_compact`) |
+| Look | Capture the frame and the active window. | `control.rs` (`capture_with_controls`) |
+| Decide | Build the `StepContext`, call the policy, and let commands and takeovers land while the model thinks. | `decide.rs` |
+| End or carry | `Done` and `AskUser` end the run; `Act` carries the action on. | `engine.rs` |
+| Confirm | Ask about a risky action and re-capture the screen after approval. | `confirm.rs` (`confirm_before_act`), wording in `details.rs` |
+| Pause again | Wait out a pause that started during the confirmation. | `control.rs` |
+| Act | Send the action to the backend. | `action.rs` (`perform_action`), `fill.rs` (`perform_fill`) |
+| Record | Write the `ActionExec` line, the screen diff and the ledger line. | `record.rs` (`record_turn`), change measured in `progress.rs` |
+
+`state.rs` holds `RunState`, `RunIo`, `StepInput` and `PolicyOutcome`. `goal_now.rs` is shared by both policies and is not part of the loop itself.
 
 ## Service and clients
-`agent serve` runs the engine and listens on the Unix socket `$XDG_RUNTIME_DIR/hello-computer.sock` (mode 0600). Clients send one `ClientMessage` per line as JSON and receive one `ServerMessage` per line. On connecting, a client gets the current status and microphone state at once. The GTK window (`hello-computer-ui`), the GNOME extension and other tools are all ordinary clients, so none of them can crash a run.
+`agent serve` runs the engine and listens on a Unix socket, mode 0600: `$HELLO_COMPUTER_SOCKET` when it is set, otherwise `$XDG_RUNTIME_DIR/hello-computer.sock`. A stale socket file is removed. Clients send one `ClientMessage` per line as JSON and receive one `ServerMessage` per line. On connecting, a client gets the current status, the microphone state, then this run's trace events so far. The GTK window (`hello-computer-ui`), the GNOME extension and other tools are all ordinary clients, so none of them can crash a run.
 
 ```json
 {"type":"start","goal":"Open the music app"}
@@ -94,10 +115,11 @@ pub trait Policy: Send {
 | `GET :8080/<app>/` | the page |
 | `GET :8080/<app>/api/state` | `view(state)` as JSON |
 | `POST :8080/<app>/api/action` | runs `reduce(state, action)`, returns the new view |
+| `GET :8081/__health` | readiness, used by `sandbox.sh` and `bench` |
 | `GET :8081/__state/<app>` | full state |
 | `POST :8081/__reset` with `{"app": "mail", "options": {}}` | back to `initialState(options)` |
 
-Each `mocks/<app>/app.mjs` exports `initialState(options)`, `reduce(state, action)` and `view(state)`. They are pure and have no clock or randomness, so a run can be repeated exactly. `state.log` is an array of every action applied. Every interactive element has a `data-label` with a short human description that is unique on the page, such as `Compose button`. The grounding test uses it.
+Each `mocks/<app>/app.mjs` exports `initialState(options)`, `reduce(state, action)` and `view(state)`. They are pure and have no clock or randomness, so a run can be repeated exactly. `state.log` is an array of every action applied. Every interactive element has a `data-label` with a short human description, such as `Compose button`. Labels are not guaranteed unique on one page: the music sidebar entry and the large home tile carry the same `Open playlist <name>`. The grounding test reads them.
 
 ## Scenarios
 ```toml
@@ -120,4 +142,4 @@ value = "alex@example.com"
 ```
 
 ## Sandbox
-One container runs Xvfb, Openbox, Chromium with its debugging port on 9222, the mock server, x11vnc and noVNC on 6080. It sets `HELLO_SANDBOX=1`. `bench` refuses to run without that, so it can never drive a real desktop.
+One container runs Xvfb, Openbox, Chromium with its debugging port on 9222, the mock server, x11vnc and noVNC on 6080. It sets `HELLO_SANDBOX=1`. `bench` refuses to run without that, so it can never drive a real desktop. A separate headless GNOME container under `sandbox/gnome/` runs the Wayland backend and the shell extension.
