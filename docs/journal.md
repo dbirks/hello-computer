@@ -292,3 +292,25 @@ One run per task says nothing about which is better. It did show four faults in 
 **Replay came within a hair:** 24.8% shorter where the rule asks for 25%. It counts as a miss. It gets exactly one more test on new runs, and the rule for it was written first.
 
 **Reading the actions, not only the results, paid off again.** One line in a failed run said "click The Daily Ledger logo at 0, 0". Counting that over all recorded runs showed that 14% of all scrolls went to the corner of the screen and mostly did nothing. It has been there since the first day, in every design, in 2,831 runs, and no test and no score had shown it. The first impression (such runs fail three times as often) was wrong, though: within the same tasks there is no difference.
+
+## 24 December, morning: a new base, and Qwen4 checked twice (05:00 to 08:55)
+
+**Who did what.** Qwen4 wrote the shorter waits (E7), Valen's aim (E8b), the tasks with real programs (E16), typing at the cursor (E30) and the recipe as a hint (E31). It is now building tasks in which a bar slides in late. Mistral stood still as a worker, because it was being measured the whole time. The orchestrator reviewed, merged, scored and wrote the offline tests.
+
+**The best news of the round so far.** With the growing conversation, 57 of 66 hard and long tasks passed, against 43 for the old way, and it was 7% faster. Nothing clever: Mistral simply gets to keep its own last answers and pictures. It is the new base.
+
+**How Qwen4 did as a worker**
+
+- **E31 was the cleanest piece so far:** 18 minutes, all tests green, two small changes in the review (a detour in how the file was hooked in, and an empty recipe).
+- **E30 hit the output limit at the very end.** The report was missing, the code was complete. The review found one thing that could have ended runs: typing with Enter was answered with an error.
+- **E16 nearly had a dangerous side.** The reset script for the desktop tasks would have emptied the Documents folder of whoever started it outside the container. It now refuses to run anywhere else, with tests. Nothing on this computer was touched.
+
+**How Qwen4 did as the planner:** 60 of 72 against 67 for Mistral. Good worker, weaker pilot.
+
+**Orchestrator mistakes.**
+
+- I called Qwen4 "not kept" before reading its failed runs, although our own plan asks for that first. When I did read them, one run looked as if our wording was to blame, and I said so too early: "largely our fault". 290 recorded screens said otherwise. Two hasty conclusions in opposite directions, within an hour.
+- The first check of the repaired start script proved nothing, because my own kill command ended the test. Closing the window the way an agent does it (Ctrl+W) showed that the old script dies and the new one does not.
+- One closed browser window took a whole test container down, and 38 runs with it. The browser now comes back.
+
+**What keeps coming back:** Valen sees well and does not know where things are going. In E3, E20, E25 and now E32 it failed each time it had to judge by the goal. It helped each time it only had to look: finding a button, or checking that a page has not moved.
