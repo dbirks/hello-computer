@@ -373,3 +373,21 @@ Seen in the first half of the comparison (siblings, 24 runs a side), while the o
 **E20, rule before the first run:** offline first, on recorded screens. Dropped when Valen calls more than 2% of the unfinished screens done, or recognises fewer than half of the finished ones. Known drawback: Valen cannot write an answer, so a task that asks for information still needs Mistral at the end.
 
 **Neither counts as a win over `direct` by itself.** For that, replay with these options has to meet the rule of section 24 in a new comparison.
+
+## 29. Saved steps (E1, replay): not kept as it is (24 December 2026, 03:11)
+
+Rule of section 24: passes no more than 2 below `direct` on 72 runs, Valen decides at least half of the steps, and at least 25% shorter on the tasks both pass. Build e289e2d, both sides running at the same time, 3 repeats.
+
+| Set | Passed, direct | Passed, replay | Steps decided by Valen | Time against direct |
+|---|---|---|---|---|
+| Regression, the same task again (48 runs a side) | 45 | 44 | 55% | -21% |
+| Siblings, same kind of task with other details (24 a side) | 23 | 24 | 59% | -5% |
+| Together | 68 of 72 | 68 of 72 | | |
+
+It passes as many tasks and meets the share of steps, but **misses the 25% on both sets**. Recipes came from the shortest earlier run, so this is close to its best case.
+
+**Why it is not faster.** Section 28: the call at the start and the one at the end. Besides that, a Mistral call inside replay takes longer (2.1 to 2.3 s against 1.7 s).
+
+**Failed runs read (the 4 above and 1 from the trial).** Valen made no wrong step in the 4. In all of them the trouble began after Mistral had taken over: twice the task was already done, but Mistral did not see that and went on until the turns ran out; twice it went in circles in the news site after the user's correction had dropped the recipe. The fifth, from the trial, was our own fault (a preselected colour) and was fixed before this comparison.
+
+**What follows.** E19 (cheaper start) and E20 (Valen says when it is done) go after exactly these two costs, and E20 may also save the runs that were done without knowing it. Replay is judged again only with them, by the same rule and in a new comparison.
