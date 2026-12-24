@@ -772,3 +772,11 @@ Rules of section 46. Build eff2201, four sides at the same time: siblings and re
 **E30: the first part of its rule is met** (104 of 107 against 100). The desktop tasks are running.
 
 **The robust set is too easy.** 142 of 144 runs passed. Slow pages, moved buttons and panels do not trouble any of the designs. Good to know, but it separates nobody.
+
+## 53. Rule for a longer memory (E34) (24 December 2026, 09:35, before its first run)
+
+**Why.** The growing conversation starts afresh after 8 pictures. Then only the short notes are left. Over 2,471 calls the time hardly depended on the length: 2.4 s with one earlier answer in the prompt (3,800 tokens, 58% from the cache), 2.6 s with seven (13,000 tokens, 88%). On the hard and long tasks of section 45 there were 170 restarts, 134 of them because of the picture limit.
+
+**Checked first, with made-up pictures:** the server takes 24 and 40 pictures in one request and reads the second and the last one correctly. **The risk:** without the cache such a request took 12 to 14 s. If the server drops our cache in the middle of a run, one call gets very slow.
+
+**Test:** `growing` with 40 pictures (setting `max_images`, no new code) beside `growing` with 8, on the 7 hard tasks with 6 repeats and the 6 long ones with 4 (66 runs a side), plus regression with 3 for the cost. **Kept** when it passes at least 4 more of 66 and takes at most 5% longer on tasks both pass. The slowest 5% of the calls are reported too.
