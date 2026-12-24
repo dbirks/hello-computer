@@ -467,3 +467,20 @@ Rejected:
 **E25.** With the step that should finish the task, Mistral names what will be visible when it worked, such as a message "sent". Valen checks that one thing. If it is clearly there, the run ends without another call. This is a narrower question than in E20, which failed.
 
 **Rule, each by itself beside `direct`, siblings and regression, 3 repeats:** kept when it passes no more than 2 fewer of 72 and the time on tasks both pass is at least 8% shorter. For E25 also: no run ends as done that was not done and in which Valen's yes was wrong, beyond 1 of 72.
+
+## 36. Growing conversation (E5): not kept for speed, goes on for reliability (24 December 2026, 04:17)
+
+Rule of section 24: late calls (turn 6 and later) at most 15% longer, and the whole run at least 10% shorter. Build e289e2d, both sides at the same time, 3 repeats, 72 runs a side.
+
+| | Passed, siblings | Passed, regression | Together | Time on tasks both pass | Late calls | Prompt from the cache |
+|---|---|---|---|---|---|---|
+| direct | 22 of 24 | 42 of 48 | 64 of 72 | 24.1 s | 2.19 s | 4% |
+| growing | 23 of 24 | 46 of 48 | **69 of 72** | 24.6 s (+2%) | 2.07 s | 74% |
+
+**Not faster, so not kept as a speed change.** Three quarters of the prompt come from the cache, and a call still takes the same 2 s. Reading the prompt is not what costs the time. That also lowers the hope for smaller pictures (E15).
+
+**It passed 5 more.** All 3 of its failures were read: the news bar (section 30), a discount code nobody asked for (`direct` did the same), and two stories forgotten after a correction. None went in circles. Of the 8 failures of `direct`, at least four did. It makes sense: the growing conversation shows Mistral its own earlier pictures and answers.
+
+**This was seen after the fact**, and with 72 runs a side, 64 against 69 can be luck. So a new experiment with a new rule:
+
+**E26, the growing conversation on hard and long tasks. Rule, before the run:** beside `direct`, the 7 known tasks that `direct` failed most often in 1,817 earlier runs (6 repeats, 42 runs a side) and the 6 long tasks (4 repeats, 24 a side). It becomes the new base for all later designs when it passes at least 6 more of these 66 and is at most 10% slower on tasks both pass. The 7: `news-read-two-stories-drop-the-save`, `mail-forward-invoice-needs-user`, `news-read-most-read-save-first`, `music-signal-fire-like-then-unlike`, `music-add-signal-fire-late-night`, `mail-hike-note-redirect-and-offsite`, `music-build-garden-party`.
