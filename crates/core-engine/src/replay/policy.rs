@@ -3,13 +3,14 @@
 use std::{fmt, sync::Arc};
 
 use agent_types::{Action, ChatModel, Decider, ModelError, Recorder};
+use tokio::task::JoinHandle;
 
 use crate::{
     DirectPolicy,
     policy::{Policy, Step, StepContext},
 };
 
-use super::{executor, recipe::Recipe};
+use super::{early, executor, recipe::Recipe};
 
 #[derive(Clone)]
 pub(crate) struct PendingPlannerStep {
@@ -38,6 +39,10 @@ pub struct ReplayPolicy {
     /// User updates already handled by the replay policy. DirectPolicy keeps
     /// its own copy for goal restatement after the recipe is dropped.
     pub(crate) updates: Vec<String>,
+    /// `[engine] replay_fast_fit`: the cheaper start of `replay::early`.
+    pub(crate) fast_fit: bool,
+    /// The spawned fitting call of the fast start, while it runs.
+    pub(crate) fit_task: Option<JoinHandle<Result<early::FitOutcome, ModelError>>>,
 }
 
 impl ReplayPolicy {
@@ -60,7 +65,32 @@ impl ReplayPolicy {
             decider,
             state,
             updates: Vec::new(),
+            fast_fit: false,
+            fit_task: None,
         }
+    }
+
+    /// Turns the cheaper replay start on or off. `[engine]
+    /// replay_fast_fit` sets this where the hosts build the policy.
+    #[must_use]
+    pub fn with_fast_fit(mut self, enabled: bool) -> Self {
+        self.fast_fit = enabled;
+        self
+    }
+
+    /// Stops the running fitting call, for example after a user correction.
+    pub(crate) fn abort_fit(&mut self) {
+        if let Some(task) = self.fit_task.take() {
+            task.abort();
+        }
+    }
+}
+
+impl Drop for ReplayPolicy {
+    fn drop(&mut self) {
+        // The fitting call owns a planner clone; without this it would keep
+        // running after the policy is gone.
+        self.abort_fit();
     }
 }
 
