@@ -90,9 +90,13 @@ pub(crate) async fn skip(
     // covered, or visible but hard to pin down, is still needed: the planner
     // has to deal with it.
     let gone = |value: Option<f64>, limit: f64| value.is_some_and(|value| value < limit);
-    if !gone(option_probability(first, "visible")?, config.expect_threshold)
-        || !gone(option_probability(first, "blocker")?, config.blocker_threshold)
-    {
+    if !gone(
+        option_probability(first, "visible")?,
+        config.expect_threshold,
+    ) || !gone(
+        option_probability(first, "blocker")?,
+        config.blocker_threshold,
+    ) {
         return Ok(None);
     }
     let Some(first_step) = following.first() else {
