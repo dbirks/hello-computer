@@ -328,4 +328,4 @@ One run per task says nothing about which is better. It did show four faults in 
 - **E36 was the quickest yet:** 5 minutes, nothing to change in the review. The task was small and there was a pattern to follow.
 - **E33 had a test that passed for the wrong reason:** a curly quote that never closed. Only reading the diff showed it.
 
-**Orchestrator mistakes.** My first attempt to reproduce the lost text failed 24 times out of 24. That was suspicious, and a picture showed why: my script clicked one pixel beside the field. By luck that was the very fault I was looking for. The recount also showed that I had written 476 runs where it was 478.
+**Orchestrator mistakes.** My first attempt to reproduce the lost text failed 24 times out of 24. I took it for a mistake in my script. It was the fault itself: the script clicked where the agent had clicked, and that is one pixel beside the field. The recount also showed that I had written 476 runs where it was 478.

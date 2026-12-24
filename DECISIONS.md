@@ -822,7 +822,7 @@ Build aa48339, four sides at the same time, siblings and regression, 72 runs a s
 
 **E31, not kept.** On the siblings 5.4% shorter, on the same tasks 4.0%. The hint saves about one step in twenty. Its two failures are both the invoice for the accounting team, where the recipe cannot help. Knowing the way hardly makes Mistral faster, because it takes one call per step all the same. That also explains why only `replay` gained much: it leaves the calls out.
 
-**Text that goes nowhere: a fault of ours in every design.** In one run the reply to Alex went out without its text. The log said: filled "reply body" with the text, "Small change". Reproduced in a container: the click lands one pixel to the left of the text field, on the border of the window. The field loses the cursor and the text goes nowhere. The planner aims there because it sees the cursor blinking at the far left. Counted over all recorded runs: 25 of 1,981 fields filled without replacing show no trace on the screen, nearly all of them the reply field, and in most runs the planner noticed. **Repair:** the history now says "The text did not appear on the screen: check where it went." The comparisons already queued run without it, the final ones with it.
+**Text that goes nowhere: a fault of ours in every design.** In one run the reply to Alex went out without its text. The log said: filled "reply body" with the text, "Small change". Reproduced in a container: the click lands one pixel to the left of the text field, on the border of the window. The field loses the cursor and the text goes nowhere. Counter-test: at x = 791 and 792 the text was lost in 8 of 8 tries, at 793, 794 and 800 in 0 of 12. The planner probably aims there because it sees the cursor blinking at the far left. Counted over all recorded runs: 25 of 1,981 fields filled without replacing show no trace on the screen, nearly all of them the reply field, and in most runs the planner noticed. **Repair:** the history now says "The text did not appear on the screen: check where it went." The comparisons already queued run without it, the final ones with it.
 
 ## 57. Fourth review, and replay beside the growing conversation (E35): rule (24 December 2026, 10:51)
 
@@ -857,3 +857,20 @@ Five more experiments decided since section 49: E4, E7, E14, E31, E32. None kept
 **E12, rule of section 27, first half:** the four tasks with circles, 12 runs each. 30 of 48 against 24, and 5 were asked for. It stepped in 25 times. **Met, but thin** (a difference like this comes up by luck in about 3 of 10 cases). The second half, that the other tasks do not suffer, is queued. Note: with the growing conversation, circles came up in only 2 of 138 runs. So even if it is kept, it matters only for `direct`.
 
 **E36, a new chain: Qwen4 decides, Valen aims, the conversation grows.** This morning a call to Mistral takes 3.3 s, one to Qwen4 1.5 s. **Rule, before the first run:** beside `growing` with Mistral at the same time, siblings and regression with 3 repeats, 72 runs a side. Kept when it passes no more than 2 fewer and is at least 10% shorter on tasks both pass. Because the two models run on different servers with different load, the time must also be at least 10% shorter with one run at a time. A third side, Qwen4 with `growing` but without Valen, shows which part does the work.
+
+## 59. No send to a bare name (E10b): not kept as built (24 December 2026, 11:42)
+
+Rule of section 27, on `growing`: four mail tasks, 12 runs each, both sides at the same time, build aa48339. The Mistral server answered "model not available" for a moment; the runs it hit and their partners count for nobody, which leaves 45 a side.
+
+| | Asked | Found |
+|---|---|---|
+| Mails to a bare name with the option on | none | **2: missed** |
+| Every time it stepped in it was right | yes | yes, 3 of 3, and all three runs passed because of it |
+| Passes | at most 2 fewer | 42 of 45 against 43 |
+| Time on tasks both pass | not in the rule | 5.8% longer (range 1% shorter to 14% longer) |
+
+All five failed runs were read, and all are the invoice for "accounting". On the plain side one mail went to the bare name and one to an address Mistral made up. With the rule on, two went to the bare name and one run ran out of turns.
+
+**Idea or fault of ours?** The idea. Both missed mails took the same way: type the name, press Enter **as a step of its own**, send. The rule takes that Enter for "address picked", as we had written it. In the mail app Enter picks a suggestion if there is one, and otherwise turns the bare name into a recipient. Code alone cannot see the difference. Over all recorded runs, 9 of 18 mails to a bare name came after an Enter, so the rule could only ever catch half.
+
+**What follows.** The option stays off. The comparisons in section 55 that use it (E22) run as planned: there both sides have it. New idea **E10c**: at that Enter, Valen looks whether a suggestion with an address is on the screen. That is a question about seeing, not about the goal, and those are the ones Valen answers well.
