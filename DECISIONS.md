@@ -751,3 +751,24 @@ The same check follows for the overall winner.
 **E21b.** Eight known tasks in which a bar slides in 1.1 s after each of the first three page changes and pushes everything down by 72 pixels, 6 repeats, `growing` with and without the second look, 48 runs a side. The bench now keeps each app's final state with its click log, so wrong clicks can be counted: opening, playing, saving or buying something the known solution does not touch. Alongside, regression with 3 repeats for the cost. **Kept** when there are at least a third fewer wrong clicks, no fewer passes on the late tasks, and at most 3% more time on the ordinary ones. With fewer than 6 wrong clicks on the plain side the test says nothing, and that is then the result.
 
 **E33.** Where the failures of `growing` come from, over all its 351 runs: 14 of 22 ended with a wrong "done". Reading them: the goal had several parts, or the user changed one part, and Mistral stopped after that one. **Test:** regression 3 repeats, the hard tasks 6, long tasks 4, with and without the check, at the same time. **Kept** when wrong "done" endings at least halve, it passes no fewer tasks, and the time on tasks both pass grows by at most 5%.
+
+## 52. Second fresh set: growing conversation not confirmed on ordinary tasks, shorter waits (E7) not confirmed (24 December 2026, 09:33)
+
+Rules of section 46. Build eff2201, four sides at the same time: siblings and regression with 3 repeats, and the new robust set (slow pages, moved buttons, surprise panels). 108 runs a side. One run a side ended because the model server answered 503; it counts for nobody. Our scoring script had counted those four runs as failures at first. That is repaired; no earlier verdict was affected.
+
+| | Siblings | Regression | Robust | Together | Time against direct |
+|---|---|---|---|---|---|
+| direct | 24 of 24 | 42 of 47 | 36 of 36 | **102 of 107** | |
+| growing | 23 of 24 | 42 of 47 | 35 of 36 | **100 of 107** | -3.2% (range 7.6% shorter to 1.2% longer) |
+| growing, shorter waits (E7) | 24 of 24 | 45 of 47 | 36 of 36 | 105 of 107 | -3.6% |
+| growing, typing at the cursor (E30) | 24 of 24 | 45 of 47 | 35 of 36 | 104 of 107 | |
+
+**Growing: confirmation missed.** The rule asked for at least as many passes as `direct`; it was 2 fewer. The three growing sides together passed 309 of 321 (96%), `direct` 102 of 107 (95%). So on ordinary tasks it is as good and slightly faster, not better.
+
+**What that means.** Its claim to be the base rests on hard and long tasks (section 45: 57 of 66 against 43). This confirmation had almost none of those, because I chose the wrong tasks for it. That does not turn a miss into a hit. The claim itself still has to hold a second time: the 7 hard and 6 long tasks run again with `direct` beside it, 66 fresh runs a side. **Rule, before the run:** at least 6 more passes, as in section 36. If that fails too, `growing` is not the base any more.
+
+**E7: not confirmed, stays off.** No task suffered (12 of 12 on slow pages, no fewer passes), but it is only 1.4% shorter than `growing` alone where 4% was asked. The effect itself is real and the same in both tests: 0.36 s instead of 0.49 s of waiting per action. That is only 3% of a run. Calls to Mistral took 3.3 s this morning instead of 2.0 s, which makes the share even smaller. The 6.8% of the first test were mostly luck.
+
+**E30: the first part of its rule is met** (104 of 107 against 100). The desktop tasks are running.
+
+**The robust set is too easy.** 142 of 144 runs passed. Slow pages, moved buttons and panels do not trouble any of the designs. Good to know, but it separates nobody.
