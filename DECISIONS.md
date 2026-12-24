@@ -630,3 +630,23 @@ Rule of section 37, only new runs. Build 891fc55, both sides at the same time, s
 **E30, rule before the first run:** Mistral, `direct` with and without it. The 8 desktop tasks with 6 repeats, 48 runs a side, and siblings and regression with 3, 72 a side. Kept when no run destroys text it was not asked to change, it passes no fewer desktop tasks, and no more than 2 fewer of the 72. If documents are still destroyed with it, "replace" is switched off for fields with more than one line, whatever that costs.
 
 **E21, first half of its rule met:** the newsletter task with 24 runs a side, only counting passes. With the second look 24 of 24 and no article opened by accident, without it 22 of 24 and two accidents. The time on all tasks is measured next.
+
+## 45. Growing conversation on hard and long tasks (E26): kept, the new base (24 December 2026, 07:48)
+
+Rule of section 36: at least 6 more of 66, and at most 10% slower. Build 891fc55, both sides at the same time.
+
+| | direct | growing |
+|---|---|---|
+| 7 hardest known tasks, 6 repeats | 31 of 42 | **38 of 42** |
+| 6 long tasks (29 to 43 steps), 4 repeats | 12 of 24 | **19 of 24** |
+| Together | 43 of 66 | **57 of 66** |
+| Time on the 11 tasks both pass | 69.2 s | 64.2 s (-7%, range 2% to 12%) |
+| Prompt from the cache, long tasks | 2% | 78% |
+
+**14 more passes, where 6 were asked, and not slower but faster.** The chance that this is luck is about 0.8% (Fisher's test). With the first comparison (section 36) added it is 126 of 138 against 107 of 138.
+
+**Why.** `direct` sees one picture and a list of short notes. In long tasks it forgets which songs or stories it has already done, or does them twice. The growing conversation still has its own last eight pictures and all its answers. That is what long tasks need. The cache makes this free: a call takes no longer with 78% of the prompt cached.
+
+**What still goes wrong with it:** the mail clean-up task (1 of 4). In two of its three failures, mails that the goal wanted marked as unread were still read at the end. In the third it wrote to Priya before Riley, and our check wants the order of the goal. That is stricter than the task; both sides met the same check, so the result stays, and the task stays as it is so that later runs can be compared.
+
+**Consequences.** `growing` is the base for all later designs, as the rule says. It must still hold on new runs and, at the end, on the unseen tasks. The comparison that is running now (E8, E8b, E21) started with `direct` as its base and stays as it is; whatever is kept there is tried again on top of `growing`.
