@@ -7,15 +7,17 @@ def load(names):
     for n in names.split(","):
         for r in json.load(open(ROOT + n + "/scorecard.json"))["results"]:
             x = dict(task=r["scenario_id"], ok=r["passed"], status=r["status"], secs=r["duration_ms"] / 1000, calls=[], valen=[], steps=C.Counter(), why=C.Counter(), run=n + "/" + os.path.basename(r.get("run_dir") or "?"))
-            src = {}
+            src, acts = {}, []  # who decided a tick: the last model that answered before the action
             try:
                 for l in open(ROOT + x["run"] + "/trace.jsonl"):
                     e = json.loads(l); k = e["event"]; t = e.get("tick")
                     if k == "planner_response":
                         u = e.get("usage") or {}; x["calls"].append((t, e["latency_ms"], u.get("prompt_tokens") or 0, u.get("cached_tokens") or 0)); src[t] = "Mistral"
-                    elif k == "decider_tick": x["valen"].append(e["latency_ms"]); src.setdefault(t, "Valen")
-                    elif k == "action_exec": x["steps"][src.get(t, "code")] += 1
+                    elif k == "decider_tick": x["valen"].append(e["latency_ms"]); src[t] = "Valen"
+                    elif k == "action_exec": acts.append((t, src.get(t)))
                     elif k == "escalation": x["why"][e["reason"].split(" (")[0][:48]] += 1; src.pop(t, None)
+                # An action can start while Mistral is still writing: then the answer is logged after it.
+                for t, who in acts: x["steps"][who or src.get(t, "code")] += 1
             except OSError: x["why"]["no trace"] += 1
             out.append(x)
     return out
