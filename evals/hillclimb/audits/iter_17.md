@@ -1,4 +1,4 @@
-# Audit 2, after seventeen experiments (23 December 2026, 20:15)
+# Audit 2, after seventeen experiments (23 December 2026, 20:11)
 
 Covers experiments 8 to 17. The checklist is from `handoff.md` 7.4.
 
@@ -23,7 +23,7 @@ What we can claim: the changes before the first audit did help on unseen tasks. 
 
 ## 2. Is the prompt getting bloated?
 
-No. The system prompt is 316 tokens, the same as at the first audit (target 900, limit 1,200). The longest action history was 1,163 tokens (limit 1,500). `bench lint` passes: no names or selectors from the mock sites.
+No. The system prompt is 316 tokens, the same as at the first audit (target 900, limit 1,200). The longest action history on the current version was 1,034 tokens (limit 1,500). `bench lint` passes: no names or selectors from the mock sites.
 
 The delete-and-simplify pass is experiment 10. Its first version was rejected (35 of 48 against 41): notes became optional and the model stopped writing them. The corrected version is being tested.
 
