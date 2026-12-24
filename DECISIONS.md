@@ -277,3 +277,7 @@ Experiment 16b against main, fresh runs of both:
 It meets the rule of section 15. The gain in passes is within chance; the leftover count is what the change was made for. The remaining failures in the save task are runs that used up their turns before reading the second story.
 
 The two arms ran on the task as changed in the first round (the correction now comes one turn earlier), so these numbers are not compared with that round.
+
+**Result of section 18 (19:35):** not kept. Set 1: 42 of 48 against 45. The rule asks for "behind in neither set", so set 2 and the correction task were not run. The notes came at the right moments and the agent mostly ignored them: in one failed run it used the same Back arrow four times with three notes in its history.
+
+Experiment 4 tried a note for returning screens and failed too. Telling this model that it repeats itself does not stop it. A further attempt would need something other than a note. The branch `hc/17-repeats` keeps the detector.
