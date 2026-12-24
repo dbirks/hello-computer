@@ -405,3 +405,19 @@ Seen while reading failed runs of `loops` and `direct`: the sign-up worked, but 
 **The most it can give:** waiting for the screen is 16% of a run, and 0.12 s of about 0.5 s stays. So at best about 12%.
 
 **Test:** `direct` with and without it, side by side, regression and siblings, 3 repeats, 72 runs a side. **Kept** when it passes no more than 2 fewer, at least half of the early answers are used, and the time on tasks both pass is at least 7% shorter. A thrown-away call costs the server work, so the number of extra calls is reported too.
+
+## 32. Small loops (E2): not kept as it is (24 December 2026, 03:47)
+
+Rule of section 25: passes no more than 2 below `direct` on 72 runs, and at least 15% shorter in the runs in which a loop ran. Build e289e2d, both sides at the same time, 3 repeats.
+
+| Set | Passed, direct | Passed, loops |
+|---|---|---|
+| Regression (48 runs a side) | 44 | 42 |
+| Siblings (24 a side) | 24 | 22 |
+| **Together** | **68 of 72** | **64 of 72** |
+
+**4 passes fewer, 2 are allowed.** A loop ran in only 8 of the 72 runs, nearly always for the checkout form. Those checkout runs (6 against 6 of `direct`, all passed) were 20% shorter. Over everything the time was between 6% longer (siblings) and 6% shorter (regression).
+
+**All 8 failed runs read.** Two were the news bar that slid under the pointer (section 30). Four sent a mail to a bare name such as "accounting" instead of an address; in one of them the loop itself had typed the name. One went in circles in the music menu, one ran out of turns. So most of the gap was not made by loops, but with 72 runs we cannot tell luck from a side effect of the longer prompt, and the rule decides.
+
+**What follows.** The gain on forms is real but narrow. E22 tries it again together with the rule against bare names (E10b), on tasks that have forms.
