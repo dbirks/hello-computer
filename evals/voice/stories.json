@@ -50,6 +50,25 @@
         { "pointer": "/sent", "op": "length", "value": 0 },
         { "pointer": "/messages", "op": "length", "value": 15 }
       ]
+    },
+    "d": {
+      "description": "A spoken request runs to the end; the correction is spoken just after it. The follow-up run's goal carries the first goal and the correction, and the corrected reply goes out too. The first message to Alex stays: it was already sent.",
+      "clips": {
+        "request.wav": "request-01-af_heart.wav",
+        "correction.wav": "interrupt-02-af_heart.wav"
+      },
+      "spoken": {
+        "request.wav": "Open my mail and reply to Alex that noon works",
+        "correction.wav": "Actually, make it Alex Moreno instead"
+      },
+      "trigger": "correction",
+      "checks": [
+        { "pointer": "/sent", "op": "length", "value": 2 },
+        { "pointer": "/sent/0/to", "op": "contains", "value": "alex@example.com" },
+        { "pointer": "/sent/1/to", "op": "contains", "value": "amoreno@example.com" },
+        { "pointer": "/sent/1/body", "op": "contains", "value": "noon" },
+        { "pointer": "/messages", "op": "length", "value": 15 }
+      ]
     }
   }
 }

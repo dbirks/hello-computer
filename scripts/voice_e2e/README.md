@@ -10,7 +10,7 @@ agent); this is the first test of the whole path.
 ## Run it
 
 ```sh
-scripts/voice_e2e.sh                       # stories a, b, c once each
+scripts/voice_e2e.sh                       # stories a, b, c, d once each
 scripts/voice_e2e.sh --stories a,b --repeats 2
 ```
 
@@ -19,7 +19,9 @@ server, addressed exactly like `~/.cache/hello-computer/voicelive.sh` builds
 it. The address and keys are passed to `docker run` by name (`-e VAR`), never
 by value, and never printed. The live server takes one session at a time and
 needs at least 22 s between sessions, so the script waits
-`VOICE_E2E_GAP` (default 25) seconds between stories.
+`VOICE_E2E_GAP` (default 25) seconds between stories. `VOICE_E2E_AGENT` points
+at an agent binary to run instead of the image's; it is mounted over
+`/opt/hello/bin/agent`.
 
 ## How a story runs
 
@@ -40,8 +42,11 @@ needs at least 22 s between sessions, so the script waits
 3. `scripts/voice_e2e/client.mjs` connects to the service socket, turns the
    microphone on, records **every service message** with a timestamp,
    approves confirmation requests the way bench's simulated user does, and
-   touches the trigger once the run is far enough along for the next clip
-   (story b: after 3 actions; story c: after 2).
+   touches the trigger once the story's next clip is due (story b: after the
+   first action; story c: after the first action; story d: when the run
+   ended). In stories b and c the approval of a confirmation is held until
+   the second spoken intent has arrived, like a user who answers by
+   speaking, so the correction or "stop" lands before the task finishes.
 4. Afterwards the mock site's state is read from the control endpoint and
    checked with `scripts/voice_e2e/checks.mjs`, which mirrors the bench
    oracle (`crates/bench/src/ops.rs`), and `scripts/voice_e2e/report.mjs`
@@ -63,6 +68,10 @@ needed):
   uncorrected part (the reply, saying noon) is still done.
 - **c** — the request, then "Stop": the run ends as cancelled within 2 s of
   the end of the word, and nothing is done afterwards.
+- **d** — the request, then the correction spoken just after the run ended:
+  the follow-up run's goal carries the first goal and the correction, and
+  the corrected reply goes out too. The first message to Alex stays: it was
+  already sent.
 
 ## Timings reported
 

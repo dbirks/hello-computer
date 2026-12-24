@@ -21,7 +21,7 @@ use tokio::{
 };
 
 use super::{
-    BoxFuture, ServiceFactory, VoiceParts,
+    BoxFuture, ServiceFactory, VoiceParts, correction_wording,
     receipts::{report_end, task_end_for},
     reconnect,
 };
@@ -115,12 +115,23 @@ impl MicSource for PwRecordMic {
 
 /// Maps one voice intent onto the command the supervisor understands. A
 /// delegate while a run is live corrects that run instead of replacing it.
+/// A delegate with no run live that is worded like a correction ("Actually,
+/// make it …") is the voice model mislabelling a correction as a new task:
+/// it becomes a correction too, so the supervisor can give it the last task's
+/// context when that task is recent enough. A real new task stays a new task.
 #[must_use]
 pub fn map_intent(intent: &VoiceIntent, running: bool) -> SessionCommand {
     match intent {
         VoiceIntent::Delegate { instruction } if running => SessionCommand::Correct {
             text: instruction.clone(),
         },
+        VoiceIntent::Delegate { instruction }
+            if correction_wording::looks_like_correction(instruction) =>
+        {
+            SessionCommand::Correct {
+                text: instruction.clone(),
+            }
+        }
         VoiceIntent::Delegate { instruction } => SessionCommand::Start {
             goal: instruction.clone(),
         },

@@ -18,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -531,6 +531,33 @@ impl MicSource for FakeMic {
     }
 }
 
+/// A clock the test moves by hand, so the late-correction window is
+/// tested without real sleeps.
+#[derive(Debug)]
+struct FakeClock {
+    base: std::time::Instant,
+    offset_ms: AtomicU64,
+}
+
+impl FakeClock {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            base: std::time::Instant::now(),
+            offset_ms: AtomicU64::new(0),
+        })
+    }
+
+    fn now(&self) -> std::time::Instant {
+        self.base + std::time::Duration::from_millis(self.offset_ms.load(Ordering::Relaxed))
+    }
+
+    /// Moves the clock forward.
+    fn advance(&self, duration: std::time::Duration) {
+        self.offset_ms
+            .fetch_add(duration.as_millis() as u64, Ordering::Relaxed);
+    }
+}
+
 /// Builds fakes the service can run on. The test keeps an `Arc` of it to
 /// push steps and voice intents while runs are live.
 struct FakeFactory {
@@ -573,6 +600,9 @@ struct FakeFactory {
     /// How long one microphone-on attempt reconnects: small, so the tests
     /// stay fast.
     retry: cli::serve::reconnect::VoiceRetry,
+    /// The service clock, so a test can move the late-correction window
+    /// without real sleeps.
+    clock: Arc<FakeClock>,
 }
 
 impl std::fmt::Debug for FakeFactory {
@@ -619,6 +649,7 @@ impl FakeFactory {
                 budget: Duration::from_millis(300),
                 backoff: Duration::from_millis(30),
             },
+            clock: FakeClock::new(),
         }
     }
 
@@ -720,6 +751,10 @@ impl ServiceFactory for FakeFactory {
 
     fn voice_retry(&self) -> cli::serve::reconnect::VoiceRetry {
         self.retry
+    }
+
+    fn now(&self) -> std::time::Instant {
+        self.clock.now()
     }
 }
 
@@ -1208,6 +1243,601 @@ async fn a_correct_while_idle_starts_a_run() {
     service.stop().await;
 }
 
+// ------------------------------------------------- late corrections
+
+/// Waits for the supervisor to reap the run that just ended. The terminal
+/// event reaches the clients through the event channel while the
+/// supervisor reaps the run on its own; a correction sent in between
+/// would go to the dying run instead of starting a follow-up.
+async fn let_the_supervisor_reap() {
+    tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+/// A correction that arrives by socket just after a run ended starts a
+/// follow-up run whose goal carries the context in plain words, instead
+/// of a bare text the agent cannot make sense of.
+#[tokio::test]
+async fn a_correction_just_after_a_run_carries_the_context() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![done_step("first"), done_step("second")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail and reply".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "make it Alex Moreno instead".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail and reply\". It ended as done. The user now says: \"make it Alex Moreno instead\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// A correction after a run that failed says so in the follow-up goal.
+#[tokio::test]
+async fn a_correction_after_a_failed_run_says_failed() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![done_step("second")]);
+    factory.fail_backend.store(true, Ordering::Relaxed);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::Failed { .. }))
+        .await;
+    let_the_supervisor_reap().await;
+    factory.fail_backend.store(false, Ordering::Relaxed);
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "try again".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as failed. The user now says: \"try again\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// A correction after a cancelled run still carries the context, saying
+/// the last task ended as cancelled.
+#[tokio::test]
+async fn a_correction_after_a_cancelled_run_says_cancelled() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("second")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Cancel))
+        .await;
+    // The held click finishes only when the test opens the gate.
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "cancelled")
+        })
+        .await;
+    let_the_supervisor_reap().await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "make it Alex Moreno instead".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as cancelled. The user now says: \"make it Alex Moreno instead\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// A correction after a run that ended waiting for the user says so in
+/// plain words.
+#[tokio::test]
+async fn a_correction_after_a_needs_user_run_says_waiting_for_the_user() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![
+        risky_click_step(),
+        risky_click_step(),
+        done_step("second"),
+    ]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    // The first refusal goes on; the same action and target refused again
+    // ends the run with NeedsUser.
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::AwaitingConfirmation { .. }))
+        .await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Confirm {
+            approved: false,
+        }))
+        .await;
+    // The second refusal needs the second question: a Confirm outside a
+    // confirmation is dropped, and the first question already matched a
+    // plain status wait.
+    client
+        .wait_for_count(2, |message| {
+            matches!(
+                message,
+                ServerMessage::Event(SessionEvent::Status {
+                    status: SessionStatus::AwaitingConfirmation { .. }
+                })
+            )
+        })
+        .await;
+    client
+        .send(&ClientMessage::Command(SessionCommand::Confirm {
+            approved: false,
+        }))
+        .await;
+    client
+        .wait_for_status(|status| matches!(status, SessionStatus::NeedsUser { .. }))
+        .await;
+    let_the_supervisor_reap().await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "now what should I do".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as waiting for the user. The user now says: \"now what should I do\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// The window is exact: a correction 60 s after the end still carries the
+/// context, one 61 s after starts a bare run. The test clock moves, so no
+/// real sleep waits for the window.
+#[tokio::test]
+async fn the_late_correction_window_is_sixty_seconds() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![
+        done_step("first"),
+        done_step("second"),
+        done_step("third"),
+    ]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    // Exactly at the window edge the correction still belongs to the run.
+    factory.clock.advance(Duration::from_secs(60));
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "first correction".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"first correction\""
+            )
+        })
+        .await;
+    // Two done runs by now: the follow-up run has ended too.
+    client
+        .wait_for_count(
+            2,
+            |message| {
+                matches!(
+                    message,
+                    ServerMessage::Event(SessionEvent::Trace { event: TraceEvent::RunFinished { outcome, .. } })
+                        if outcome == "done"
+                )
+            },
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    // One second past the window the correction stands alone.
+    factory.clock.advance(Duration::from_secs(61));
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "second correction".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::RunStarted { goal, .. } if goal == "second correction")
+        })
+        .await;
+    service.stop().await;
+}
+
+/// A correction after a follow-up run keeps the original goal and the
+/// corrections in order, instead of nesting a goal in a goal.
+#[tokio::test]
+async fn a_second_late_correction_flattens_the_history() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![
+        done_step("first"),
+        done_step("second"),
+        done_step("third"),
+    ]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "make it Alex Moreno".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"make it Alex Moreno\""
+            )
+        })
+        .await;
+    client
+        .wait_for_count(
+            2,
+            |message| {
+                matches!(
+                    message,
+                    ServerMessage::Event(SessionEvent::Trace { event: TraceEvent::RunFinished { outcome, .. } })
+                        if outcome == "done"
+                )
+            },
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "and send it now".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as done after the user said: \"make it Alex Moreno\". The user now says: \"and send it now\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// A correction given during the run is remembered too: the follow-up
+/// goal lists the first goal and every correction, in order, once each.
+#[tokio::test]
+async fn a_mid_run_correction_appears_in_a_follow_up_goal() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![click_step(), done_step("after"), done_step("follow")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "reply to Alex".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| matches!(event, TraceEvent::RunStarted { .. }))
+        .await;
+
+    // The correction lands while the run is live, on a held click: it
+    // reaches the engine when the click finishes and is remembered for
+    // the follow-up.
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "make it Alex Moreno".into(),
+        }))
+        .await;
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::UserUpdate { text, .. } if text == "make it Alex Moreno")
+        })
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "and say one o'clock instead of noon".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"reply to Alex\". It ended as done after the user said: \"make it Alex Moreno\". The user now says: \"and say one o'clock instead of noon\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// Two follow-ups in a row, with a correction during the second run:
+/// the third goal keeps the original goal and all three corrections in
+/// order.
+#[tokio::test]
+async fn two_follow_ups_in_a_row_keep_the_whole_history() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.hold_click.store(true, Ordering::Relaxed);
+    factory.script(vec![
+        done_step("run1"),
+        click_step(),
+        done_step("run2"),
+        done_step("run3"),
+    ]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    // The first follow-up: its goal carries the plain first goal.
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "first follow-up".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"first follow-up\""
+            )
+        })
+        .await;
+
+    // A correction during the second run, on its held click.
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "mid-run correction".into(),
+        }))
+        .await;
+    factory.click_gate.notify_one();
+    client
+        .wait_for_event(|event| {
+            matches!(event, TraceEvent::UserUpdate { text, .. } if text == "mid-run correction")
+        })
+        .await;
+    client
+        .wait_for_count(
+            2,
+            |message| {
+                matches!(
+                    message,
+                    ServerMessage::Event(SessionEvent::Trace { event: TraceEvent::RunFinished { outcome, .. } })
+                        if outcome == "done"
+                )
+            },
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    // The second follow-up: the original goal, then all the corrections
+    // in order, once each.
+    client
+        .send(&ClientMessage::Command(SessionCommand::Correct {
+            text: "third".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as done after the user said: \"first follow-up\", \"mid-run correction\". The user now says: \"third\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// The same fix on the voice path: an interrupt spoken just after the run
+/// ended starts a follow-up run whose goal carries the context.
+#[tokio::test]
+async fn a_spoken_correction_just_after_the_run_carries_the_context() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![done_step("first"), done_step("second")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    factory.voice.push_intent(VoiceIntent::Interrupt {
+        correction: "make it Alex Moreno instead".into(),
+    });
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"make it Alex Moreno instead\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// The voice model calls the correction a new task (`delegate`, kind task):
+/// a delegate worded like a correction that arrives after a run still gets
+/// the follow-up goal, because the wording rule recognises it.
+#[tokio::test]
+async fn a_spoken_correction_worded_as_a_task_after_a_run_carries_the_context() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![done_step("first"), done_step("second")]);
+    let service = Service::start(&test_config(true), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+    mic_on(&mut client, &factory).await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "open the mail".into(),
+    });
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    factory.voice.push_intent(VoiceIntent::Delegate {
+        instruction: "Actually, make it Alex Moreno instead.".into(),
+    });
+    client
+        .wait_for_event(|event| {
+            matches!(
+                event,
+                TraceEvent::RunStarted { goal, .. }
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"Actually, make it Alex Moreno instead.\""
+            )
+        })
+        .await;
+    service.stop().await;
+}
+
+/// A normal new task is never changed: after a run ended, a Start still
+/// starts the bare goal, with no follow-up context.
+#[tokio::test]
+async fn a_new_task_after_a_run_is_never_changed() {
+    let factory = Arc::new(FakeFactory::new());
+    factory.script(vec![done_step("first"), done_step("second")]);
+    let service = Service::start(&test_config(false), Arc::clone(&factory));
+    let mut client = TestClient::connect(&service.path).await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "open the mail".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunFinished { outcome, .. } if outcome == "done"),
+        )
+        .await;
+    let_the_supervisor_reap().await;
+
+    client
+        .send(&ClientMessage::Command(SessionCommand::Start {
+            goal: "a new task".into(),
+        }))
+        .await;
+    client
+        .wait_for_event(
+            |event| matches!(event, TraceEvent::RunStarted { goal, .. } if goal == "a new task"),
+        )
+        .await;
+    service.stop().await;
+}
+
 #[tokio::test]
 async fn a_second_start_replaces_the_first_run() {
     let service = Service::start(&test_config(false), Arc::new(FakeFactory::new()));
@@ -1457,6 +2087,27 @@ fn voice_intents_map_onto_commands() {
         map_intent(&delegate, true),
         SessionCommand::Correct {
             text: "open the music app".into()
+        }
+    );
+    // A delegate worded like a correction is a correction even with no run
+    // live: the supervisor gives it the last task's context.
+    let correction = VoiceIntent::Delegate {
+        instruction: "Actually, make it Alex Moreno instead.".into(),
+    };
+    assert_eq!(
+        map_intent(&correction, false),
+        SessionCommand::Correct {
+            text: "Actually, make it Alex Moreno instead.".into()
+        }
+    );
+    // A full new task stays a new task.
+    let new_task = VoiceIntent::Delegate {
+        instruction: "Play Velvet Static".into(),
+    };
+    assert_eq!(
+        map_intent(&new_task, false),
+        SessionCommand::Start {
+            goal: "Play Velvet Static".into()
         }
     );
     let interrupt = VoiceIntent::Interrupt {

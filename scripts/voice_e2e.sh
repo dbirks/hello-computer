@@ -10,8 +10,8 @@
 #    is mounted over the recorder command the service starts (see
 #    crates/mcp-cli/src/cli/serve/voice.rs), so no product code changed,
 # 3. records every service message the hub sends, with timestamps,
-# 4. touches the feed trigger once the run is far enough along for the next
-#    spoken clip (stories b and c),
+# 4. touches the feed trigger once the story's next clip is due (stories b
+#    and c: once the run is far enough along; story d: when it ended),
 # 5. evaluates the story's checks against the mock site's state afterwards,
 #    the way bench does, and reports the timings.
 #
@@ -21,12 +21,15 @@
 # reach docker run by name (-e VAR), never by value, and are never printed.
 #
 # Usage:
-#   scripts/voice_e2e.sh [--stories a,b,c] [--repeats N] [--control-port P]
+#   scripts/voice_e2e.sh [--stories a,b,c,d] [--repeats N] [--control-port P]
 #
 # Environment:
 #   scripts/env.sh supplies PLANNER_BASE_URL and PLANNER_API_KEY; the voice
 #   address is built from them exactly like ~/.cache/hello-computer/voicelive.sh.
 #   VOICE_E2E_IMAGE picks the image (default hello-sandbox:dev).
+#   VOICE_E2E_AGENT points at an agent binary to run instead of the image's:
+#   it is mounted over /opt/hello/bin/agent, so an unreleased build (a
+#   static musl binary works) is what the stories run against.
 #   VOICE_E2E_GAP sets the seconds between live voice sessions (default 25).
 set -euo pipefail
 
@@ -41,14 +44,14 @@ GAP="${VOICE_E2E_GAP:-25}"
 # that shows why, and the test needs it to tell a product fault from a test one.
 LOG_LEVEL="${VOICE_E2E_LOG:-info}"
 REPEATS=1
-STORY_LIST="a,b,c"
+STORY_LIST="a,b,c,d"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --stories) STORY_LIST="$2"; shift 2 ;;
     --repeats) REPEATS="$2"; shift 2 ;;
     --control-port) CONTROL_PORT="$2"; shift 2 ;;
-    *) echo "usage: $0 [--stories a,b,c] [--repeats N] [--control-port P]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--stories a,b,c,d] [--repeats N] [--control-port P]" >&2; exit 2 ;;
   esac
 done
 
@@ -72,9 +75,13 @@ export VOICE_API_KEY="$PLANNER_API_KEY"
 unset VOICE_BASE
 
 CONTAINER=""
+SOCKET_TMPDIR=""
 cleanup() {
   if [[ -n "$CONTAINER" ]]; then
     docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$SOCKET_TMPDIR" ]]; then
+    rm -rf "$SOCKET_TMPDIR"
   fi
 }
 trap cleanup EXIT
@@ -126,6 +133,31 @@ CONFIG
   # container user could not write; make it here as the host user first.
   mkdir -p "$run_dir/container-logs"
 
+  # An optional agent binary to run instead of the image's, mounted over
+  # /opt/hello/bin/agent: a static musl binary runs unchanged inside the
+  # container, so the stories test an unreleased build.
+  local agent_mount=()
+  if [[ -n "${VOICE_E2E_AGENT:-}" ]]; then
+    [[ -f "$VOICE_E2E_AGENT" ]] || die "VOICE_E2E_AGENT $VOICE_E2E_AGENT is not a file"
+    [[ -x "$VOICE_E2E_AGENT" ]] || die "VOICE_E2E_AGENT $VOICE_E2E_AGENT is not executable"
+    agent_mount=(-v "$VOICE_E2E_AGENT:/opt/hello/bin/agent:ro")
+  fi
+
+  # The client connects to the socket over its host path, and a path over the
+  # 108-character AF_UNIX limit cannot be connected to at all (EINVAL); a
+  # long checkout path hits that. When the socket path would be over 100
+  # characters it lives in a short mktemp directory of its own instead,
+  # mounted at /sockets.
+  local socket_path="$run_dir/hello-computer.sock"
+  local socket_in_container="/e2e/hello-computer.sock"
+  local extra_mounts=()
+  if [[ ${#socket_path} -gt 100 ]]; then
+    SOCKET_TMPDIR=$(mktemp -d)
+    socket_path="$SOCKET_TMPDIR/hello-computer.sock"
+    socket_in_container="/sockets/hello-computer.sock"
+    extra_mounts=(-v "$SOCKET_TMPDIR:/sockets")
+  fi
+
   echo "   starting $IMAGE as $name"
   # The service creates its socket mode 0600 and the recorder writes into the
   # mount, so the container has to run as the user that owns the scratch
@@ -138,7 +170,7 @@ CONFIG
     --tmpfs /tmp/.X11-unix:rw,mode=1777 \
     -e PLANNER_BASE_URL -e PLANNER_API_KEY \
     -e VOICE_WS_URL -e VOICE_API_KEY \
-    -e HELLO_COMPUTER_SOCKET=/e2e/hello-computer.sock \
+    -e "HELLO_COMPUTER_SOCKET=$socket_in_container" \
     -e VOICE_FEED_PLAN=/e2e/plan.txt \
     -e VOICE_FEED_LOG=/e2e/feed.log \
     -e RUNS_DIR=/e2e/runs \
@@ -146,6 +178,8 @@ CONFIG
     -v "$run_dir:/e2e" \
     -v "$run_dir/container-logs:/var/log/hello" \
     -v "$ROOT/scripts/voice_e2e/pw-record:/usr/local/bin/pw-record:ro" \
+    "${agent_mount[@]}" \
+    "${extra_mounts[@]}" \
     -p "127.0.0.1:${CONTROL_PORT}:8081" \
     "$IMAGE" agent serve --config /e2e/config.toml) || die "docker run failed"
 
@@ -153,7 +187,7 @@ CONFIG
   # service binds it.
   local waited=0
   while [[ $waited -lt 240 ]]; do
-    if [[ -S "$run_dir/hello-computer.sock" ]]; then break; fi
+    if [[ -S "$socket_path" ]]; then break; fi
     if ! docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -q true; then
       docker logs "$CONTAINER" >"$run_dir/serve.log" 2>&1 || true
       die "the container exited before the service bound its socket; see $run_dir/serve.log"
@@ -161,7 +195,7 @@ CONFIG
     sleep 0.5
     waited=$((waited + 1))
   done
-  [[ -S "$run_dir/hello-computer.sock" ]] ||
+  [[ -S "$socket_path" ]] ||
     die "the service did not bind its socket within 120 s"
 
   local client_status=0
@@ -172,7 +206,7 @@ CONFIG
     trigger_args=(--trigger "$trigger")
   fi
   node "$ROOT/scripts/voice_e2e/client.mjs" \
-    --socket "$run_dir/hello-computer.sock" \
+    --socket "$socket_path" \
     --out "$run_dir/messages.jsonl" \
     --story "$story" \
     --triggers "$run_dir/triggers" \

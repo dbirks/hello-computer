@@ -7,6 +7,8 @@
 
 // The submodules carry explicit paths because the test target pulls this
 // file in with #[path], which would otherwise resolve them as siblings.
+#[path = "serve/correction_wording.rs"]
+pub mod correction_wording;
 #[path = "serve/factory.rs"]
 // The test target pulls this file in directly and does not build the real
 // entry points; the agent binary does. The tests also reach the backend
@@ -101,6 +103,13 @@ pub trait ServiceFactory: Send + Sync + 'static {
     /// inject shorter times.
     fn voice_retry(&self) -> VoiceRetry {
         VoiceRetry::default()
+    }
+
+    /// The service clock, used for the window in which a correction still
+    /// belongs to the run that just ended. The default is the real clock;
+    /// tests inject a controllable one.
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now()
     }
 }
 
