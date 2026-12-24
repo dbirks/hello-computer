@@ -306,7 +306,10 @@ fn build_policy_for_scenario(
     recipes_dir: Option<&Path>,
 ) -> Result<Box<dyn Policy>> {
     match policy {
-        EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(Arc::clone(planner)))),
+        EnginePolicy::Direct => Ok(Box::new(
+            DirectPolicy::new(Arc::clone(planner))
+                .with_refuse_repeats(config.engine.refuse_repeats),
+        )),
         EnginePolicy::Growing => Ok(Box::new(GrowingPolicy::new(
             Arc::clone(planner),
             config.engine.max_images,

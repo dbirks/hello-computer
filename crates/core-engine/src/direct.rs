@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
+    circles::{self, CircleMemory, REFUSAL_AFTER},
     engine::goal_now::{GoalState, prompt_zone},
     ledger::Ledger,
     policy::{LastAction, Policy, Step, StepContext, last_action_line, turns_line},
@@ -56,6 +57,12 @@ pub struct DirectPolicy {
     /// decision has seen, and the restated goal the prompt shows after a
     /// user correction.
     goal_state: GoalState,
+    /// Whether the repeat check runs. Off unless the engine config sets
+    /// `[engine] refuse_repeats = true`; with it off the policy behaves
+    /// exactly as before and its requests stay byte-identical.
+    refuse_repeats: bool,
+    /// The repeat memory, used only while `refuse_repeats` is on.
+    circles: CircleMemory,
 }
 
 impl fmt::Debug for DirectPolicy {
@@ -72,7 +79,19 @@ impl DirectPolicy {
         Self {
             model,
             goal_state: GoalState::default(),
+            refuse_repeats: false,
+            circles: CircleMemory::new(),
         }
+    }
+
+    /// Turns the repeat check on or off. The engine reads `[engine]
+    /// refuse_repeats` for this; the hosts wire it where they build the
+    /// policy. Off, the policy never remembers an action and every request
+    /// stays byte-identical to the request without the check.
+    #[must_use]
+    pub fn with_refuse_repeats(mut self, enabled: bool) -> Self {
+        self.refuse_repeats = enabled;
+        self
     }
 
     /// Whether the ledger contains a correction not seen by this policy.
@@ -102,6 +121,76 @@ impl DirectPolicy {
     pub(crate) fn decided(&mut self, ledger: &Ledger) {
         self.goal_state.decided(ledger);
     }
+
+    /// One planner call, traced like every other: the request before the
+    /// call and the response after it.
+    async fn planner_call(
+        &self,
+        request: ChatRequest,
+        prompt: String,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) -> Result<ChatResponse, ModelError> {
+        recorder.record(&TraceEvent::PlannerRequest {
+            tick: ctx.tick,
+            effort: effort_name(ctx.effort).into(),
+            prompt,
+        });
+        let response = self.model.complete(request).await?;
+        recorder.record(&TraceEvent::PlannerResponse {
+            tick: ctx.tick,
+            text: response.text.clone(),
+            latency_ms: duration_millis(response.latency),
+            usage: response.usage,
+            action_ready_ms: None,
+        });
+        Ok(response)
+    }
+
+    /// Refuses a repeat that came up for the third time from the same
+    /// screen: the action does not run, the planner is asked once more in
+    /// the same turn with one extra paragraph at the end of the text, and a
+    /// second answer that is again a refused action ends the turn in
+    /// `Step::AskUser`. Every other answer goes on as the decision.
+    async fn refuse_circles(
+        &self,
+        step: Step,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) -> Result<Step, ModelError> {
+        let Step::Act { action, target, .. } = &step else {
+            return Ok(step);
+        };
+        if circles::never_refused(action) {
+            return Ok(step);
+        }
+        let tried = self.circles.matches(action, target, ctx.frame);
+        if tried + 1 < REFUSAL_AFTER {
+            return Ok(step);
+        }
+        recorder.record(&TraceEvent::Escalation {
+            tick: ctx.tick,
+            reason: "refused_repeat".into(),
+        });
+        let paragraph = circles::refusal_paragraph(action, target, tried);
+        let (request, prompt) =
+            planner_request_with_paragraph(ctx, self.goal_state.goal_now(), &paragraph);
+        let response = self.planner_call(request, prompt, ctx, recorder).await?;
+        let answer = parse_step(&response)?;
+        if let Step::Act {
+            action: again,
+            target: again_target,
+            ..
+        } = &answer
+            && !circles::never_refused(again)
+            && self.circles.matches(again, again_target, ctx.frame) + 1 >= REFUSAL_AFTER
+        {
+            return Ok(Step::AskUser {
+                question: circles::give_up_question(action, target, tried),
+            });
+        }
+        Ok(answer)
+    }
 }
 
 #[async_trait::async_trait]
@@ -123,25 +212,33 @@ impl Policy for DirectPolicy {
         // before the planner call, so the prompt carries every part of it.
         // A failed restatement leaves the run on the goal and the updates.
         self.restate_correction(&ctx, recorder).await;
+        if self.refuse_repeats {
+            // The user's own words clear the repeat memory: after a
+            // correction the planner starts fresh. Otherwise the action the
+            // engine last ran is the action this policy last proposed, and
+            // it goes into the memory as one that ran.
+            if self.goal_state.corrected(ctx.ledger) {
+                self.circles.clear();
+            } else {
+                self.circles.ran(ctx.last);
+            }
+        }
         let (request, prompt) = planner_request(&ctx, self.goal_state.goal_now());
-        recorder.record(&TraceEvent::PlannerRequest {
-            tick: ctx.tick,
-            effort: effort_name(ctx.effort).into(),
-            prompt,
-        });
-
-        let response = self.model.complete(request).await?;
+        let response = self.planner_call(request, prompt, &ctx, recorder).await?;
         // The decision is made: these corrections will not trigger another
         // restatement until a new correction arrives.
         self.decided(ctx.ledger);
-        recorder.record(&TraceEvent::PlannerResponse {
-            tick: ctx.tick,
-            text: response.text.clone(),
-            latency_ms: duration_millis(response.latency),
-            usage: response.usage,
-            action_ready_ms: None,
-        });
-        parse_step(&response)
+        let mut step = parse_step(&response)?;
+
+        if self.refuse_repeats {
+            step = self.refuse_circles(step, &ctx, recorder).await?;
+            if let Step::Act { action, target, .. } = &step
+                && !circles::never_refused(action)
+            {
+                self.circles.propose(action, target, ctx.frame);
+            }
+        }
+        Ok(step)
     }
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
@@ -182,6 +279,36 @@ pub(crate) fn planner_request_from_turns(turns: Vec<ChatTurn>, effort: Effort) -
         effort,
         max_tokens: 3000,
     }
+}
+
+/// The request of a turn whose first answer was refused: the one request of
+/// `planner_request` plus one extra paragraph at the end of the text,
+/// before the screenshot. The paragraph says which action was refused, how
+/// often it was tried from this screen, that it will not be run, and that
+/// the planner must choose something different. The zones before it stay
+/// byte-identical to the plain request.
+fn planner_request_with_paragraph(
+    ctx: &StepContext<'_>,
+    goal_now: Option<&str>,
+    paragraph: &str,
+) -> (ChatRequest, String) {
+    let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
+    let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+    let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}\n\n{paragraph}");
+    let turns = vec![
+        ChatTurn::text(ChatRole::System, SYSTEM_PROMPT),
+        ChatTurn {
+            role: ChatRole::User,
+            parts: vec![
+                ChatPart::Text(text_a),
+                ChatPart::Text(text_b),
+                ChatPart::Text(paragraph.to_owned()),
+                ChatPart::Image(Arc::clone(&ctx.frame.image)),
+            ],
+        },
+    ];
+    let request = planner_request_from_turns(turns, ctx.effort);
+    (request, prompt)
 }
 
 /// The ledger summarizer shared by policies that use the same planner.
