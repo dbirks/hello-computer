@@ -315,3 +315,19 @@ The owner asked why the decision model did not win. Going back through the 192 r
 The first version of the E10 entry said that Valen missed all 8 bad emails and that no limit would help. That was wrong in two ways. In 2 of the 8 runs the email we judged was right, and only a second one was wrong. And we had tried limits up to 0.7 only. With the labels corrected there are 6 bad sends, and Valen does see something (AUC 0.89). It still fails the rule written before the test: a limit that blocks no good send stops 1 of 6, and one that stops 5 of 6 blocks 18% of the good ones. **E10 stays dropped, for this reason and not for the first one.**
 
 The old traces also show what most of these failures are: a typed name that was never turned into an address. Code can see that without a model, so E10b goes ahead.
+
+## 24. Rules for the first comparison of the new designs (written 24 December 2026, 01:35, before any run)
+
+**Arms, all from one build:** `direct`, `growing` (E5), `replay` (E1), `delegate` (E3).
+
+**Step 1, trial.** Each arm once on the 8 sibling tasks. Only to find bugs in our code: every failed run is read. Results of this step do not count for or against a design. The one exception is the rule for E3 below, which was set earlier.
+
+**Step 2, screen.** After the fixes: the 8 sibling tasks and the 16 regression tasks, 3 repeats each, with `direct` running beside each design. A design goes on when its passes are no more than 2 below `direct` on 72 runs, and:
+
+- **replay:** Valen does at least half of the steps, and the time on tasks both pass is at least 25% shorter. Counted separately: the same task again (regression), and the same kind of task with other details (siblings). Only the second shows that recipes carry over. Runs in which no recipe was loaded, or it was dropped at once, are counted.
+- **delegate:** Mistral is needed on at most half of the steps, and the time is at least 15% shorter.
+- **growing:** the time per Mistral call in turns 6 and later is not more than 15% longer, and the whole run is at least 10% shorter.
+
+**Step 3, speed.** What is left runs one at a time, alternating with `direct`, on the sibling tasks. The time saving must hold there.
+
+**Recipes.** Each comes from the shortest passed `direct` run of that regression task in the first round. That is the best case: a user would have whatever run came first. The invoice recipe holds 11 steps of searching without a result, and stays in as the recipe that does not fit. A sibling task gets the recipe of its original, with the old goal and the old texts in it.

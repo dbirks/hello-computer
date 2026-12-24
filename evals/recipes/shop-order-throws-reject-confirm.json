@@ -1,0 +1,137 @@
+{
+  "goal": "Order the Woven Wool Throw in Rust and the Linen Tea Towel Pair in Fern with express delivery, using my code FERN10, and ship them to Dana Fox, 12 River Street, Springfield, Illinois 62704, dana@example.com",
+  "steps": [
+    {
+      "action": {
+        "kind": "fill",
+        "text": "Woven Wool Throw",
+        "replace": false,
+        "submit": true,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search products field",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Woven Wool Throw product card",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Rust colour swatch",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Add to cart",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Close cart drawer",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "All products",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "fill",
+        "text": "Linen Tea Towel Pair",
+        "replace": true,
+        "submit": true,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search products field",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Linen Tea Towel Pair product card",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Fern colour swatch",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Add to cart",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "fill",
+        "text": "FERN10",
+        "replace": true,
+        "submit": true,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Promo code field",
+      "risky": false
+    }
+  ]
+}
