@@ -86,6 +86,7 @@ fn find_css_selector(prompt: &str) -> Option<String> {
 pub fn lint_built_in(config: &Config) -> Vec<String> {
     let prompts = [
         ("direct", direct::SYSTEM_PROMPT),
+        ("ahead", core_engine::ahead::SYSTEM_PROMPT),
         ("growing", direct::SYSTEM_PROMPT),
         ("delegate", delegate::SYSTEM_PROMPT),
         ("loops", loops::LOOPS_SYSTEM_PROMPT),

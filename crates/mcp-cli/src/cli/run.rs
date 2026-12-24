@@ -8,12 +8,12 @@ use std::{
 
 use agent_types::{
     ChatModel, Config, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
-    config::EnginePolicy,
+    config::{DeciderKind, EnginePolicy},
 };
 use anyhow::{Result, anyhow};
 use core_engine::{
-    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, LoopsConfig, LoopsPolicy,
-    Policy, SplitConfig, SplitPolicy,
+    AheadConfig, AheadPolicy, DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy,
+    LoopsConfig, LoopsPolicy, Policy, SplitConfig, SplitPolicy,
 };
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
@@ -83,8 +83,8 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     Ok(code)
 }
 
-/// Builds the policy the config asks for: `direct`, `growing`, or `split`
-/// with the decider the config names. Fails with a sentence that names the setting to
+/// Builds the policy the config asks for: `direct`, `growing`, `ahead`, or
+/// `split` with the decider the config names. Fails with a sentence that names the setting to
 /// fix when the config cannot produce one. The service factory uses the same
 /// function, so both entry points decide the same way.
 pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
@@ -142,6 +142,23 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                 planner,
                 decider,
                 LoopsConfig::default(),
+            )))
+        }
+        EnginePolicy::Ahead => {
+            // Part B is optional: without a decider the policy builds, off.
+            let decider = (config.decider.kind != DeciderKind::Off)
+                .then(|| decider_from_config(config, Arc::clone(&planner)))
+                .transpose()
+                .map_err(|error| {
+                    anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
+                })?;
+            Ok(Box::new(AheadPolicy::new(
+                planner,
+                decider,
+                AheadConfig {
+                    steps: config.engine.ahead_steps,
+                    end: config.engine.ahead_end,
+                },
             )))
         }
     }

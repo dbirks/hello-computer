@@ -167,6 +167,9 @@ pub enum EnginePolicy {
     Delegate,
     /// Small planner-selected loops checked one action at a time.
     Loops,
+    /// Direct's answer plus queued steps for the same screen and an
+    /// announced end checked by the decision model.
+    Ahead,
 }
 
 impl EnginePolicy {
@@ -180,6 +183,7 @@ impl EnginePolicy {
             Self::Replay => "replay",
             Self::Delegate => "delegate",
             Self::Loops => "loops",
+            Self::Ahead => "ahead",
         }
     }
 }
@@ -187,7 +191,8 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct", "split", "growing", "replay", "delegate" or "loops".
+    /// Which policy runs: "direct", "split", "growing", "replay", "delegate",
+    /// "loops" or "ahead".
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
     pub max_images: usize,
@@ -228,6 +233,14 @@ pub struct EngineConfig {
     /// action that did not go through the confirmation step, and skips the
     /// action when the screen moved in the meantime. Off by default.
     pub look_again: bool,
+    /// When true, the ahead policy runs up to three further steps queued in
+    /// one planner answer without a planner call between them, after code
+    /// checks each step against the screen. Only the ahead policy uses it.
+    pub ahead_steps: bool,
+    /// When true, the ahead policy announces the end in its answer and
+    /// checks it with the decision model before ending the run. Part B is
+    /// off without a decision model. Only the ahead policy uses it.
+    pub ahead_end: bool,
 }
 
 impl Default for EngineConfig {
@@ -247,6 +260,8 @@ impl Default for EngineConfig {
             replay_fast_fit: false,
             replay_look_ahead: false,
             look_again: false,
+            ahead_steps: true,
+            ahead_end: true,
         }
     }
 }
@@ -332,6 +347,7 @@ impl Config {
                 "replay" => EnginePolicy::Replay,
                 "delegate" => EnginePolicy::Delegate,
                 "loops" => EnginePolicy::Loops,
+                "ahead" => EnginePolicy::Ahead,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -339,6 +355,18 @@ impl Config {
                     });
                 }
             };
+        }
+        if let Some(value) = get("ENGINE_AHEAD_STEPS") {
+            self.engine.ahead_steps = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_AHEAD_STEPS",
+                value,
+            })?;
+        }
+        if let Some(value) = get("ENGINE_AHEAD_END") {
+            self.engine.ahead_end = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_AHEAD_END",
+                value,
+            })?;
         }
         if let Some(value) = get("ENGINE_HEAD_START") {
             self.engine.head_start = match value.as_str() {
@@ -480,6 +508,41 @@ mod tests {
     }
 
     #[test]
+    fn the_ahead_switches_default_to_on_and_parse() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(default.ahead_steps);
+        assert!(default.ahead_end);
+        let off: EngineConfig = toml::from_str("ahead_steps = false\nahead_end = false").unwrap();
+        assert!(!off.ahead_steps);
+        assert!(!off.ahead_end);
+    }
+
+    #[test]
+    fn the_ahead_switch_envs_override_and_reject_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| match name {
+                "ENGINE_AHEAD_STEPS" => Some("false".into()),
+                "ENGINE_AHEAD_END" => Some("false".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(!config.engine.ahead_steps);
+        assert!(!config.engine.ahead_end);
+        let result = Config::default()
+            .apply_env(|n| (n == "ENGINE_AHEAD_STEPS").then(|| "maybe".to_owned()));
+        assert!(result.is_err());
+        let result =
+            Config::default().apply_env(|n| (n == "ENGINE_AHEAD_END").then(|| "1".to_owned()));
+        assert!(result.is_err());
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_POLICY").then(|| "ahead".to_owned()))
+            .unwrap();
+        assert_eq!(config.engine.policy, EnginePolicy::Ahead);
+    }
+
+    #[test]
     fn a_bad_refuse_repeats_env_value_fails_with_the_name() {
         let mut config = Config::default();
         let error = config
@@ -576,6 +639,9 @@ mod tests {
         assert_eq!(EnginePolicy::Growing.as_str(), "growing");
         assert_eq!(EnginePolicy::Replay.as_str(), "replay");
         assert_eq!(EnginePolicy::Loops.as_str(), "loops");
+        assert_eq!(EnginePolicy::Ahead.as_str(), "ahead");
+        let ahead: EngineConfig = toml::from_str("policy = 'ahead'").unwrap();
+        assert_eq!(ahead.policy, EnginePolicy::Ahead);
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
         let growing: EngineConfig = toml::from_str("policy = 'growing'").unwrap();

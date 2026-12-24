@@ -1,8 +1,9 @@
 # Copy to config.toml and edit. Every value here is the default.
 # Put API keys and private URLs in the environment instead: PLANNER_BASE_URL, PLANNER_API_KEY,
 # VALEN_BASE_URL, VALEN_API_KEY, VOICE_WS_URL, VOICE_API_KEY. ENGINE_POLICY,
-# ENGINE_MAX_IMAGES, DECIDER_KIND and ENGINE_HEAD_START override the policy, image limit,
-# decider kind and head start too.
+# ENGINE_MAX_IMAGES, DECIDER_KIND, ENGINE_HEAD_START, ENGINE_AHEAD_STEPS and
+# ENGINE_AHEAD_END override the policy, image limit, decider kind, head start
+# and the two ahead switches too.
 
 [planner]
 base_url = "http://127.0.0.1:8000/v1"
@@ -30,6 +31,8 @@ dedup_secs = 30
 [engine]
 # "direct": one planner call per step. "split": the planner plus the [decider] above.
 # "growing": keep earlier conversation turns so the model server can reuse their prefix.
+# "ahead": direct's answer plus up to three queued steps for the same screen, and an
+# announced end the [decider] checks; both parts need their switch below.
 # Every entry point (agent run, agent serve, bench run) uses this; `bench run --policy`
 # overrides it per run. "split" needs [decider] kind "chat" or "valen".
 policy = "direct"
@@ -65,6 +68,16 @@ replay_look_ahead = false
 # action when the screen moved in the meantime. ENGINE_LOOK_AGAIN sets
 # this too.
 look_again = false
+# When true, the ahead policy runs up to three further steps queued in one
+# planner answer without a planner call between them, after code checks each
+# step against the screen. ENGINE_AHEAD_STEPS sets this too. Only the ahead
+# policy uses it.
+ahead_steps = true
+# When true, the ahead policy announces the end in its answer and checks it
+# with the [decider] above before ending the run; without a decision model
+# this part is off. ENGINE_AHEAD_END sets this too. Only the ahead policy
+# uses it.
+ahead_end = true
 
 [recorder]
 dir = "runs"
