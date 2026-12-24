@@ -254,6 +254,13 @@ pub struct EngineConfig {
     /// default; off without a decision model. Only the direct policy uses
     /// it.
     pub valen_aim: bool,
+    /// When true, the direct and growing policies can type at the cursor or
+    /// over a selection: a "type" answer at x 0, y 0 becomes typing without
+    /// a click, and a replace-fill that follows a selection types over it
+    /// instead of selecting everything. The engine safety net and the extra
+    /// instruction line both belong to this switch. Off by default; with it
+    /// off the prompts and actions are exactly as before.
+    pub type_at_cursor: bool,
     /// The effort every planner request starts with, and the effort the run
     /// returns to after a one-step escalation. The hosts set it from
     /// `[planner] effort`; the engine's own default is Low, so a default
@@ -282,6 +289,7 @@ impl Default for EngineConfig {
             ahead_steps: true,
             ahead_end: true,
             valen_aim: false,
+            type_at_cursor: false,
             effort: Effort::Low,
         }
     }
@@ -395,6 +403,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_TYPE_AT_CURSOR") {
+            self.engine.type_at_cursor = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_TYPE_AT_CURSOR",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_HEAD_START") {
             self.engine.head_start = match value.as_str() {
                 "true" => true,
@@ -488,6 +502,7 @@ mod tests {
                 "ENGINE_REPLAY_FAST_FIT" => Some("true".into()),
                 "ENGINE_REPLAY_LOOK_AHEAD" => Some("true".into()),
                 "ENGINE_LOOK_AGAIN" => Some("true".into()),
+                "ENGINE_TYPE_AT_CURSOR" => Some("true".into()),
                 _ => None,
             })
             .unwrap();
@@ -498,6 +513,7 @@ mod tests {
         assert!(config.engine.replay_fast_fit);
         assert!(config.engine.replay_look_ahead);
         assert!(config.engine.look_again);
+        assert!(config.engine.type_at_cursor);
     }
 
     #[test]
@@ -594,6 +610,30 @@ mod tests {
             .apply_env(|name| (name == "ENGINE_VALEN_AIM").then(|| "maybe".to_owned()))
             .unwrap_err();
         assert!(format!("{error}").contains("ENGINE_VALEN_AIM"), "{error}");
+    }
+
+    #[test]
+    fn type_at_cursor_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.type_at_cursor);
+        let on: EngineConfig = toml::from_str("type_at_cursor = true").unwrap();
+        assert!(on.type_at_cursor);
+    }
+
+    #[test]
+    fn type_at_cursor_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_TYPE_AT_CURSOR").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.type_at_cursor);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_TYPE_AT_CURSOR").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(
+            format!("{error}").contains("ENGINE_TYPE_AT_CURSOR"),
+            "{error}"
+        );
     }
 
     #[test]

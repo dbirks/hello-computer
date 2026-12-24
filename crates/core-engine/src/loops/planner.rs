@@ -44,7 +44,8 @@ async fn planner_call_inner(
         fill_form: !force_normal && !policy.is_suppressed("fill_form", ctx.tick),
         scroll_to: !force_normal && !policy.is_suppressed("scroll_to", ctx.tick),
     };
-    let (mut request, mut prompt) = direct::planner_request(&ctx, policy.direct.goal_now());
+    let (mut request, mut prompt) =
+        direct::planner_request(&ctx, policy.direct.goal_now(), direct::SYSTEM_PROMPT);
     request.schema = Some((
         "next_action".into(),
         schema::planner_schema(&policy.config, offer),

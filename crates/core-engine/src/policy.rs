@@ -190,7 +190,10 @@ const TYPED_TEXT_LIMIT: usize = 80;
 pub fn action_phrase(action: &Action, target: &str) -> String {
     match action {
         Action::Type { text } => {
-            format!("typed \"{}\" in \"{target}\"", clip_typed_text(text))
+            // Action::Type is typing without a target: there is no click point
+            // and no field to name, the text goes where the cursor is. The
+            // ledger line and the planner's "Last action" line both say that.
+            format!("typed \"{}\" at the cursor", clip_typed_text(text))
         }
         Action::Fill {
             text,
@@ -399,13 +402,15 @@ mod tests {
     }
 
     #[test]
-    fn typed_text_names_the_text_and_the_target() {
+    fn typed_text_names_the_text_and_says_at_the_cursor() {
+        // Action::Type is typing without a target: the line names the text
+        // and says it went at the cursor, never a field.
         let action = Action::Type {
             text: "Tin Travel Candle".into(),
         };
         assert_eq!(
             action_phrase(&action, "Search products field"),
-            "typed \"Tin Travel Candle\" in \"Search products field\""
+            "typed \"Tin Travel Candle\" at the cursor"
         );
     }
 
@@ -465,7 +470,7 @@ mod tests {
         let action = Action::Type { text: text.clone() };
         let phrase = action_phrase(&action, "field");
         assert!(phrase.contains(&"a".repeat(80)));
-        assert!(phrase.ends_with("…\" in \"field\""));
+        assert!(phrase.ends_with("…\" at the cursor"));
         // Exactly 80 characters fit without an ellipsis.
         let exact = Action::Type {
             text: "b".repeat(80),
@@ -481,7 +486,7 @@ mod tests {
         };
         assert_eq!(
             action_phrase(&action, "field"),
-            "typed \"line one\\nline two\" in \"field\""
+            "typed \"line one\\nline two\" at the cursor"
         );
     }
 
@@ -614,7 +619,7 @@ mod tests {
         );
         assert_eq!(
             last_action_line(Some(&last)),
-            "Last action: typed \"hello\" in \"field\". Screen changed: yes (0.002)."
+            "Last action: typed \"hello\" at the cursor. Screen changed: yes (0.002)."
         );
         let tiny = LastAction::new(
             Action::Press {

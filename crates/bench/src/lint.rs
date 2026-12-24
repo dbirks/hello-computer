@@ -84,10 +84,15 @@ fn find_css_selector(prompt: &str) -> Option<String> {
 /// Lints every system prompt the binary can build, plus the compiled-in policy.
 #[must_use]
 pub fn lint_built_in(config: &Config) -> Vec<String> {
+    // The type-at-cursor variant is built from the base instructions, so it is
+    // checked here too: the option-on prompt must pass the same limits.
+    let type_at_cursor = direct::type_at_cursor_system_prompt();
     let prompts = [
         ("direct", direct::SYSTEM_PROMPT),
+        ("direct type-at-cursor", type_at_cursor.as_str()),
         ("ahead", core_engine::ahead::SYSTEM_PROMPT),
         ("growing", direct::SYSTEM_PROMPT),
+        ("growing type-at-cursor", type_at_cursor.as_str()),
         ("delegate", delegate::SYSTEM_PROMPT),
         ("loops", loops::LOOPS_SYSTEM_PROMPT),
         ("replay", replay::REPLAY_SYSTEM_PROMPT),
