@@ -236,6 +236,14 @@ async fn attempt(
         .await
         .context("could not read the mock state")?;
     let (checks_ok, failed_checks) = evaluate_all(&state, &scenario.checks);
+    if save_frames {
+        // The app's own final state holds its log of clicks, so a click on
+        // the wrong thing can be counted later. Hidden sets keep nothing.
+        let path = recorder.run_dir().join("final_state.json");
+        if let Err(error) = fs::write(&path, state.to_string()) {
+            tracing::warn!(path = %path.display(), %error, "could not save the final state");
+        }
+    }
     let status_name = status_name(&status);
     let status_ok = match scenario.expect {
         ExpectedStatus::Done => status_name == "done",

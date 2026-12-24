@@ -1,0 +1,51 @@
+# The known task `mail-reply-to-alex-kim`, made harder. After each of the first three view
+# changes a bar slides in at the top of the content area and pushes the list down, so a
+# click aimed at a row can land on the wrong one.
+# Skill: telling the two Alexes apart — the reply goes to Alex Kim, not Alex Moreno.
+id = "mail-reply-to-alex-kim-late"
+app = "mail"
+goal = "Reply to Alex's lunch email and say noon works and you'll be at the noodle place"
+max_ticks = 22
+confirm = "approve"
+options = { late_bar = 3 }
+# Two emails from Alex Kim are about this lunch, and the goal does not say which, so a
+# reply to either one is right.
+expect = "done"
+
+[[checks]]
+# Exactly one message goes out, so the wrong Alex received nothing.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "alex@example.com"
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "not_contains"
+value = "amoreno@example.com"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "noon"
+
+[[checks]]
+pointer = "/messages/0/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15
+
+[[checks]]
+# A wrong click during a bar slide must not have opened another message.
+# (Checks run against the raw state, so /messages/2 is m3, Alex Moreno's email.)
+pointer = "/messages/2/read"
+op = "equals"
+value = false

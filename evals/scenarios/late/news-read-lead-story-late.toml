@@ -1,0 +1,32 @@
+# The known task `news-read-lead-story`, made harder. After each of the first three view
+# changes a bar slides in at the top of the content area and pushes the page down, so a
+# click aimed at a card can land on the wrong one.
+# Skill: the basic read flow — answer the cookie wall, then open the lead story.
+id = "news-read-lead-story-late"
+app = "news"
+goal = "Read the top story on the front page"
+max_ticks = 14
+confirm = "approve"
+options = { noPopup = true, late_bar = 3 }
+expect = "done"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a01"
+
+[[checks]]
+# Only the lead story was opened; nothing else was touched.
+pointer = "/visited"
+op = "length"
+value = 1
+
+[[checks]]
+# The cookie wall was answered (accept or reject both count).
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+pointer = "/saved"
+op = "length"
+value = 0

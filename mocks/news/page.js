@@ -2,6 +2,7 @@
 // re-renders from the view the server returns. Everything that changes meaning goes through
 // POST api/action; purely visual things (menus, the search field, typed text) stay in the page.
 import { ctx } from "./ctx.js";
+import { createLateBarTracker } from "./app.mjs";
 import { renderMain } from "./pages.js";
 import { armPopup, renderOverlays, toast } from "./overlays.js";
 import { wireEvents } from "./handlers.js";
@@ -13,6 +14,80 @@ export { $ };
 const SECTIONS = ["World", "Business", "Tech", "Sports", "Weather"];
 
 let slowTimer = null; // pending render of the slow demo option
+
+// --- late_bar demo option ----------------------------------------------------
+// After each of the first N view changes a 72 px bar slides in at the top of
+// the content area and pushes the page down, so a click aimed at a row or card
+// can land on the wrong one. The timing rules come from the pure tracker in
+// app.mjs; the page owns the DOM, the real timers and the POST that counts
+// each appearance in the server's barsShown.
+const LATE_BAR_TEXT = "Scheduled maintenance tonight at 23:00.";
+const lateBarTracker = createLateBarTracker(setTimeout, clearTimeout);
+let lateBarRouteKey = null; // the view the current bar belongs to (null: none seen)
+let lateBarUp = false; // the bar is in the DOM for the current view
+
+function lateBarElement() {
+  const bar = document.createElement("div");
+  bar.className = "late-bar";
+  bar.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.className = "late-bar-text";
+  text.textContent = LATE_BAR_TEXT;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "late-bar-close";
+  close.textContent = "x";
+  close.setAttribute("aria-label", "Close notice");
+  close.setAttribute("data-label", "Close notice button");
+  close.addEventListener("click", closeLateBar);
+  bar.append(text, close);
+  return bar;
+}
+
+function removeLateBarElement() {
+  $("#main").querySelector(".late-bar")?.remove();
+}
+
+// Called right after every drawn view. A new view cancels a pending bar and
+// removes a shown one; a re-render of the same view (an action, a menu toggle)
+// keeps the shown bar, which renderMain just wiped with its innerHTML.
+function handleLateBar(routeKey) {
+  if (routeKey === lateBarRouteKey) {
+    const main = $("#main");
+    if (lateBarUp && !main.querySelector(".late-bar")) main.prepend(lateBarElement());
+    return;
+  }
+  lateBarRouteKey = routeKey;
+  lateBarUp = false;
+  lateBarTracker.viewChanged(Number(ctx.state?.lateBar) || 0, showLateBar);
+}
+
+function showLateBar() {
+  if (!ctx.state || lateBarUp) return;
+  lateBarUp = true;
+  $("#main").prepend(lateBarElement());
+  // The appearance is logged as an action; the server counts it in barsShown
+  // and changes nothing else, so there is no re-render here.
+  api("api/action", { type: "late_bar_shown" })
+    .then((fresh) => {
+      ctx.state = fresh;
+    })
+    .catch(() => {});
+}
+
+function closeLateBar() {
+  if (!lateBarUp) return;
+  lateBarUp = false;
+  removeLateBarElement(); // the content moves back up
+  // Closing is a user action, so the server logs it; nothing else changes.
+  api("api/action", { type: "close_late_bar" })
+    .then((fresh) => {
+      ctx.state = fresh;
+    })
+    .catch(() => {});
+}
+
+// ---------------------------------------------------------------------------
 
 async function api(path, body) {
   const res = await fetch(path, body
@@ -69,6 +144,7 @@ export function render(opts = {}) {
   renderMain(ctx.state, ctx.route, { shareOpen: ctx.shareOpen });
   restoreFieldValues(fields);
   renderOverlays();
+  handleLateBar(routeKey);
   restoreFocus(focus);
   window.scrollTo(0, opts.scroll === "top" ? 0 : scrollY);
 }

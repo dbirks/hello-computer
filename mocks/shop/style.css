@@ -1087,6 +1087,43 @@ textarea.text-input {
 
 .surprise-notice button:hover { border-color: var(--brand); }
 
+/* The late_bar option: a 72 px bar that slides in at the top of the content
+   area and pushes it down. Part of the normal flow, never an overlay. */
+.late-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 72px;
+  box-sizing: border-box;
+  padding: 0 20px;
+  overflow: hidden;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  animation: late-bar-in 150ms ease-out;
+}
+
+@keyframes late-bar-in {
+  from { height: 0; opacity: 0; }
+  to { height: 72px; opacity: 1; }
+}
+
+.late-bar-text { font-size: 14px; }
+
+.late-bar-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.late-bar-close:hover { background: var(--brand-wash); border-radius: 4px; }
+
 /* Alt layout: the cart button moves to the left of the header and the toolbar
    controls change order. Every label stays the same. */
 body.layout-alt .site-header { flex-direction: row-reverse; }

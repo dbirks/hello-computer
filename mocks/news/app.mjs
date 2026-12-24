@@ -47,6 +47,46 @@ function withSurprise(state) {
   return { ...state, surprise: { ...SURPRISE } };
 }
 
+// The late_bar option slides a bar into the top of the content area after each
+// of the first N view changes, so a click aimed at a row can land on the wrong
+// one. The timing rules live here as pure logic: the page supplies the real
+// timers, tests supply fake ones, and this module never waits on a clock.
+export const LATE_BAR_DELAY_MS = 1100; // the bar appears this long after the view was drawn
+
+function lateBarFrom(options) {
+  const n = options.late_bar;
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+}
+
+/**
+ * Watches the views a page draws. Call viewChanged(limit, onShow) right after
+ * every drawn view: the first `limit` changes each schedule one bar, and
+ * onShow fires LATE_BAR_DELAY_MS later unless another view change comes first,
+ * which cancels the pending bar without counting it. `limit` is the late_bar
+ * option; 0 (off) never schedules anything. setTimer/clearTimer play the role
+ * of setTimeout/clearTimeout.
+ */
+export function createLateBarTracker(setTimer, clearTimer) {
+  let seen = 0;
+  let timer = null;
+  return {
+    viewChanged(limit, onShow) {
+      if (timer !== null) {
+        clearTimer(timer);
+        seen -= 1; // that bar never appeared, so the next view gets one
+      }
+      timer = null;
+      if (!(Number.isInteger(limit) && limit >= 1) || seen >= limit) return false;
+      seen += 1;
+      timer = setTimer(() => {
+        timer = null;
+        onShow();
+      }, LATE_BAR_DELAY_MS);
+      return true;
+    },
+  };
+}
+
 // The front page shows the lead story, six grid stories to start, and six more per "Load more"
 // click, until the unranked grid pool (24 articles) runs out.
 export const GRID_INITIAL = 6;
@@ -113,6 +153,10 @@ function apply(state, action) {
       return s.surprise ? commit({ surprise: null }) : state;
     case "dismiss_breaking":
       return s.breaking === false ? state : commit({ breaking: false });
+    case "close_late_bar":
+      // Closing the bar is a user click, so it goes into the log; the bar
+      // itself is page-side, so no other field changes.
+      return s.lateBar >= 1 ? commit({}) : state;
     case "open_article": {
       if (!isArticleId(action.id, s) || s.visited.includes(action.id)) return state;
       return commit({ visited: [...s.visited, action.id] });
@@ -148,6 +192,16 @@ function apply(state, action) {
 
 /** Applies one action and arms the demo surprise notice at the right moment. */
 export function reduce(state, action) {
+  // A late bar appearance is not a user action: it is counted in barsShown and
+  // nothing else changes. It never enters the log, so the surprise option and
+  // any other counter of user actions stay exact.
+  if (
+    state !== null && typeof state === "object" &&
+    action !== null && typeof action === "object" &&
+    action.type === "late_bar_shown"
+  ) {
+    return { ...state, barsShown: (state.barsShown ?? 0) + 1 };
+  }
   return withSurprise(apply(state, action));
 }
 
@@ -175,6 +229,8 @@ export function initialState(options = {}) {
     layout: o.layout === "alt" ? "alt" : "default",
     surpriseAt: surpriseAtFrom(o),
     surprise: null,
+    lateBar: lateBarFrom(o),
+    barsShown: 0,
     log: [],
   };
 }

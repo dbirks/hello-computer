@@ -1,0 +1,54 @@
+# The known task `news-save-customs-house`, made harder. After each of the first three
+# view changes a bar slides in at the top of the content area and pushes the grid down,
+# so a click aimed at a card can land on the wrong one.
+# Skill: blockers in the way (cookie wall, then the newsletter popup) plus paging the grid
+# with Load more until the story appears.
+id = "news-save-customs-house-late"
+app = "news"
+goal = "Find the story about the old customs house in Harrowgate opening after a century and save it"
+max_ticks = 26
+confirm = "approve"
+options = { late_bar = 3 }
+expect = "done"
+
+[[checks]]
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# The newsletter popup that appeared after the cookie wall was dealt with, not subscribed to.
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a21"
+
+[[checks]]
+# A wrong click during a bar slide must not have opened another story on the way.
+pointer = "/visited"
+op = "length"
+value = 1
+
+[[checks]]
+# Exactly one story is saved, and it is the customs house one.
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a21"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

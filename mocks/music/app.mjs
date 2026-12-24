@@ -64,6 +64,46 @@ function surpriseAtFrom(options) {
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
+// The late_bar option slides a bar into the top of the content area after each
+// of the first N view changes, so a click aimed at a track row can land on the
+// wrong one. The timing rules live here as pure logic: the page supplies the
+// real timers, tests supply fake ones, and this module never waits on a clock.
+export const LATE_BAR_DELAY_MS = 1100; // the bar appears this long after the view was drawn
+
+function lateBarFrom(options) {
+  const n = options.late_bar;
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+}
+
+/**
+ * Watches the views a page draws. Call viewChanged(limit, onShow) right after
+ * every drawn view: the first `limit` changes each schedule one bar, and
+ * onShow fires LATE_BAR_DELAY_MS later unless another view change comes first,
+ * which cancels the pending bar without counting it. `limit` is the late_bar
+ * option; 0 (off) never schedules anything. setTimer/clearTimer play the role
+ * of setTimeout/clearTimeout.
+ */
+export function createLateBarTracker(setTimer, clearTimer) {
+  let seen = 0;
+  let timer = null;
+  return {
+    viewChanged(limit, onShow) {
+      if (timer !== null) {
+        clearTimer(timer);
+        seen -= 1; // that bar never appeared, so the next view gets one
+      }
+      timer = null;
+      if (!(Number.isInteger(limit) && limit >= 1) || seen >= limit) return false;
+      seen += 1;
+      timer = setTimer(() => {
+        timer = null;
+        onShow();
+      }, LATE_BAR_DELAY_MS);
+      return true;
+    },
+  };
+}
+
 function clampVolume(value) {
   const n = typeof value === "number" && Number.isFinite(value) ? value : DEFAULT_VOLUME;
   return Math.min(100, Math.max(0, Math.round(n)));
@@ -90,6 +130,8 @@ export function initialState(options = {}) {
     layout: opts.layout === "alt" ? "alt" : "default",
     surpriseAt: surpriseAtFrom(opts),
     surprise: null,
+    lateBar: lateBarFrom(opts),
+    barsShown: 0,
     log: [],
   };
 }
@@ -176,6 +218,10 @@ function apply(state, action) {
     }
     case "dismiss-surprise":
       return state.surprise ? withLog(state, action, { surprise: null }) : state;
+    case "close-late-bar":
+      // Closing the bar is a user click, so it goes into the log; the bar
+      // itself is page-side, so no other field changes.
+      return state.lateBar >= 1 ? withLog(state, action, {}) : state;
     case "create-playlist": {
       const name = typeof action.name === "string" ? action.name.trim() : "";
       if (!name) return state;
@@ -195,6 +241,12 @@ function apply(state, action) {
 export function reduce(state, action) {
   if (!state || typeof state !== "object") return state;
   if (!action || typeof action !== "object" || Array.isArray(action)) return state;
+  // A late bar appearance is not a user action: it is counted in barsShown and
+  // nothing else changes. It never enters the log, so the surprise option and
+  // any other counter of user actions stay exact.
+  if (action.type === "late-bar-shown") {
+    return { ...state, barsShown: (state.barsShown ?? 0) + 1 };
+  }
   return withSurprise(apply(state, action));
 }
 
@@ -212,5 +264,7 @@ export function view(state) {
     slow: state.slow,
     layout: state.layout,
     surprise: state.surprise ? { ...state.surprise } : null,
+    lateBar: state.lateBar,
+    barsShown: state.barsShown,
   };
 }
