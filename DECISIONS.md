@@ -703,3 +703,27 @@ Plain pixels stood exactly on the limit in the first round, with 18 screens bett
 - **E12, refuse circles:** as in section 27, on `direct`, because it is built there.
 - **E10b, no bare names:** as in section 27, on `growing`.
 - **E8b, the missing half:** regression, Qwen4 with and without Valen's aim. Rule of section 40.
+
+## 49. Third review, and small pieces instead of whole recipes (E32): dropped (24 December 2026, 08:50)
+
+Six experiments decided since the last review: E7, E8, E8c, E21, E26, E27. Still the right approach? Half. What makes the agent better at the moment is not a chain of fast decisions, but a better and quicker way to ask Mistral (growing conversation, shorter waits). A chain helps only where the way is known beforehand.
+
+**Second opinion from Gemini (gemini-4-neon-high), and what we made of it:**
+
+| It said | What we do |
+|---|---|
+| Stop E14 (Mistral names 3 steps, Valen picks) | Taken. See below |
+| Stop the small planner with Valen's aim | Taken after the half that is already queued |
+| Stop rules for single tasks, such as the one against bare names | Not taken. A mail to the wrong person cannot be undone, and the rule looks at the recipient field, not at a task. It is tested once and then settled |
+| "No accident in 96 runs" proves little for the second look (E21) | Taken. It gets its own test on tasks where something slides in, with and without it |
+| Small pieces of 2 to 5 steps instead of whole recipes | Taken as E32, tested offline, see below |
+| Test the winner on slow pages, over 25 steps, with a cold cache, and report the slowest 5% of runs and unwanted actions | Taken for the final test |
+
+**E32, small pieces.** Two offline tests, rules written first.
+
+1. *Is there enough to reuse?* ([script](evals/offline/pieces.py), 179 passed runs, 36 tasks) In 48% of all steps, some other task in the same program had the same step before it and the same step after it. The rule asked for 25%. But the shop alone has 81%, because every order ends in the same checkout. Mail has 17%.
+2. *Does Valen pick the right piece?* ([script](evals/offline/pieces_pick.py), 14 tasks, 218 steps, 90 answers) **No.** The rule asked for 95% right on at least 25% of the steps, on tasks the limit was not chosen on. There it was right 46% of the time where it was at least 90% sure, on 14% of the steps. With full certainty it says "close the cart" when the goal wants the checkout.
+
+**Dropped.** The sample is small, but the distance is large. This is the same wall as in E3: Valen recognises what is on the screen, not where the goal is going.
+
+**E14, dropped without a run of its own.** It needs two things that have both been measured. Mistral writes more per answer: one extra step cost 53 tokens and made runs 1.4% longer (E24), three would cost more. And Valen has to pick by the goal, which it does not do well enough (E32: right in 57% of all cases).
