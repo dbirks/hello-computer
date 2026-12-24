@@ -189,6 +189,15 @@ pub struct EngineConfig {
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
     pub max_images: usize,
+    /// How many screenshots a growing conversation keeps when it would
+    /// otherwise start afresh for the picture limit: 0 (the default) turns
+    /// the option off and every request stays byte for byte as before.
+    /// With 1 or more, the newest `keep_images - 1` pictures of the
+    /// retained conversation stay and every older picture is replaced by
+    /// the text `(screenshot removed)`, so with the picture of the new
+    /// turn exactly `keep_images` are left. Only the growing policy uses
+    /// it. ENGINE_KEEP_IMAGES sets this too.
+    pub keep_images: usize,
     /// Hard limit on actions in one run.
     pub max_ticks: u32,
     pub max_run_secs: u64,
@@ -262,6 +271,7 @@ impl Default for EngineConfig {
         Self {
             policy: EnginePolicy::Direct,
             max_images: 8,
+            keep_images: 0,
             max_ticks: 40,
             max_run_secs: 900,
             ledger_compact_threshold: 1500,
@@ -430,6 +440,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_KEEP_IMAGES") {
+            self.engine.keep_images = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_KEEP_IMAGES",
+                value,
+            })?;
+        }
         if let Some(value) = get("VOICE_ENABLED") {
             self.voice.enabled = value.parse().map_err(|_| ConfigError::Env {
                 name: "VOICE_ENABLED",
@@ -465,6 +481,7 @@ mod tests {
                 "ENGINE_LOOK_AGAIN" => Some("true".into()),
                 "ENGINE_TYPE_AT_CURSOR" => Some("true".into()),
                 "ENGINE_ONE_STEP_TYPING" => Some("true".into()),
+                "ENGINE_KEEP_IMAGES" => Some("3".into()),
                 _ => None,
             })
             .unwrap();
@@ -477,6 +494,7 @@ mod tests {
         assert!(config.engine.look_again);
         assert!(config.engine.type_at_cursor);
         assert!(config.engine.one_step_typing);
+        assert_eq!(config.engine.keep_images, 3);
     }
 
     #[test]
@@ -586,6 +604,28 @@ mod tests {
             format!("{error}").contains("ENGINE_ONE_STEP_TYPING"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn keep_images_defaults_to_zero_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert_eq!(default.keep_images, 0);
+        let on: EngineConfig = toml::from_str("keep_images = 2").unwrap();
+        assert_eq!(on.keep_images, 2);
+        assert_eq!(Config::default().engine.keep_images, 0);
+    }
+
+    #[test]
+    fn keep_images_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_KEEP_IMAGES").then(|| "4".to_owned()))
+            .unwrap();
+        assert_eq!(config.engine.keep_images, 4);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_KEEP_IMAGES").then(|| "many".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_KEEP_IMAGES"), "{error}");
     }
 
     #[test]

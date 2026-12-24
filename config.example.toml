@@ -34,6 +34,14 @@ dedup_secs = 30
 # overrides it per run. "split" needs [decider] kind "chat" or "valen".
 policy = "direct"
 max_images = 8
+# How many screenshots the growing conversation keeps when it would
+# otherwise start afresh for the picture limit. 0 (the default) turns the
+# option off. With 1 or more, the newest keep_images - 1 pictures stay and
+# every older picture is replaced by the text "(screenshot removed)", so
+# with the picture of the new turn exactly keep_images are left and the
+# earlier answers are kept. ENGINE_KEEP_IMAGES sets this too. Only the
+# growing policy uses it.
+keep_images = 0
 max_ticks = 40
 max_run_secs = 900
 ledger_compact_threshold = 1500

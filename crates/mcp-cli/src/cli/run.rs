@@ -124,6 +124,7 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
             let senior = senior_model(config)?;
             Ok(Box::new(
                 GrowingPolicy::new(planner, config.engine.max_images)
+                    .with_keep_images(config.engine.keep_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
                     .with_one_step_typing(config.engine.one_step_typing)
                     .with_valen_aim(aim, config.engine.valen_aim)

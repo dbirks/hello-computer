@@ -22,9 +22,33 @@ use crate::{
     senior,
 };
 
+/// The text that stands in place of a picture the growing conversation
+/// dropped. The conversation keeps every answer and the order of every text
+/// part; only the picture payload is gone.
+const REMOVED_IMAGE_TEXT: &str = "(screenshot removed)";
+
+/// A growing conversation that keeps dropping pictures instead of starting
+/// afresh can grow without bound. Once it holds more assistant answers than
+/// this, it starts afresh as before, so a very long run stays bounded.
+const MAX_RETAINED_TURNS: usize = 60;
+
+/// Every reason the picture dropping records starts with this prefix; the
+/// bench reads it through [`is_pictures_removed_reason`] to keep the records
+/// out of the escalation score.
+const PICTURES_REMOVED_PREFIX: &str = "pictures_removed";
+
 pub struct GrowingPolicy {
     model: Arc<dyn ChatModel>,
     max_images: usize,
+    /// How many screenshots the conversation keeps when the picture limit
+    /// would otherwise start it afresh: 0 turns the dropping off and every
+    /// request stays byte for byte as before. With 1 or more, the newest
+    /// `keep_images - 1` pictures of the retained conversation stay and
+    /// every older picture is replaced by [`REMOVED_IMAGE_TEXT`], so with
+    /// the picture of the new turn exactly `keep_images` are left and the
+    /// earlier answers are kept. Clamped below `max_images` when it is set;
+    /// see [`GrowingPolicy::with_keep_images`].
+    keep_images: usize,
     /// All messages through the last successful answer, ready to prefix the
     /// next request. Cloning these turns clones image Arcs, never pixels.
     conversation: Vec<ChatTurn>,
@@ -66,6 +90,7 @@ impl fmt::Debug for GrowingPolicy {
         f.debug_struct("GrowingPolicy")
             .field("model", &self.model.name())
             .field("max_images", &self.max_images)
+            .field("keep_images", &self.keep_images)
             .field("conversation_turns", &self.conversation.len())
             .field("senior", &self.senior.as_ref().map(|senior| senior.name()))
             .finish()
@@ -81,6 +106,7 @@ impl GrowingPolicy {
             // A request must carry the newest screenshot. Treat a zero limit
             // as one rather than creating requests that cannot obey it.
             max_images: max_images.max(1),
+            keep_images: 0,
             conversation: Vec::new(),
             ledger_lines: Vec::new(),
             goal_state: GoalState::default(),
@@ -124,6 +150,31 @@ impl GrowingPolicy {
     /// asks for.
     fn refresh_system_prompt(&mut self) {
         self.system_prompt = direct::system_prompt(self.type_at_cursor, self.one_step_typing);
+    }
+
+    /// Turns the picture dropping on or off. The engine reads `[engine]
+    /// keep_images` for this; the hosts wire it where they build the
+    /// policy. With `keep_images` 0 (the default) the conversation starts
+    /// afresh at the picture limit, byte for byte as before. With 1 or more,
+    /// the newest `keep_images - 1` pictures are kept and every older one is
+    /// replaced by the text `(screenshot removed)`, so the conversation
+    /// keeps its answers and only loses picture payloads. `keep_images` must
+    /// be below `max_images`; at or above it the value is clamped to
+    /// `max_images - 1` (at least 1) with one warning.
+    #[must_use]
+    pub fn with_keep_images(mut self, keep_images: usize) -> Self {
+        self.keep_images = keep_images;
+        if self.keep_images > 0 && self.keep_images >= self.max_images {
+            // The value cannot stand at or above the limit it is meant to
+            // protect; fall back to one below it, never to zero pictures.
+            let clamped = self.max_images.saturating_sub(1).max(1);
+            tracing::warn!(
+                "keep_images {keep_images} is not below max_images {}; using {clamped}",
+                self.max_images
+            );
+            self.keep_images = clamped;
+        }
+        self
     }
 
     /// Turns the Valen aim check on or off, the same way
@@ -193,10 +244,36 @@ impl Policy for GrowingPolicy {
         }
         let new_lines = self.new_ledger_lines(ctx.ledger);
         let mut restart = self.restart || correction_restart || new_lines.is_none();
-        if self.conversation.is_empty()
-            || image_count(&self.conversation).saturating_add(1) > self.max_images
-        {
+        if self.conversation.is_empty() {
             restart = true;
+        }
+        // With the picture dropping on the conversation stays alive past the
+        // picture limit and can grow long; bound it by the number of
+        // assistant answers it holds. Off, the picture limit still starts the
+        // conversation afresh, so it stays short and every request is byte
+        // for byte as before.
+        if self.keep_images > 0 && assistant_turn_count(&self.conversation) > MAX_RETAINED_TURNS {
+            restart = true;
+        }
+        // The next picture would exceed the limit. Off, the conversation
+        // starts afresh, exactly as before. On, the older pictures are
+        // dropped instead, so the answers and the order of the texts stay and
+        // only the picture payloads go.
+        let images_full = image_count(&self.conversation).saturating_add(1) > self.max_images;
+        if images_full && !restart {
+            if self.keep_images == 0 {
+                restart = true;
+            } else {
+                // Keep the newest keep_images - 1 pictures, so with the
+                // picture of the new turn exactly keep_images are left.
+                let keep = self.keep_images.saturating_sub(1);
+                let (conversation, removed) = drop_older_images(&self.conversation, keep);
+                self.conversation = conversation;
+                recorder.record(&TraceEvent::Escalation {
+                    tick: ctx.tick,
+                    reason: format!("{PICTURES_REMOVED_PREFIX} ({removed})"),
+                });
+            }
         }
         let (request, prompt) = if restart {
             self.fresh_request(&ctx)
@@ -536,4 +613,164 @@ fn image_count(turns: &[ChatTurn]) -> usize {
                 .count()
         })
         .sum()
+}
+
+/// True for the reasons the picture dropping records. They say that old
+/// pictures were replaced by text; they are not an escalation to the
+/// planner, so the bench keeps them out of the escalation score with this.
+#[must_use]
+pub fn is_pictures_removed_reason(reason: &str) -> bool {
+    reason.starts_with(PICTURES_REMOVED_PREFIX)
+}
+
+/// The number of assistant answers a conversation holds: the policy's own
+/// count of the turns it has answered, used to bound a long conversation.
+fn assistant_turn_count(turns: &[ChatTurn]) -> usize {
+    turns
+        .iter()
+        .filter(|turn| turn.role == ChatRole::Assistant)
+        .count()
+}
+
+/// Take every picture out of `conversation` except the newest `keep` of
+/// them, replacing each removed picture with [`REMOVED_IMAGE_TEXT`]. The
+/// returned count is how many pictures were removed. The turns, their order,
+/// their roles and every text part stay exactly as they are; the
+/// conversation only changes where a picture used to be. A removed picture
+/// stays removed, so between two removals the conversation only grows at
+/// its end and the server's prefix cache keeps working.
+fn drop_older_images(conversation: &[ChatTurn], keep: usize) -> (Vec<ChatTurn>, usize) {
+    let to_remove = image_count(conversation).saturating_sub(keep);
+    let mut removed = 0;
+    let turns = conversation
+        .iter()
+        .map(|turn| {
+            let parts = turn
+                .parts
+                .iter()
+                .map(|part| match part {
+                    ChatPart::Image(_) if removed < to_remove => {
+                        removed += 1;
+                        ChatPart::Text(REMOVED_IMAGE_TEXT.to_owned())
+                    }
+                    other => other.clone(),
+                })
+                .collect();
+            ChatTurn {
+                role: turn.role,
+                parts,
+            }
+        })
+        .collect();
+    (turns, removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::RgbImage;
+
+    /// One user turn: a text part followed by `images` picture parts.
+    fn image_turn(text: &str, images: usize) -> ChatTurn {
+        let mut parts = vec![ChatPart::Text(text.to_owned())];
+        for _ in 0..images {
+            parts.push(ChatPart::Image(Arc::new(RgbImage::new(1, 1))));
+        }
+        ChatTurn {
+            role: ChatRole::User,
+            parts,
+        }
+    }
+
+    fn assistant_turn(text: &str) -> ChatTurn {
+        ChatTurn::text(ChatRole::Assistant, text)
+    }
+
+    fn text_parts(turn: &ChatTurn) -> Vec<&str> {
+        turn.parts
+            .iter()
+            .filter_map(|part| match part {
+                ChatPart::Text(text) => Some(text.as_str()),
+                ChatPart::Image(_) => None,
+            })
+            .collect()
+    }
+
+    fn turn_image_count(turn: &ChatTurn) -> usize {
+        turn.parts
+            .iter()
+            .filter(|part| matches!(part, ChatPart::Image(_)))
+            .count()
+    }
+
+    #[test]
+    fn dropping_keeps_the_newest_pictures_and_marks_the_older() {
+        // Three pictures, keep the newest one: the two older become text.
+        let conversation = vec![
+            image_turn("first", 2),
+            assistant_turn("answer one"),
+            image_turn("second", 1),
+        ];
+        let (dropped, removed) = drop_older_images(&conversation, 1);
+        assert_eq!(removed, 2);
+        assert_eq!(image_count(&dropped), 1);
+        // The first turn lost both pictures and gained two markers, in place.
+        assert_eq!(
+            text_parts(&dropped[0]),
+            vec!["first", "(screenshot removed)", "(screenshot removed)"]
+        );
+        // The assistant answer and the newest picture turn are untouched.
+        assert_eq!(text_parts(&dropped[1]), vec!["answer one"]);
+        assert_eq!(dropped[1].role, ChatRole::Assistant);
+        assert_eq!(turn_image_count(&dropped[2]), 1);
+        assert_eq!(text_parts(&dropped[2]), vec!["second"]);
+        assert_eq!(dropped.len(), conversation.len());
+    }
+
+    #[test]
+    fn keeping_zero_removes_every_picture() {
+        let conversation = vec![image_turn("a", 1), assistant_turn("x"), image_turn("b", 2)];
+        let (dropped, removed) = drop_older_images(&conversation, 0);
+        assert_eq!(removed, 3);
+        assert_eq!(image_count(&dropped), 0);
+        assert_eq!(text_parts(&dropped[0]), vec!["a", "(screenshot removed)"]);
+        assert_eq!(text_parts(&dropped[1]), vec!["x"]);
+        assert_eq!(
+            text_parts(&dropped[2]),
+            vec!["b", "(screenshot removed)", "(screenshot removed)"]
+        );
+    }
+
+    #[test]
+    fn dropping_never_touches_a_conversation_that_already_fits() {
+        let conversation = vec![image_turn("a", 1), assistant_turn("x")];
+        let (dropped, removed) = drop_older_images(&conversation, 5);
+        assert_eq!(removed, 0);
+        assert_eq!(image_count(&dropped), 1);
+        // No marker was added: the text parts are exactly the originals.
+        assert_eq!(text_parts(&dropped[0]), vec!["a"]);
+        assert_eq!(text_parts(&dropped[1]), vec!["x"]);
+        assert_eq!(dropped.len(), conversation.len());
+    }
+
+    #[test]
+    fn the_assistant_count_counts_answers_only() {
+        let conversation = vec![
+            ChatTurn::text(ChatRole::System, "sys"),
+            image_turn("a", 1),
+            assistant_turn("one"),
+            image_turn("b", 1),
+            assistant_turn("two"),
+        ];
+        assert_eq!(assistant_turn_count(&conversation), 2);
+        assert_eq!(assistant_turn_count(&[]), 0);
+    }
+
+    #[test]
+    fn the_pictures_removed_reason_is_recognised() {
+        assert!(is_pictures_removed_reason("pictures_removed (3)"));
+        assert!(is_pictures_removed_reason("pictures_removed (1)"));
+        assert!(!is_pictures_removed_reason("aim_moved (2)"));
+        assert!(!is_pictures_removed_reason("bare_recipient"));
+    }
 }

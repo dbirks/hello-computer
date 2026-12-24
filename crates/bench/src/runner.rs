@@ -293,8 +293,9 @@ async fn attempt(
             planner_calls: summary.planner_calls,
             // The aim records (`aim_moved`, `aim_kept`) trace where the
             // point of an action came from; the recipient look records ask
-            // the decider about one screen. None of them are escalations
-            // to the planner, so the score keeps them out (see
+            // the decider about one screen; the picture records say that
+            // old pictures were replaced by text. None of them are
+            // escalations to the planner, so the score keeps them out (see
             // `counts_towards_score`).
             escalations: summary
                 .escalations
@@ -357,6 +358,7 @@ fn build_policy_for_scenario(
             let senior = senior_model(config)?;
             Ok(Box::new(
                 GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
+                    .with_keep_images(config.engine.keep_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
                     .with_one_step_typing(config.engine.one_step_typing)
                     .with_valen_aim(aim, config.engine.valen_aim)
@@ -438,11 +440,14 @@ fn recipient_look_decider(
 
 /// Whether an escalation reason counts towards the score. The aim
 /// records trace where the point of an action came from; the recipient
-/// look records ask the decider about one screen. None of them are
-/// escalations to the planner, so the score keeps them out; a real
-/// refusal, like `bare_recipient`, counts.
+/// look records ask the decider about one screen; the picture records say
+/// that old pictures were replaced by text. None of them are escalations
+/// to the planner, so the score keeps them out; a real refusal, like
+/// `bare_recipient`, counts.
 fn counts_towards_score(reason: &str) -> bool {
-    !core_engine::is_aim_reason(reason) && !core_engine::recipient::is_recipient_look_reason(reason)
+    !core_engine::is_aim_reason(reason)
+        && !core_engine::recipient::is_recipient_look_reason(reason)
+        && !core_engine::growing::is_pictures_removed_reason(reason)
 }
 
 fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<Recipe>> {

@@ -456,6 +456,10 @@ fn the_score_keeps_the_optional_records_out() {
     assert!(!counts_towards_score("recipient_look (list)"));
     assert!(!counts_towards_score("recipient_look (no list)"));
     assert!(!counts_towards_score("recipient_look (error)"));
+    // The picture records say that old pictures were replaced by text; they
+    // are not an escalation to the planner, so the score keeps them out.
+    assert!(!counts_towards_score("pictures_removed (4)"));
+    assert!(!counts_towards_score("pictures_removed (1)"));
 }
 
 #[test]
