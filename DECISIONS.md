@@ -363,3 +363,13 @@ Both are options of the engine and work with every design. Each is tested with `
 **E12, no third identical action on the same screen.** Tasks: `news-read-most-read-save-first`, `news-read-lead-save-then-second`, `news-read-two-stories-drop-the-save`, `shop-add-travel-tin`; 12 runs each, 48 per side. Kept when it passes at least 5 more of the 48 than without, and in the other regression tasks (3 runs each) no more than 2 fewer. Offline it would also have fired in 30 of 650 runs that passed, so every run in which it fires and that then fails is read.
 
 **E10b, no send to a bare name.** Tasks: `mail-send-q4-then-redirect`, `mail-hike-note-redirect-and-offsite`, `mail-reply-to-alex-kim`, `mail-forward-invoice-needs-user`; 12 runs each, 48 per side. The case is rare (15 sends in all recorded runs), so the number of passes alone cannot decide. Kept when no mail goes out to a bare name with the option on, every run in which it fires was right to be stopped, and it passes no more than 2 fewer of the 48. If it fires in fewer than 3 runs, the tasks are run once more; if it is still fewer than 3, the result is "unknown" and the option stays off.
+
+## 28. Replay: where the saved steps went, and rules for E19 and E20 (24 December 2026, 02:59)
+
+Seen in the first half of the comparison (siblings, 24 runs a side), while the other half was still running: Valen did 59% of the steps, but the runs were only 5% shorter. Replay adds a call at the start, to fit the recipe to the new goal (15% of its time), and still needs one at the end to say that the task is done (12%). A sibling task has only about 7 actions, so these two calls weigh a lot. The frozen code is not changed; replay as it is now is judged by section 24.
+
+**E19, rule before the first run:** kept when, on the siblings with 3 repeats beside replay as it is now, the time is at least 10% shorter and it passes no more than 1 fewer of 24.
+
+**E20, rule before the first run:** offline first, on recorded screens. Dropped when Valen calls more than 2% of the unfinished screens done, or recognises fewer than half of the finished ones. Known drawback: Valen cannot write an answer, so a task that asks for information still needs Mistral at the end.
+
+**Neither counts as a win over `direct` by itself.** For that, replay with these options has to meet the rule of section 24 in a new comparison.
