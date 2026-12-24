@@ -1,7 +1,7 @@
 # Copy one line from a note into another one.
 id = "desktop-copy-line"
 app = "desktop"
-goal = "Open quotes.txt and copy its second line. Paste that line at the end of daily notes.txt and save daily notes.txt. Leave quotes.txt exactly as it was."
+goal = "Open quotes.txt and copy the line about the sea. Paste that line at the end of daily notes.txt and save daily notes.txt. Leave quotes.txt exactly as it was."
 max_ticks = 24
 confirm = "approve"
 options = {}
