@@ -617,3 +617,96 @@ async fn streaming_reports_a_stalled_stream() {
     // The first chunk reached the caller before the stall.
     assert_eq!(rx.borrow().as_str(), "hi");
 }
+
+// ---- picture memory ----
+
+#[tokio::test]
+async fn a_remembered_picture_still_sends_the_same_body() {
+    let server = MockServer::start().await;
+    let first = Arc::new(RgbImage::from_pixel(2, 2, Rgb([10, 20, 30])));
+    let second = Arc::new(RgbImage::from_pixel(2, 2, Rgb([200, 100, 50])));
+    let first_url = jpeg_data_url(first.as_ref(), 90).unwrap();
+    let second_url = jpeg_data_url(second.as_ref(), 90).unwrap();
+    let request = ChatRequest {
+        turns: vec![ChatTurn {
+            role: ChatRole::User,
+            parts: vec![
+                ChatPart::Text("look".into()),
+                ChatPart::Image(Arc::clone(&first)),
+                ChatPart::Text("and".into()),
+                ChatPart::Image(Arc::clone(&second)),
+            ],
+        }],
+        schema: None,
+        effort: Effort::Low,
+        max_tokens: 100,
+    };
+    // The body must be exactly the one a client without any memory would
+    // send: same parts, same order, same encoded URLs.
+    let expected = json!({
+        "model": "test-model",
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "look"},
+            {"type": "image_url", "image_url": {"url": first_url}},
+            {"type": "text", "text": "and"},
+            {"type": "image_url", "image_url": {"url": second_url}},
+        ]}],
+        "max_tokens": 100,
+        "temperature": 1.0,
+        "top_p": 1.0,
+        "reasoning_effort": "low",
+        "stream": false,
+    });
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_json(expected))
+        .respond_with(ResponseTemplate::new(200).set_body_json(completion("done")))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let client = ChatClient::new(&config(&server)).unwrap();
+    // The first call encodes both pictures; the second must send the very
+    // same body from the memory.
+    client.complete(request.clone()).await.unwrap();
+    client.complete(request).await.unwrap();
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn the_streaming_call_sends_the_picture_body() {
+    let server = MockServer::start().await;
+    let image = Arc::new(RgbImage::from_pixel(2, 2, Rgb([10, 20, 30])));
+    let data_url = jpeg_data_url(image.as_ref(), 90).unwrap();
+    let mut request = text_request();
+    request.turns[0].parts = vec![ChatPart::Image(Arc::clone(&image))];
+    let expected = json!({
+        "model": "test-model",
+        "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": data_url}},
+        ]}],
+        "max_tokens": 100,
+        "temperature": 1.0,
+        "top_p": 1.0,
+        "reasoning_effort": "low",
+        "stream": true,
+        "stream_options": {"include_usage": true},
+    });
+    let chunks = [content_delta("answer"), finish_chunk("stop")];
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(body_json(expected))
+        .respond_with(sse_response(sse_body(&chunks)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let (tx, _rx) = tokio::sync::watch::channel(String::new());
+    let response = ChatClient::new(&config(&server))
+        .unwrap()
+        .complete_streaming(request, tx)
+        .await
+        .unwrap();
+
+    assert_eq!(response.text, "answer");
+    server.verify().await;
+}

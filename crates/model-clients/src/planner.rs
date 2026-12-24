@@ -11,19 +11,24 @@ use agent_types::{
     config::{PlannerConfig, Secret},
 };
 use async_trait::async_trait;
+use futures_util::future::join_all;
+use image::RgbImage;
 use reqwest::{Method, StatusCode, header::HeaderMap};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
 use crate::encode::jpeg_data_url;
+use image_memory::ImageMemory;
 
+mod image_memory;
 mod stream;
 
 const MAX_ATTEMPTS: usize = 3;
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(10);
 
 /// A client for an OpenAI-compatible planner endpoint.
+#[derive(Clone)]
 pub struct ChatClient {
     client: reqwest::Client,
     base_url: String,
@@ -35,6 +40,9 @@ pub struct ChatClient {
     /// How long a streaming answer may go without a chunk before the stream
     /// counts as stalled. See `stream`.
     stall_timeout: Duration,
+    /// The encoded pictures this client remembers, so a growing conversation
+    /// does not encode the same picture again. Clones share one list.
+    image_memory: Arc<ImageMemory>,
 }
 
 impl fmt::Debug for ChatClient {
@@ -136,6 +144,7 @@ impl ChatClient {
             top_p: config.top_p,
             min_p: config.min_p,
             stall_timeout: stream::DEFAULT_STALL_TIMEOUT,
+            image_memory: Arc::new(ImageMemory::default()),
         })
     }
 
@@ -287,7 +296,13 @@ impl ChatClient {
     }
 
     async fn make_content(&self, parts: &[ChatPart]) -> Result<Vec<Value>, ModelError> {
-        let mut content = Vec::with_capacity(parts.len());
+        // Text and remembered pictures are ready at once. Pictures that are
+        // not in the memory yet are encoded together, so one request does
+        // not pay for every new picture one after the other. Each encoded
+        // URL goes back into the slot its picture kept, so the parts stay
+        // in their order.
+        let mut content: Vec<Value> = Vec::with_capacity(parts.len());
+        let mut pending: Vec<(Arc<RgbImage>, usize)> = Vec::new();
         for part in parts {
             match part {
                 ChatPart::Text(text) => {
@@ -295,17 +310,46 @@ impl ChatClient {
                 }
                 ChatPart::Image(image) => {
                     let image = Arc::clone(image);
-                    let data_url = spawn_blocking(move || jpeg_data_url(image.as_ref(), 90))
-                        .await
-                        .map_err(|error| {
-                            ModelError::Unsupported(format!("image encoding task failed: {error}"))
-                        })??;
-                    content.push(json!({
-                        "type": "image_url",
-                        "image_url": {"url": data_url},
-                    }));
+                    // A picture this client encoded before keeps its data
+                    // URL for as long as the picture itself is alive.
+                    if let Some(url) = self.image_memory.get(&image) {
+                        content.push(image_url(&url));
+                    } else {
+                        pending.push((image, content.len()));
+                        // A placeholder keeps the slot until the URL arrives.
+                        content.push(Value::Null);
+                    }
                 }
             }
+        }
+        if pending.is_empty() {
+            return Ok(content);
+        }
+        // The memory lock is never held across the await below: two calls
+        // that encode the same picture at the same time are allowed and the
+        // result is the same.
+        #[cfg(test)]
+        for _ in &pending {
+            self.image_memory.note_encode();
+        }
+        let encoded = join_all(pending.iter().map(|(image, _)| {
+            let image = Arc::clone(image);
+            spawn_blocking(move || jpeg_data_url(image.as_ref(), 90))
+        }))
+        .await;
+        for ((image, slot), result) in pending.into_iter().zip(encoded) {
+            let data_url = match result {
+                Ok(Ok(url)) => url,
+                Ok(Err(error)) => return Err(error),
+                Err(error) => {
+                    return Err(ModelError::Unsupported(format!(
+                        "image encoding task failed: {error}"
+                    )));
+                }
+            };
+            let url: Arc<str> = data_url.into();
+            self.image_memory.put(&image, Arc::clone(&url));
+            content[slot] = image_url(&url);
         }
         Ok(content)
     }
@@ -376,6 +420,14 @@ impl ChatModel for ChatClient {
     ) -> Result<ChatResponse, ModelError> {
         stream::stream_complete(self, request, partial).await
     }
+}
+
+/// One picture as an `image_url` content part.
+fn image_url(data_url: &str) -> Value {
+    json!({
+        "type": "image_url",
+        "image_url": {"url": data_url},
+    })
 }
 
 fn redact(text: &str, api_key: &str, base_url: &str) -> String {
@@ -467,4 +519,152 @@ fn balanced_object_end(text: &str, start: usize) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use agent_types::{ChatRole, Effort};
+    use image::{Rgb, RgbImage};
+
+    use super::*;
+
+    fn picture(color: Rgb<u8>) -> Arc<RgbImage> {
+        Arc::new(RgbImage::from_pixel(2, 2, color))
+    }
+
+    fn client() -> ChatClient {
+        let config = PlannerConfig {
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model: "test-model".into(),
+            api_key: Secret::from("test-only-secret".to_string()),
+            ..PlannerConfig::default()
+        };
+        ChatClient::new(&config).unwrap()
+    }
+
+    fn picture_request(parts: Vec<ChatPart>) -> ChatRequest {
+        ChatRequest {
+            turns: vec![ChatTurn {
+                role: ChatRole::User,
+                parts,
+            }],
+            schema: None,
+            effort: Effort::Low,
+            max_tokens: 10,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_picture_is_encoded_only_once() {
+        let client = client();
+        let image = picture(Rgb([9, 8, 7]));
+        let request = picture_request(vec![
+            ChatPart::Text("look".into()),
+            ChatPart::Image(Arc::clone(&image)),
+        ]);
+        client.make_body(&request, false).await.unwrap();
+        assert_eq!(client.image_memory.encode_count(), 1);
+        // The second call sends the same picture again; it must come from
+        // the memory, not from a new encoding.
+        client.make_body(&request, false).await.unwrap();
+        assert_eq!(client.image_memory.encode_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_equal_picture_in_another_arc_is_encoded_by_itself() {
+        let client = client();
+        // Same pixels, two different allocations: the memory must not match
+        // the second picture onto the first entry.
+        let first = picture_request(vec![ChatPart::Image(picture(Rgb([9, 8, 7])))]);
+        let second = picture_request(vec![ChatPart::Image(picture(Rgb([9, 8, 7])))]);
+        client.make_body(&first, false).await.unwrap();
+        client.make_body(&second, false).await.unwrap();
+        assert_eq!(client.image_memory.encode_count(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_entry_disappears_when_the_picture_is_dropped() {
+        let client = client();
+        let image = picture(Rgb([9, 8, 7]));
+        client
+            .make_body(
+                &picture_request(vec![ChatPart::Image(Arc::clone(&image))]),
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(client.image_memory.live_count(), 1);
+        drop(image);
+        // The dead entry is thrown out on the next use of the list, and the
+        // next equal picture is encoded by itself again.
+        assert_eq!(client.image_memory.live_count(), 0);
+        client
+            .make_body(
+                &picture_request(vec![ChatPart::Image(picture(Rgb([9, 8, 7])))]),
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(client.image_memory.encode_count(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_order_of_pictures_and_texts_stays() {
+        let client = client();
+        let first = picture(Rgb([9, 8, 7]));
+        let second = picture(Rgb([1, 2, 3]));
+        let request = picture_request(vec![
+            ChatPart::Text("a".into()),
+            ChatPart::Image(Arc::clone(&first)),
+            ChatPart::Text("b".into()),
+            ChatPart::Image(Arc::clone(&second)),
+        ]);
+        let body = client.make_body(&request, false).await.unwrap();
+        let content = body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 4);
+        assert_eq!(content[0]["text"], "a");
+        assert_eq!(content[2]["text"], "b");
+        // The two pictures sit in their own slots, in their own order.
+        assert_eq!(
+            content[1]["image_url"]["url"],
+            jpeg_data_url(first.as_ref(), 90).unwrap()
+        );
+        assert_eq!(
+            content[3]["image_url"]["url"],
+            jpeg_data_url(second.as_ref(), 90).unwrap()
+        );
+        assert_eq!(client.image_memory.encode_count(), 2);
+    }
+
+    #[tokio::test]
+    async fn streaming_calls_use_the_memory_too() {
+        let client = client();
+        let image = picture(Rgb([9, 8, 7]));
+        let request = picture_request(vec![ChatPart::Image(Arc::clone(&image))]);
+        client.make_body(&request, true).await.unwrap();
+        client.make_body(&request, true).await.unwrap();
+        assert_eq!(client.image_memory.encode_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn clones_share_the_memory() {
+        let client = client();
+        let clone = client.clone();
+        let image = picture(Rgb([9, 8, 7]));
+        client
+            .make_body(
+                &picture_request(vec![ChatPart::Image(Arc::clone(&image))]),
+                false,
+            )
+            .await
+            .unwrap();
+        clone
+            .make_body(
+                &picture_request(vec![ChatPart::Image(Arc::clone(&image))]),
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(clone.image_memory.encode_count(), 1);
+    }
 }
