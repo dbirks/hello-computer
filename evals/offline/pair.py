@@ -5,7 +5,7 @@ R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 only = set(sys.argv[4].split(",")) if len(sys.argv) > 4 and sys.argv[3] == "--only" else None
 def load(names):
     return [(r["scenario_id"], r["passed"], r["duration_ms"] / 1000) for n in names.split(",")
-            for r in json.load(open(R + n + "/scorecard.json"))["results"] if not only or r["scenario_id"] in only]
+            for r in json.load(open(R + n + "/scorecard.json"))["results"] if not r.get("infra_error") and (not only or r["scenario_id"] in only)]  # a dead model server counts for nobody
 def means(v): return {t: S.mean([s for u, p, s in v if u == t and p]) for t in {u for u, p, _ in v if p}}
 a, b = load(sys.argv[1]), load(sys.argv[2]); x, y = means(a), means(b); both = set(x) & set(y)
 print(f"passed {sum(p for _, p, _ in a)}/{len(a)} -> {sum(p for _, p, _ in b)}/{len(b)}; time on the {len(both)} tasks both pass "

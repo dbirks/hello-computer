@@ -6,6 +6,7 @@ def load(names):
     out = []
     for n in names.split(","):
         for r in json.load(open(ROOT + n + "/scorecard.json"))["results"]:
+            if r.get("infra_error"): continue  # a dead model server counts for nobody
             x = dict(task=r["scenario_id"], ok=r["passed"], status=r["status"], secs=r["duration_ms"] / 1000, calls=[], valen=[], steps=C.Counter(), why=C.Counter(), run=n + "/" + os.path.basename(r.get("run_dir") or "?"))
             src, acts = {}, []  # who decided a tick: the last model that answered before the action
             try:
