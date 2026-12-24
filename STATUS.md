@@ -17,9 +17,9 @@ The question: can a chain of fast Valen decisions, run by code, beat asking Mist
 | Valen drives a stretch by itself | 22 of 24 | trial runs only | 23 to 61% longer | no |
 | Qwen4 instead of Mistral | 60 of 72 | 67 of 72 | 8% shorter | no |
 | Head start: ask Mistral while the screen settles | 66 of 72 | 69 of 72 | 1% shorter | no |
-| **Growing conversation:** Mistral keeps its own last answers and pictures | 329 of 359 | 301 of 359 | 3 to 14% shorter | the base, confirmed twice on hard and long tasks |
+| **Growing conversation:** Mistral keeps its own last answers and pictures | 329 of 359 | 301 of 359 | 3 to 14% shorter by day, **20 to 49% longer** in the evening of 24 December | passes more hard and long tasks, confirmed twice. Its time depends on the server, see below |
 
-- The growing conversation is no chain. It helps on hard and long tasks (117 of 132 against 90). On ordinary tasks it has no lead.
+- The growing conversation is no chain. It helps on hard and long tasks (117 of 132 against 90). On ordinary tasks it has no lead. Its time is not settled: when the server is busy, a call gets slower with every picture in the conversation (from 3 to 13 seconds), although nearly all of it comes from the cache. A version that drops old pictures and keeps the text is being tested (E40).
 - Why the chains lose: Valen sees well and fast, but does not know where the goal is going. Letting Mistral write more in advance makes its answers longer, and that eats the gain.
 - Two small helpers did hold up. **A second look before a click:** with a bar that slides in late, 1 wrong click instead of 14. **Valen's aim for Qwen4:** 67 of 72 instead of 55. Whether Qwen4 with this aim beats Mistral is being tested.
 - What only the owner of the model server can try: switching off Mistral's hidden thinking. It is more than half of each answer, and the server ignores every switch we send.
