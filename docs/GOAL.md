@@ -52,7 +52,8 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 | E8 | **Qwen4 as the planner** | The owner asked for it. So far: 2.0 s a decision against Mistral's 1.2 to 1.5 s, and 78% against 98% of targets hit | Screened first on 6 tasks, 3 repeats | to do |
 | E8b | Qwen4 decides and Valen finds the button | Valen's aim could cover Qwen4's weak spot | As E8 | to do |
 | **C** | **Safety** | | | |
-| E11 | Compare the screen before and after each action, and ask Valen whether it did what was meant | Agents that repeat a failed step are our most common failure. Published step checkers add 5 to 7 points | On recorded runs its answer does not separate steps that worked from steps that did not | to do, offline first |
+| E11 | Compare the screen before and after each action, and ask Valen whether it did what was meant | Published step checkers add 5 to 7 points | On recorded runs its answer does not separate steps that worked from steps that did not | **dropped**, 24 December: 0.58 on 90 recorded steps, where 0.50 is guessing ([script](../evals/offline/valen_step_check.py)). It caught 11% of repeated steps. Looking at the misses, most of those steps did work; the plan was going in circles |
+| E12 | Notice a circle in code: same screen, same action as before. Then do not allow that action again, instead of adding a note | Going in circles is the most common failure. Two attempts with a note failed, because the model reads it and repeats anyway | It passes no more of the four tasks where circles were seen | to do |
 | E10 | Valen checks the recipient, amount and item before anything is sent or bought | Wrong emails are the most harmful failure | It stops fewer than half of the known bad sends, or blocks good ones | to do |
 
 ## What we already know
