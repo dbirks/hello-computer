@@ -18,7 +18,6 @@ pub(crate) async fn next_step(
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
     handle_correction(policy, &ctx, recorder).await;
-    let mut done_reasks = 0;
     loop {
         if policy.direct_to_end || policy.review {
             policy.last_contract_action = false;
@@ -48,7 +47,6 @@ pub(crate) async fn next_step(
             {
                 return Ok(step);
             }
-            done_reasks = 0;
             continue;
         }
         let actions_taken = policy
@@ -61,7 +59,6 @@ pub(crate) async fn next_step(
             {
                 return Ok(step);
             }
-            done_reasks = 0;
             continue;
         }
 
@@ -78,7 +75,6 @@ pub(crate) async fn next_step(
                 {
                     return Ok(step);
                 }
-                done_reasks = 0;
                 continue;
             }
         };
@@ -96,11 +92,13 @@ pub(crate) async fn next_step(
                 {
                     return Ok(step);
                 }
-                done_reasks = 0;
                 continue;
             }
         };
 
+        // Exhausting the options is also a reason to leave this subgoal. Do
+        // not spend another contract: the next subgoal is checked on this same
+        // screenshot, or the final review runs when none remains.
         if !matches!(&decision, interpret::Decision::Done)
             && policy
                 .contract
@@ -111,16 +109,16 @@ pub(crate) async fn next_step(
                 tick: ctx.tick,
                 reason: "subgoal_exhausted".into(),
             });
-            policy.contract = None;
-            policy.review = false;
+            let contract = policy
+                .contract
+                .as_mut()
+                .ok_or_else(|| ModelError::BadResponse("delegation contract vanished".into()))?;
+            contract.advance();
             policy.consecutive_rescues = 0;
             policy.last_contract_action = false;
-            if policy.contracts_used < policy.config.max_contracts {
-                planner::request_contract(policy, &ctx, recorder).await;
-            } else {
-                policy.direct_to_end = true;
+            if contract.current_subgoal().is_none() {
+                policy.review = true;
             }
-            done_reasks = 0;
             continue;
         }
 
@@ -136,20 +134,8 @@ pub(crate) async fn next_step(
                 contract.advance();
                 policy.consecutive_rescues = 0;
                 policy.last_contract_action = false;
-                done_reasks += 1;
                 if contract.current_subgoal().is_none() {
                     policy.review = true;
-                    continue;
-                }
-                if done_reasks >= policy.config.max_done_reasks {
-                    if let Some(step) =
-                        rescue_and_continue(policy, &ctx, recorder, "done_recheck_limit".into())
-                            .await?
-                    {
-                        return Ok(step);
-                    }
-                    done_reasks = 0;
-                    continue;
                 }
             }
             interpret::Decision::Rescue { reason, choice } => {
@@ -167,7 +153,6 @@ pub(crate) async fn next_step(
                 if let Some(step) = rescue_and_continue(policy, &ctx, recorder, reason).await? {
                     return Ok(step);
                 }
-                done_reasks = 0;
                 continue;
             }
             interpret::Decision::Act { choice, point } => {
@@ -182,7 +167,6 @@ pub(crate) async fn next_step(
                         {
                             return Ok(step);
                         }
-                        done_reasks = 0;
                         continue;
                     }
                     contract.step(choice, point)
@@ -196,7 +180,6 @@ pub(crate) async fn next_step(
                         {
                             return Ok(step);
                         }
-                        done_reasks = 0;
                         continue;
                     }
                 };

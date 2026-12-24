@@ -35,8 +35,6 @@ pub struct DelegateConfig {
     pub max_scroll_uses: usize,
     /// Word ceiling for done_when and target.
     pub max_words: usize,
-    /// Maximum done checks in one step, including the first check.
-    pub max_done_reasks: usize,
     /// Maximum planner contracts requested during one run.
     pub max_contracts: usize,
     /// Maximum consecutive DirectPolicy rescues before requesting a contract.
@@ -57,7 +55,6 @@ impl Default for DelegateConfig {
             max_actions: 8,
             max_scroll_uses: 3,
             max_words: 10,
-            max_done_reasks: 2,
             max_contracts: 3,
             max_consecutive_rescues: 3,
             done_threshold: 0.80,
