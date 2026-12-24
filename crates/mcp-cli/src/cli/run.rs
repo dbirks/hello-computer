@@ -12,8 +12,8 @@ use agent_types::{
 };
 use anyhow::{Result, anyhow};
 use core_engine::{
-    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig,
-    SplitPolicy,
+    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, LoopsConfig, LoopsPolicy,
+    Policy, SplitConfig, SplitPolicy,
 };
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
@@ -128,6 +128,18 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                 planner,
                 decider,
                 DelegateConfig::default(),
+            )))
+        }
+        EnginePolicy::Loops => {
+            let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
+                anyhow!(
+                    "could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again."
+                )
+            })?;
+            Ok(Box::new(LoopsPolicy::new(
+                planner,
+                decider,
+                LoopsConfig::default(),
             )))
         }
     }
