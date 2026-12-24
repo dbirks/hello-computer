@@ -521,3 +521,11 @@ Times are on tasks that both sides pass.
 **E7, shorter waits. Why:** after each action we wait a fixed 350 ms and compare two pictures, 0.49 s for every action (1,047 measured), also when the page was finished long before. New: go on as soon as something has changed and three pictures in a row agree; wait as long as today when nothing has changed yet, after Enter, and after a form is sent.
 
 **E7, rule before the first run:** `direct` with it beside `direct` without, siblings and regression, 3 repeats, 72 runs a side. Kept when it passes no more than 2 fewer, the time on tasks both pass is at least 5% shorter, and the share of actions reported as "screen unchanged" goes up by no more than 2 points.
+
+## 39. Qwen4 as the planner (E8) and with Valen's aim (E8b): rules (24 December 2026, 05:16)
+
+**Setup.** The same engine and the same prompt as `direct`, only the model behind it is Qwen4. Six known tasks that Mistral's `direct` nearly always passes, 3 repeats, 18 runs: `mail-read-q4-report`, `mail-reply-to-alex-kim`, `music-play-velvet-static`, `news-read-lead-story`, `shop-add-travel-tin`, `shop-checkout-beeswax-pillar`. The Mistral side is the `direct` arm of the comparison that is running right now on the same build and the same machine (18 runs of the same tasks).
+
+**E8, rule before the first run:** goes on to a full comparison when it passes at least 16 of 18 and the time on tasks both pass is no more than 10% longer. Every failed run is read, to tell "pointed at the wrong spot" from "decided wrongly".
+
+**E8b, only worth building when** at least a third of Qwen4's failures or wasted steps come from clicks that missed. Then Valen looks for the button that Qwen4 names. Same rule.
