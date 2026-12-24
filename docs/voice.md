@@ -113,6 +113,13 @@ report the end of the task:
 - A session that ends with calls still open flushes a `stopped` receipt for
   each of them, so no call is ever left without one.
 
+**Corrections after the end.** Within 60 seconds of the end of a run, a
+correction starts a new run whose goal names the last task, how it ended and
+every correction so far (`cli/serve/supervisor.rs`). Once a task is over, the
+voice model often labels a correction as a new task, so the service also
+recognises the wording ("Actually, ...", "make it ...", "... instead") in
+`cli/serve/correction_wording.rs`. Typed goals are never changed.
+
 **Callers.** `crates/mcp-cli` reports task ends. It defines a
 `VoiceTaskSession` trait in `cli/serve.rs` that extends
 `agent_types::VoiceSession` with `next_call` and `report_task_end`;

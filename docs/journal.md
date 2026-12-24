@@ -4,15 +4,16 @@ Notes on how the work went: which workers ran, how the models did, what broke. N
 
 ## Totals
 
-| | Mistral 5 Nano | Qwen4 35B |
-|---|---|---|
-| Tasks started | 11 | 10 |
-| Taken over from the other model | 0 | 2 |
-| Accepted first time | 5 | 4 |
-| Accepted after a fix round | 0 | 3 |
-| Still running | 4 | 5 |
+Counted from the session logs at 21:03 on 23 December 2026.
 
-As of 02:10 on 2026-12-23. `bench` and `gnome-container` started on Mistral and moved to Qwen4.
+| | Mistral 5 Nano | Qwen4 35B |
+|---|---:|---:|
+| Tasks worked on | 12 | 54 |
+| Model calls | 1,175 | 7,576 |
+| Text written (tokens) | 1.2 million | 8.6 million |
+| Failed calls | 34 (2.9%) | 89 (1.2%) |
+
+63 task briefs, 53 rounds of review sent back. Two tasks were worked on by both models.
 
 ## Worker log
 
@@ -216,3 +217,36 @@ Also: one Qwen4 worker used up its output limit on planning and wrote no code in
 - **Repeat note:** the worker's first detector fired in 38% of old runs because my rule was too broad. Given the real rule (same screen before both clicks), it measured hundreds of frame pairs, found a clear gap, and said plainly that it missed my 5% target.
 - **My mistake:** one restart left out the model name, so it used the script's old default, which is not running. 14 minutes lost. The name should always be set in the environment.
 - **Holdout: 25 of 36, against 27 at the first audit.** The tuned tasks improved since then and these did not. Chance is possible, so both versions now run side by side, 6 repeats each.
+
+## Looking back (21:50, 23 December)
+
+**What the workers were good at.** Qwen4 35B wrote most of the code. With a narrow brief and a way to check itself, it was reliable: it reported missed targets, bad test cases and things it could not verify, instead of hiding them. Mistral 5 Nano was quick and good at self-contained parts such as the model client, the recorder and the X11 backend. It wrote less code later, because the agent runs on the same model and the benchmarks need it free.
+
+**Where they needed help**
+
+- **Long sessions.** Past about 1.5 MB of history a worker slows down or hits its output limit. Small steps and a fresh start work better.
+- **Fakes that hide the truth.** Tests against a fake `kubectl` or a fake voice server passed while the real thing failed. Every live check found something.
+- **They build what the brief says.** Most rejected experiments were bad ideas of mine, built correctly.
+
+**My own mistakes, by cost**
+
+1. **An unfair test of Valen.** The decision model was failing during the first comparison and I read the result as a verdict. The owner's question uncovered it. Failing models now count as failed infrastructure, not as failed tasks.
+2. **Judging the chain idea on a weak version.** The first version planned nothing, because my prompt said an empty plan was fine.
+3. **Trusting small checks.** 60 paired calls promised 17% faster answers. 96 real runs showed nothing.
+4. **Tuning too long on the same 16 tasks.** The holdout should have run after every kept change. It showed no gain since the first audit.
+5. **Wrong commands:** a stale image, a wrong model name, a merge marker left in a file. Each cost 10 to 30 minutes.
+
+**What worked**
+
+- Writing the rule for "kept" before each run. It stopped me from talking myself into changes that did not hold up.
+- Running both versions at the same time. The model servers are up to twice as slow at busy hours.
+- Reading failed traces before thinking of fixes.
+- Running every documented command. That found an example that did nothing visible, and a spoken correction that lost its meaning.
+
+**Benchmarks:** 71 scorecards, 2,903 runs.
+
+## The last checks found one more fault (23:20)
+
+The final voice test failed: the models were faster than in the afternoon, and the mail was sent before the spoken correction began. The test was wrong, but it showed a real fault. A correction spoken just after a task started a run whose whole goal was "make it Alex Moreno instead".
+
+It took three rounds with one worker. Unit tests passed after the first, and each live run found the next problem: corrections given during the task were forgotten, the voice model called the correction a new task, and the agent changed the recipient but did not send. It now works in 4 of 5 live tries.
