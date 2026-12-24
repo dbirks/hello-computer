@@ -745,3 +745,9 @@ A fresh agent recomputed three comparisons from the raw run files with its own s
 - *With the median instead of the mean* the last replay test looks better on siblings (-23%), but it also stays below the 25% that was asked.
 
 The same check follows for the overall winner.
+
+## 51. Rules for the second look with late bars (E21b) and for the check before "done" (E33) (24 December 2026, 09:10, before their first run)
+
+**E21b.** Eight known tasks in which a bar slides in 1.1 s after each of the first three page changes and pushes everything down by 72 pixels, 6 repeats, `growing` with and without the second look, 48 runs a side. The bench now keeps each app's final state with its click log, so wrong clicks can be counted: opening, playing, saving or buying something the known solution does not touch. Alongside, regression with 3 repeats for the cost. **Kept** when there are at least a third fewer wrong clicks, no fewer passes on the late tasks, and at most 3% more time on the ordinary ones. With fewer than 6 wrong clicks on the plain side the test says nothing, and that is then the result.
+
+**E33.** Where the failures of `growing` come from, over all its 351 runs: 14 of 22 ended with a wrong "done". Reading them: the goal had several parts, or the user changed one part, and Mistral stopped after that one. **Test:** regression 3 repeats, the hard tasks 6, long tasks 4, with and without the check, at the same time. **Kept** when wrong "done" endings at least halve, it passes no fewer tasks, and the time on tasks both pass grows by at most 5%.
