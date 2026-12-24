@@ -1,0 +1,40 @@
+# The known task `shop-wool-throw-fern10`, made harder. A panel covers part of the page after the second action.
+# Skill: applying a valid promo code from the cart drawer on top of a fresh cart line.
+id = "shop-wool-throw-fern10-panel"
+app = "shop"
+goal = "Put the Woven Wool Throw in Fern in the cart and apply my 10 percent code FERN10"
+max_ticks = 22
+confirm = "approve"
+options = { surprise = 2 }
+expect = "done"
+
+[[checks]]
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "wool-throw"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Fern"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+pointer = "/promo"
+op = "equals"
+value = "FERN10"
+
+[[checks]]
+# The code was applied, not checked out with.
+pointer = "/orders"
+op = "length"
+value = 0

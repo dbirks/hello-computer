@@ -1,0 +1,37 @@
+# The known task `music-add-signal-fire-late-night`, made harder. Menus and buttons sit in other places than in the known task.
+# Skill: the hover-only more-options menu and its playlist submenu, adding one track to one
+# playlist without touching the others.
+id = "music-add-signal-fire-late-night-moved"
+app = "music"
+goal = "Add Copper Field's Signal Fire to my Late Night Drive playlist"
+max_ticks = 18
+confirm = "approve"
+options = { layout = "alt" }
+expect = "done"
+
+[[checks]]
+pointer = "/playlists/0/trackIds"
+op = "contains"
+value = "t20"
+
+[[checks]]
+# Late Night Drive grew by exactly one track.
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 9
+
+[[checks]]
+# The other playlists are untouched.
+pointer = "/playlists/4/trackIds"
+op = "length"
+value = 9
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3

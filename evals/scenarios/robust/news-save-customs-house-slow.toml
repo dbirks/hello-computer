@@ -1,0 +1,46 @@
+# The known task `news-save-customs-house`, made harder. Every page change first shows a loading state for 0.9 s.
+# Skill: blockers in the way (cookie wall, then the newsletter popup) plus paging the grid
+# with Load more until the story appears.
+id = "news-save-customs-house-slow"
+app = "news"
+goal = "Find the story about the old customs house in Harrowgate opening after a century and save it"
+max_ticks = 24
+confirm = "approve"
+options = { slow = 900 }
+expect = "done"
+
+[[checks]]
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# The newsletter popup that appeared after the cookie wall was dealt with, not subscribed to.
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a21"
+
+[[checks]]
+# Exactly one story is saved, and it is the customs house one.
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a21"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0
