@@ -70,6 +70,7 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 | E28 | Much shorter answers from Mistral (idea from Gemini) | About 99 of 189 tokens of an answer are visible text | - | **dropped before building**, 24 December: tried twice in round one (experiments 10 and 10b), fewer passes and no gain in real runs. DECISIONS.md, section 41 |
 | E29 | Scroll on without Mistral until Valen sees the target (idea from Gemini) | Saves the calls between two scrolls | They are under 5% of all actions | **dropped**, 24 December: 127 of 3,810 actions, 3%. DECISIONS.md, section 41 |
 | E30 | **Typing at the cursor or over a selection**, without a click first | In a real editor our typing wiped a whole note in 2 of 3 runs, although Mistral had selected the right line | Text is still destroyed, or it passes more than 2 of 72 fewer | built, off by default. Rule in DECISIONS.md, section 44 |
+| E31 | **A recorded recipe as a hint:** the growing conversation gets the steps of an earlier run as text, and Mistral still decides every step ([Agent Workflow Memory](https://arxiv.org/abs/2409.07429) reports 25% and 51% more solved tasks on two web tests) | Fewer searching steps, without any handover between models. Uses the recipes we already have | Beside `growing` it passes more than 2 of 72 fewer, or is under 10% shorter | to do, after E30 |
 | E14 | Mistral names 3 possible next steps, Valen picks one once the screen has changed | A published version is 6.1x faster than others ([V-Droid](https://arxiv.org/abs/2503.15937)), but its picker was trained for the job. Gemini calls it a waste | Offline: the right step is among the 3 less than 90% of the time | to do, offline first |
 | **B** | **Making each Mistral call quicker** | | | |
 | E5 | **Growing conversation** instead of a rebuilt prompt | The cache then covers over 80% of the prompt, and the model sees its own past steps | It passes fewer tasks, or late steps are over 15% slower | **not kept for speed**, 24 December: +2% time with 74% of the prompt from the cache. It passed 69 of 72 against 64, so it goes on as E26. DECISIONS.md, section 36 |
@@ -112,6 +113,12 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 | Training a small model or a router | No training data to speak of, and no GPU jobs allowed |
 | Numbers drawn on the screenshot | Reported to hurt small models; plain text options do better |
 | Drafting model for faster writing on the server | Needs a change on the model server. Worth asking for together with E6 |
+| A second model that judges each step from the picture before and after | Checkers accept 65% of plausible but wrong clicks in the published test. Our own two tries point the same way: Valen recognised 46% of finished screens (E20) and 4 of 25 announced ends (E25). Code already notices when nothing changed |
+| Predicting trouble from the course of many old runs (state machines learned from traces) | Helps to stop early, not to be faster or pass more. Circles are caught by a plain rule (E12) |
+| State machines or behaviour trees written by hand for each program | Needs work for every program; the agent is meant for any program. In our real-program check (E16) it had never seen either one |
+| Finding a saved plan by key words of the goal | Only needed when recipes are used by default. Replay missed its mark (E27), so there is nothing to look up yet |
+| A library of small programs the agent writes for itself, or a crawler that maps each program first | High effort, needs writing and testing code for each program. Too big for this round |
+| Shorter history or cut-out pictures instead of whole ones | The published gain disappears at the same budget. Our growing conversation gains from the full pictures, and the cache makes them free (E26) |
 
 ## Limits
 
