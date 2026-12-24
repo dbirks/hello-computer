@@ -1,0 +1,142 @@
+//! One batched visibility check for the current and following recipe steps.
+
+use std::sync::Arc;
+
+use agent_types::{Answer, DecisionRequest, DecisionResponse, ModelError, NormPoint, Question};
+
+use crate::{
+    policy::StepContext,
+    split::{SplitConfig, decide},
+};
+
+use super::recipe::RecipeStep;
+
+pub(crate) fn request(
+    ctx: &StepContext<'_>,
+    current: &RecipeStep,
+    next: Option<&RecipeStep>,
+) -> DecisionRequest {
+    let window = ctx
+        .window
+        .map(|window| window.title.as_str())
+        .unwrap_or("unknown");
+    let next_state = next.map_or_else(
+        || "none".into(),
+        |step| format!("{} on \"{}\"", step.action.kind, step.target),
+    );
+    let state = format!(
+        "Goal: {}\nWindow: {}\nCurrent step: {} on \"{}\"\nNext step: {next_state}",
+        ctx.goal, window, current.action.kind, current.target
+    );
+    let mut questions = Vec::new();
+    add_questions(&mut questions, "", current);
+    if let Some(next) = next {
+        add_questions(&mut questions, "next_", next);
+    }
+    DecisionRequest {
+        image: Arc::clone(&ctx.frame.image),
+        state,
+        questions,
+    }
+}
+
+fn add_questions(questions: &mut Vec<Question>, prefix: &str, step: &RecipeStep) {
+    let name = |part: &str| format!("{prefix}{part}");
+    questions.push(decide::visibility_question(&name("visible"), &step.target));
+    questions.push(decide::blocker_question(&name("blocker"), &step.target));
+    if step.action.uses_point() {
+        questions.push(decide::location_question(&name("where"), &step.target));
+    }
+}
+
+/// `Alternative` means the current step is already unnecessary: skip it and
+/// run the following step at its located point. A covered current target is
+/// never skipped, because that is exactly when the planner must look again.
+pub(crate) fn interpret(
+    response: &DecisionResponse,
+    current: &RecipeStep,
+    next: Option<&RecipeStep>,
+    config: &SplitConfig,
+) -> Result<decide::Gate, ModelError> {
+    let visible = decide::probability(response, "visible")?;
+    let blocker = decide::probability(response, "blocker")?;
+    if blocker >= config.blocker_threshold {
+        return Ok(decide::Gate::Stop {
+            reason: format!("blocker ({blocker:.2})"),
+        });
+    }
+    if visible < config.expect_threshold {
+        return skip_or_stop(response, next, config);
+    }
+    if !current.action.uses_point() {
+        return Ok(decide::Gate::Go { point: None });
+    }
+    let (point, confidence) = location(response, "where")?;
+    if confidence < config.locate_threshold {
+        return Ok(decide::Gate::Stop {
+            reason: format!("low_location_confidence ({confidence:.2})"),
+        });
+    }
+    Ok(decide::Gate::Go {
+        point: current.action.uses_point().then_some(point),
+    })
+}
+
+fn skip_or_stop(
+    response: &DecisionResponse,
+    next: Option<&RecipeStep>,
+    config: &SplitConfig,
+) -> Result<decide::Gate, ModelError> {
+    let Some(next) = next else {
+        return Ok(decide::Gate::Stop {
+            reason: "target_not_visible".into(),
+        });
+    };
+    if next.risky || next.deterministic_risky() {
+        return Ok(decide::Gate::Stop {
+            reason: "risky_step".into(),
+        });
+    }
+    let visible = decide::probability(response, "next_visible")?;
+    if visible < config.alternative_threshold {
+        return Ok(decide::Gate::Stop {
+            reason: "next_not_visible".into(),
+        });
+    }
+    let blocker = decide::probability(response, "next_blocker")?;
+    if blocker >= config.blocker_threshold {
+        return Ok(decide::Gate::Stop {
+            reason: format!("next_blocker ({blocker:.2})"),
+        });
+    }
+    if !next.action.uses_point() {
+        // Gate::Alternative carries a point for point actions; key presses
+        // ignore it and need no location answer at all.
+        return Ok(decide::Gate::Alternative {
+            index: 1,
+            point: NormPoint::new(0.5, 0.5),
+        });
+    }
+    let (point, confidence) = location(response, "next_where")?;
+    if confidence < config.locate_threshold {
+        return Ok(decide::Gate::Stop {
+            reason: format!("next_low_location_confidence ({confidence:.2})"),
+        });
+    }
+    Ok(decide::Gate::Alternative { index: 1, point })
+}
+
+fn location(response: &DecisionResponse, name: &str) -> Result<(NormPoint, f64), ModelError> {
+    let Answer::Locate {
+        point, confidence, ..
+    } = decide::answer(response, name)?
+    else {
+        return Err(ModelError::BadResponse(format!(
+            "question {name} did not return a location"
+        )));
+    };
+    if !point.x.is_finite() || !point.y.is_finite() {
+        return Err(ModelError::BadResponse("location is not finite".into()));
+    }
+    Ok((*point, decide::unit(*confidence, name)?))
+}

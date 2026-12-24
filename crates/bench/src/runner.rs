@@ -13,7 +13,10 @@ use agent_types::{
     config::{Config, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
+use core_engine::replay::Recipe;
+use core_engine::{
+    DirectPolicy, Engine, GrowingPolicy, Policy, ReplayPolicy, SplitConfig, SplitPolicy,
+};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use os_backend::x11::X11Backend;
@@ -38,8 +41,9 @@ pub struct RunOptions {
     pub label: String,
     pub out: Option<PathBuf>,
     pub config_path: Option<PathBuf>,
-    /// `--policy` override: "direct", "split" or "growing", else the config decides.
+    /// `--policy` override: any engine.policy name, else the config decides.
     pub policy: Option<String>,
+    pub recipes: Option<PathBuf>,
     pub hide_details: bool,
 }
 
@@ -47,6 +51,12 @@ pub struct RunOptions {
 pub struct RunOutcome {
     pub result: RunResult,
     pub infra: bool,
+}
+
+#[derive(Clone, Copy)]
+struct PolicyRequest<'a> {
+    kind: EnginePolicy,
+    recipes_dir: Option<&'a Path>,
 }
 
 /// How the engine task ended: normally, panicked, or past the time limit.
@@ -60,7 +70,7 @@ async fn attempt(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
-    policy: EnginePolicy,
+    policy: PolicyRequest<'_>,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
@@ -95,7 +105,13 @@ async fn attempt(
     };
     let mut engine = Engine::new(
         Arc::clone(&backend),
-        build_policy(policy, &planner, config)?,
+        build_policy_for_scenario(
+            policy.kind,
+            &planner,
+            config,
+            Some(&scenario.id),
+            policy.recipes_dir,
+        )?,
         Arc::new(gate),
         engine_config,
     );
@@ -270,12 +286,23 @@ async fn attempt(
     })
 }
 
-/// Builds a fresh policy for one attempt. SplitPolicy and GrowingPolicy keep
-/// state between ticks, so every attempt, and every retry, gets its own.
+/// Builds a fresh policy for one attempt. Most policies keep state between
+/// ticks, so every attempt, and every retry, gets its own.
+#[cfg(test)]
 fn build_policy(
     policy: EnginePolicy,
     planner: &Arc<dyn ChatModel>,
     config: &Config,
+) -> Result<Box<dyn Policy>> {
+    build_policy_for_scenario(policy, planner, config, None, None)
+}
+
+fn build_policy_for_scenario(
+    policy: EnginePolicy,
+    planner: &Arc<dyn ChatModel>,
+    config: &Config,
+    scenario_id: Option<&str>,
+    recipes_dir: Option<&Path>,
 ) -> Result<Box<dyn Policy>> {
     match policy {
         EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(Arc::clone(planner)))),
@@ -284,10 +311,6 @@ fn build_policy(
             config.engine.max_images,
         ))),
         EnginePolicy::Split => {
-            // The decider choice lives in model-clients, so `agent run` and
-            // `agent serve` build it the same way. run_command refuses split
-            // without a decider before any scenario runs; the shared builder
-            // repeats the check so a split run can never start without one.
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
             Ok(Box::new(SplitPolicy::new(
@@ -296,7 +319,34 @@ fn build_policy(
                 SplitConfig::default(),
             )))
         }
+        EnginePolicy::Replay => {
+            let decider = decider_from_config(config, Arc::clone(planner))
+                .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
+            let recipe = load_recipe(recipes_dir, scenario_id)?;
+            Ok(Box::new(ReplayPolicy::new(
+                Arc::clone(planner),
+                decider,
+                recipe,
+            )))
+        }
     }
+}
+
+fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<Recipe>> {
+    let (Some(dir), Some(scenario_id)) = (dir, scenario_id) else {
+        return Ok(None);
+    };
+    let path = dir.join(format!("{scenario_id}.json"));
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(anyhow!("could not read recipe {}: {error}", path.display()));
+        }
+    };
+    let recipe = serde_json::from_str(&text)
+        .with_context(|| format!("could not parse recipe {}", path.display()))?;
+    Ok(Some(recipe))
 }
 
 /// Wraps the recorder so holdout runs can skip saving frames.
@@ -536,7 +586,7 @@ async fn attempt_with_retry(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
-    policy: EnginePolicy,
+    policy: PolicyRequest<'_>,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
@@ -676,9 +726,10 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         Some("direct") => Ok(EnginePolicy::Direct),
         Some("split") => Ok(EnginePolicy::Split),
         Some("growing") => Ok(EnginePolicy::Growing),
-        Some(other) => {
-            bail!("unknown policy {other:?}; expected \"direct\", \"split\" or \"growing\"")
-        }
+        Some("replay") => Ok(EnginePolicy::Replay),
+        Some(other) => bail!(
+            "unknown policy {other:?}; expected direct, split, growing, replay or delegate"
+        ),
     }
 }
 
@@ -724,7 +775,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // that is down must stop the run before any scenario does. The probe
     // details name the failing rows; keys and URLs are redacted by the model
     // clients before they ever get here.
-    if policy == EnginePolicy::Split {
+    if matches!(policy, EnginePolicy::Split | EnginePolicy::Replay) {
         crate::health::ensure_decider(&config).await?;
     }
 
@@ -768,7 +819,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // the checker talks to the live planner (and the decider on split).
     let model_health = crate::health::ModelHealth {
         config: config.clone(),
-        split: policy == EnginePolicy::Split,
+        split: matches!(policy, EnginePolicy::Split | EnginePolicy::Replay),
     };
     let mut breaker = crate::health::InfraBreaker::new(
         crate::health::HealthGate::default(),
@@ -787,7 +838,10 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
                 &sandbox,
                 scenario,
                 &config,
-                policy,
+                PolicyRequest {
+                    kind: policy,
+                    recipes_dir: options.recipes.as_deref(),
+                },
                 &runs_dir,
                 save_frames,
                 repeat,
@@ -839,6 +893,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     let system_prompt = match policy {
         EnginePolicy::Direct | EnginePolicy::Growing => core_engine::direct::SYSTEM_PROMPT,
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
+        EnginePolicy::Replay => core_engine::replay::REPLAY_SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {

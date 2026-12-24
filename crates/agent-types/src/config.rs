@@ -161,6 +161,8 @@ pub enum EnginePolicy {
     Split,
     /// A growing conversation that reuses earlier turns for prompt caching.
     Growing,
+    /// Saved steps checked by a fast decider, with planner fallback.
+    Replay,
 }
 
 impl EnginePolicy {
@@ -171,6 +173,7 @@ impl EnginePolicy {
             Self::Direct => "direct",
             Self::Split => "split",
             Self::Growing => "growing",
+            Self::Replay => "replay",
         }
     }
 }
@@ -178,7 +181,7 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct", "split" or "growing".
+    /// Which policy runs: "direct", "split", "growing", "replay" or "delegate".
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
     pub max_images: usize,
@@ -285,6 +288,7 @@ impl Config {
                 "direct" => EnginePolicy::Direct,
                 "split" => EnginePolicy::Split,
                 "growing" => EnginePolicy::Growing,
+                "replay" => EnginePolicy::Replay,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -341,11 +345,14 @@ mod tests {
         assert_eq!(EnginePolicy::Direct.as_str(), "direct");
         assert_eq!(EnginePolicy::Split.as_str(), "split");
         assert_eq!(EnginePolicy::Growing.as_str(), "growing");
+        assert_eq!(EnginePolicy::Replay.as_str(), "replay");
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
         let growing: EngineConfig = toml::from_str("policy = 'growing'").unwrap();
         assert_eq!(growing.policy, EnginePolicy::Growing);
         assert_eq!(growing.max_images, 8);
+        let replay: EngineConfig = toml::from_str("policy = 'replay'").unwrap();
+        assert_eq!(replay.policy, EnginePolicy::Replay);
         let default: EngineConfig = toml::from_str("").unwrap();
         assert_eq!(default.policy, EnginePolicy::Direct);
         assert_eq!(default.max_images, 8);

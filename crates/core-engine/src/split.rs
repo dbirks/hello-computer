@@ -3,12 +3,13 @@
 //! matching plan alternative if there is one, and goes back to the planner
 //! otherwise; anything still uncertain goes back to the planner too.
 
-mod decide;
+pub(crate) mod decide;
 mod executor;
 mod plan;
 mod planner;
 mod policy;
 mod prefix;
+pub(crate) mod questions;
 mod schema;
 
 pub use plan::SYSTEM_PROMPT;

@@ -85,6 +85,9 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
 /// fix when the config cannot produce one. The service factory uses the same
 /// function, so both entry points decide the same way.
 pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
+    if config.engine.policy == EnginePolicy::Replay {
+        anyhow::bail!("policy \"replay\" is only available in bench for now");
+    }
     let client = ChatClient::new(&config.planner).map_err(|error| {
         anyhow!(
             "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
@@ -108,6 +111,9 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                 decider,
                 SplitConfig::default(),
             )))
+        }
+        EnginePolicy::Replay => {
+            anyhow::bail!("policy \"replay\" is only available in bench for now")
         }
     }
 }

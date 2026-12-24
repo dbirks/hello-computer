@@ -1,0 +1,280 @@
+//! The replay state machine: fit, check, act, and fall back to DirectPolicy.
+
+use agent_types::{ModelError, Recorder, TraceEvent};
+
+use crate::{
+    engine::goal_now,
+    policy::{Policy, Step, StepContext, last_action_changed},
+    split::decide::Gate,
+};
+
+use super::{
+    check, fit, planner_match,
+    policy::{PendingPlannerStep, ReplayPolicy, ReplayState},
+};
+
+pub(crate) async fn next_step(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+) -> Result<Step, ModelError> {
+    if policy.state.is_none() {
+        return policy.direct.next_step(ctx, recorder).await;
+    }
+    if correction(policy, &ctx) {
+        return direct_after_drop(policy, ctx, recorder, "user_correction").await;
+    }
+    resolve_pending(policy, &ctx);
+    if policy.state.is_none() {
+        return policy.direct.next_step(ctx, recorder).await;
+    }
+    if policy
+        .state
+        .as_ref()
+        .is_some_and(|state| !state.fit_attempted)
+    {
+        let recipe = policy.state.as_ref().map(|state| state.recipe.clone());
+        let Some(recipe) = recipe else {
+            return policy.direct.next_step(ctx, recorder).await;
+        };
+        if let Some(state) = policy.state.as_mut() {
+            state.fit_attempted = true;
+        }
+        if recipe.goal != ctx.goal {
+            match fit::fit(&policy.planner, &recipe, &ctx, recorder).await {
+                Ok(Some(fitted)) => {
+                    if let Some(state) = policy.state.as_mut() {
+                        state.recipe = fitted;
+                    }
+                }
+                Ok(None) => {
+                    return direct_after_drop(policy, ctx, recorder, "fit_unusable").await;
+                }
+                Err(_) => {
+                    return direct_after_drop(policy, ctx, recorder, "fit_error").await;
+                }
+            }
+        }
+    }
+    if policy
+        .state
+        .as_ref()
+        .is_some_and(|state| state.next >= state.recipe.steps.len())
+    {
+        // The recipe never supplies Done. The live planner makes the final
+        // decision after every saved step has run or been skipped.
+        return direct_after_drop(policy, ctx, recorder, "recipe_exhausted").await;
+    }
+    if unchanged_last(policy.state.as_ref(), &ctx) {
+        return fallback(policy, ctx, recorder, "action_changed_nothing").await;
+    }
+
+    let current_and_next = policy.state.as_ref().and_then(|state| {
+        let current = state.recipe.steps.get(state.next)?.clone();
+        let next = state.recipe.steps.get(state.next + 1).cloned();
+        Some((current, next))
+    });
+    let Some((current, next)) = current_and_next else {
+        return direct_after_drop(policy, ctx, recorder, "recipe_step_missing").await;
+    };
+    if current.risky || current.deterministic_risky() {
+        return fallback(policy, ctx, recorder, "risky_step").await;
+    }
+
+    let response = match policy
+        .decider
+        .decide(check::request(&ctx, &current, next.as_ref()))
+        .await
+    {
+        Ok(response) => response,
+        Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
+    };
+    recorder.record(&TraceEvent::DeciderTick {
+        tick: ctx.tick,
+        answers: response.answers.clone(),
+        latency_ms: crate::direct::duration_millis(response.latency),
+        usage: response.usage,
+    });
+    let gate = match check::interpret(&response, &current, next.as_ref(), &Default::default()) {
+        Ok(gate) => gate,
+        Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
+    };
+    match gate {
+        Gate::Go { point } => {
+            let step = match current.step(point) {
+                Ok(step) => step,
+                Err(_) => return fallback(policy, ctx, recorder, "invalid_recipe_step").await,
+            };
+            advance(policy, 1);
+            Ok(step)
+        }
+        Gate::Alternative { point, .. } => {
+            let Some(next) = next else {
+                return fallback(policy, ctx, recorder, "next_step_missing").await;
+            };
+            if next.risky || next.deterministic_risky() {
+                return fallback(policy, ctx, recorder, "risky_step").await;
+            }
+            let step = match next.step(Some(point)) {
+                Ok(step) => step,
+                Err(_) => return fallback(policy, ctx, recorder, "invalid_recipe_step").await,
+            };
+            // The current step was already unnecessary; the following one
+            // ran instead, so both are finished.
+            advance(policy, 2);
+            Ok(step)
+        }
+        Gate::Stop { reason } => fallback(policy, ctx, recorder, &reason).await,
+    }
+}
+
+fn correction(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) -> bool {
+    let updates = goal_now::user_updates(ctx.ledger);
+    if updates == policy.updates {
+        return false;
+    }
+    policy.updates = updates;
+    true
+}
+
+fn unchanged_last(state: Option<&ReplayState>, ctx: &StepContext<'_>) -> bool {
+    let Some(state) = state else {
+        return false;
+    };
+    let had_policy_action = state.next > 0 || state.planner_streak > 0;
+    had_policy_action && ctx.last.is_some_and(|last| !last_action_changed(last))
+}
+
+fn advance(policy: &mut ReplayPolicy, amount: usize) {
+    if let Some(state) = policy.state.as_mut() {
+        state.next = state.next.saturating_add(amount);
+        state.planner_streak = 0;
+        state.pending = None;
+    }
+}
+
+async fn direct_after_drop(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+    reason: &str,
+) -> Result<Step, ModelError> {
+    recorder.record(&TraceEvent::Escalation {
+        tick: ctx.tick,
+        reason: reason.into(),
+    });
+    policy.state = None;
+    policy.direct.next_step(ctx, recorder).await
+}
+
+fn resolve_pending(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
+    let pending = policy
+        .state
+        .as_ref()
+        .and_then(|state| state.pending.clone());
+    let Some(pending) = pending else {
+        return;
+    };
+    let recipe_step = policy
+        .state
+        .as_ref()
+        .and_then(|state| state.recipe.steps.get(pending.index).cloned());
+    let confirmed = recipe_step.is_some_and(|step| {
+        ctx.tick > pending.tick
+            && !refusal_since(&pending, ctx)
+            && ctx.last.is_some_and(|last| {
+                planner_match::confirmed_last(last, &pending.action, &pending.target, &step)
+            })
+    });
+    let drop_recipe = if let Some(state) = policy.state.as_mut() {
+        state.pending = None;
+        if confirmed {
+            state.next = state.next.max(pending.index.saturating_add(1));
+            state.planner_streak = 0;
+            false
+        } else {
+            state.planner_streak = state.planner_streak.saturating_add(1);
+            state.planner_streak >= 3
+        }
+    } else {
+        false
+    };
+    if drop_recipe {
+        policy.state = None;
+    }
+}
+
+fn refusal_since(pending: &PendingPlannerStep, ctx: &StepContext<'_>) -> bool {
+    ctx.ledger
+        .lines()
+        .iter()
+        .skip(pending.ledger_len)
+        .any(|line| {
+            line.starts_with("The user refused:")
+                || line.starts_with("Skipped ")
+                || line.starts_with("Typing interrupted")
+                || line.starts_with("Fill interrupted")
+        })
+}
+
+fn unmatched(policy: &mut ReplayPolicy) {
+    let drop_recipe = if let Some(state) = policy.state.as_mut() {
+        state.pending = None;
+        state.planner_streak = state.planner_streak.saturating_add(1);
+        state.planner_streak >= 3
+    } else {
+        false
+    };
+    if drop_recipe {
+        policy.state = None;
+    }
+}
+
+async fn fallback(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+    reason: &str,
+) -> Result<Step, ModelError> {
+    recorder.record(&TraceEvent::Escalation {
+        tick: ctx.tick,
+        reason: reason.into(),
+    });
+    let ledger_len = ctx.ledger.lines().len();
+    let tick = ctx.tick;
+    let result = policy.direct.next_step(ctx, recorder).await;
+    match result {
+        Ok(step) => {
+            let matched = match &step {
+                Step::Act { action, target, .. } => {
+                    let index = policy.state.as_ref().and_then(|state| {
+                        planner_match::find_match(action, target, &state.recipe.steps, state.next)
+                    });
+                    if let Some(index) = index {
+                        if let Some(state) = policy.state.as_mut() {
+                            state.pending = Some(PendingPlannerStep {
+                                index,
+                                tick,
+                                action: action.clone(),
+                                target: target.clone(),
+                                ledger_len,
+                            });
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Step::Done { .. } | Step::AskUser { .. } => false,
+            };
+            if !matched {
+                unmatched(policy);
+            }
+            Ok(step)
+        }
+        Err(error) => {
+            unmatched(policy);
+            Err(error)
+        }
+    }
+}
