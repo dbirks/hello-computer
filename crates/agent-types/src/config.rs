@@ -205,6 +205,13 @@ pub struct EngineConfig {
     pub no_progress_limit: u32,
     /// How long to let the screen settle after an action.
     pub settle_ms: u64,
+    /// When true, the settle wait after an action takes its first picture
+    /// 80 ms after the action and one every 70 ms, and ends early once the
+    /// screen has changed and three pictures in a row agree. A `wait`, an
+    /// Enter press and a fill that submits always take the full loop, since
+    /// a page load often stands still first. Off by default; with the option
+    /// off the captures happen exactly as they do without it.
+    pub short_wait: bool,
     /// When true, the engine takes a first picture `head_start_ms` after an
     /// action and starts the planner call for the next turn on it, while
     /// the screen keeps settling. The answer is kept only when the settled
@@ -253,6 +260,7 @@ impl Default for EngineConfig {
             ledger_compact_threshold: 1500,
             no_progress_limit: 2,
             settle_ms: 350,
+            short_wait: false,
             head_start: false,
             head_start_ms: 120,
             refuse_repeats: false,
@@ -413,6 +421,12 @@ impl Config {
         if let Some(value) = get("ENGINE_LOOK_AGAIN") {
             self.engine.look_again = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_LOOK_AGAIN",
+                value,
+            })?;
+        }
+        if let Some(value) = get("ENGINE_SHORT_WAIT") {
+            self.engine.short_wait = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_SHORT_WAIT",
                 value,
             })?;
         }
@@ -621,6 +635,27 @@ mod tests {
         assert!(!default.look_again);
         let on: EngineConfig = toml::from_str("look_again = true").unwrap();
         assert!(on.look_again);
+    }
+
+    #[test]
+    fn short_wait_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.short_wait);
+        let on: EngineConfig = toml::from_str("short_wait = true").unwrap();
+        assert!(on.short_wait);
+    }
+
+    #[test]
+    fn short_wait_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_SHORT_WAIT").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.short_wait);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_SHORT_WAIT").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_SHORT_WAIT"), "{error}");
     }
 
     #[test]

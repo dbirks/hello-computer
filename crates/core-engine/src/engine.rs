@@ -14,6 +14,9 @@ mod head_start;
 mod look_again;
 mod progress;
 mod record;
+/// The short settle wait's rule, shared by both settle loops; its items
+/// are visible to the engine's child modules only.
+mod settle_wait;
 mod state;
 
 use std::{fmt, sync::Arc, time::Instant as StdInstant};
