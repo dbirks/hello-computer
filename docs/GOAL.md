@@ -62,7 +62,8 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 | **B** | **Making each Mistral call quicker** | | | |
 | E5 | **Growing conversation** instead of a rebuilt prompt | The cache then covers over 80% of the prompt, and the model sees its own past steps | It passes fewer tasks, or late steps are over 15% slower | in the full comparison |
 | E6 | Less hidden thinking | More than half of each answer is hidden thinking, and the server ignores every off switch we tried. Needs a server-side change | The server cannot do it | needs the server |
-| E7 | Shorter waits after a click: go on once the screen stops changing | Every action now waits about 0.5 s | It passes fewer tasks | to do |
+| E7 | Shorter waits after a click: go on once the screen stops changing | Every action now waits about 0.5 s | It passes fewer tasks | to do. Upper limit measured: waiting for the screen is 16% of a run (0.5 s an action), waiting for Mistral 80% |
+| E18 | Act before Mistral has finished writing: the progress note comes last and is not needed for the action | The action is known earlier | Under 10% of a call | **dropped** offline, 24 December: the note is a fifth of the visible text, about 0.1 s of a 2.1 s call (999 answers). A call is about 0.9 s fixed, 0.7 s of hidden thinking and 0.4 s of visible text |
 | E8 | **Qwen4 as the planner** | The owner asked for it. So far: 2.0 s a decision against Mistral's 1.2 to 1.5 s, and 78% against 98% of targets hit | Screened first on 6 tasks, 3 repeats | to do |
 | E8b | Qwen4 decides and Valen finds the button | Valen's aim could cover Qwen4's weak spot | As E8 | to do |
 | E15 | Smaller or cropped screenshots | Fewer picture tokens before the first word | It hits fewer than 97% of targets, or saves under 0.1 s a call | to do, offline first |
