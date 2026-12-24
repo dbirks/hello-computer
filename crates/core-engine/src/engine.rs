@@ -22,13 +22,14 @@ use agent_types::{
 };
 use tokio::sync::{broadcast, mpsc};
 
+use crate::recipient::{BARE_RECIPIENT, SendCheck, not_sent_line};
 use crate::{
     policy::{Policy, Step, action_label, action_point},
     safety::is_risky,
 };
 use action::perform_action;
 use confirm::{Confirmation, confirm_before_act};
-use control::{capture_with_controls, wait_until_resumed};
+use control::{capture_with_controls, push_ledger, wait_until_resumed};
 use state::{
     PolicyOutcome, RunIo, RunState, StepInput, failed, outcome_name, record_frame, status_message,
 };
@@ -165,7 +166,7 @@ impl Engine {
             };
 
             // The step ends the run, or carries the action to take.
-            let (action, target, note, risk, why_risky) = match step {
+            let (action, target, note, mut risk, mut why_risky) = match step {
                 Step::Done { message } => {
                     record_frame(io, state.tick, &frame, format!("done: {message}"), None);
                     return SessionStatus::Done { message };
@@ -188,6 +189,33 @@ impl Engine {
                     why_risky,
                 } => (action, target, note, risk, why_risky),
             };
+
+            // The bare-recipient check runs on every action, so it covers
+            // every policy: a send on a bare name is refused with one line,
+            // twice per text, then goes to the user through the confirmation.
+            if state.check_recipient {
+                match state.recipient.send_check(&action, &target) {
+                    SendCheck::Run => {}
+                    SendCheck::Refuse { recipient } => {
+                        push_ledger(&mut state, not_sent_line(&recipient), io);
+                        io.trace(TraceEvent::Escalation {
+                            tick: state.tick,
+                            reason: BARE_RECIPIENT.into(),
+                        });
+                        state.tick = state.tick.saturating_add(1);
+                        continue;
+                    }
+                    SendCheck::AskUser { recipient } => {
+                        risk = true;
+                        let reason = not_sent_line(&recipient);
+                        why_risky = if why_risky.trim().is_empty() {
+                            reason
+                        } else {
+                            format!("{why_risky} {reason}")
+                        };
+                    }
+                }
+            }
 
             // Confirm a risky action; a refusal or a changed screen skips it.
             if risk || is_risky(&target, &action) {

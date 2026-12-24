@@ -12,6 +12,7 @@ use agent_types::{
 use tokio::sync::broadcast;
 
 use super::action::same_action;
+use crate::recipient::RecipientGuard;
 use crate::{
     ledger::Ledger,
     policy::{LastAction, Step},
@@ -114,6 +115,10 @@ pub(super) struct RunState {
     pub(super) commands_open: bool,
     pub(super) takeover_open: bool,
     pub(super) deadline: tokio::time::Instant,
+    /// Whether the bare-recipient check runs this run.
+    pub(super) check_recipient: bool,
+    /// The bare-recipient check, fed every action that really ran.
+    pub(super) recipient: RecipientGuard,
 }
 
 impl RunState {
@@ -140,6 +145,8 @@ impl RunState {
             commands_open: true,
             takeover_open: true,
             deadline,
+            check_recipient: config.check_recipient,
+            recipient: RecipientGuard::default(),
         }
     }
 }

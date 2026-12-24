@@ -94,6 +94,11 @@ impl Engine {
             state.tick = state.tick.saturating_add(1);
             return Ok(());
         }
+        // The recipient check is fed every action that really ran. The
+        // interrupted actions above stopped part way and never get here.
+        if state.check_recipient {
+            state.recipient.observe(&action, &target);
+        }
 
         let (after, changed) = match settle(
             &self.backend,
