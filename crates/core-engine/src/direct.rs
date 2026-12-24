@@ -43,6 +43,41 @@ Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at 
 /// the prefix shared by all turns in a run.
 pub const SYSTEM_PROMPT: &str = planner_instructions!();
 
+/// The paragraph the type-at-cursor option adds, word for word, right after
+/// the "type" line of the instructions. It is the single source of that
+/// wording: [`type_at_cursor_system_prompt`] inserts it into
+/// [`SYSTEM_PROMPT`], so the base instructions are never duplicated and the
+/// two prompt variants cannot drift apart.
+pub const TYPE_AT_CURSOR_TEXT: &str = r#"To type at the cursor, or over text you have selected, use x 0 and y 0. In a document, "replace" deletes the whole document: to change one part, select only that part first (double-click a word, or click and use shift with home, end or the arrow keys), then type at 0, 0."#;
+
+/// The start of the "type" instruction line; the type-at-cursor paragraph is
+/// inserted directly after that line. The fixed instructions always carry it.
+const TYPE_LINE_ANCHOR: &str = "- \"type\" fills a text field";
+
+/// The system prompt with the type-at-cursor paragraph: [`SYSTEM_PROMPT`] with
+/// [`TYPE_AT_CURSOR_TEXT`] inserted right after the "type" line. Built from
+/// those two single sources at call time, so the option-off prompt stays
+/// byte-identical to [`SYSTEM_PROMPT`] and the option-on prompt can never
+/// drift from the base text. A test pins the result to this exact wording.
+#[must_use]
+pub fn type_at_cursor_system_prompt() -> String {
+    let base = SYSTEM_PROMPT;
+    let Some(start) = base.find(TYPE_LINE_ANCHOR) else {
+        // The anchor is part of the fixed instructions. If a future edit ever
+        // removes it, keep the base prompt rather than panic.
+        return base.to_owned();
+    };
+    let line_end = base[start..]
+        .find('\n')
+        .map_or(base.len(), |offset| start + offset);
+    let mut prompt = String::with_capacity(base.len() + 1 + TYPE_AT_CURSOR_TEXT.len());
+    prompt.push_str(&base[..line_end]);
+    prompt.push('\n');
+    prompt.push_str(TYPE_AT_CURSOR_TEXT);
+    prompt.push_str(&base[line_end..]);
+    prompt
+}
+
 /// Scroll notches a scroll action uses when the model gives no usable amount:
 /// the fixed five every scroll used before, so a missing or odd answer keeps
 /// the old behaviour instead of failing the run.
@@ -68,6 +103,16 @@ pub struct DirectPolicy {
     /// The Valen aim check; off unless `[engine] valen_aim` is on and a
     /// decision model is configured. See the `aim` module.
     aim: aim::Aim,
+    /// Whether the type-at-cursor option is on. With it on, a "type" answer
+    /// at x 0, y 0 types without a click, and the planner instructions carry
+    /// the type-at-cursor paragraph. The engine reads `[engine]
+    /// type_at_cursor` for this; the hosts wire it where they build the
+    /// policy. Off, the parser and the prompt stay exactly as before.
+    type_at_cursor: bool,
+    /// The system prompt this policy sends: [`SYSTEM_PROMPT`], or the
+    /// type-at-cursor variant when the option is on. Set where the option is
+    /// wired, so every request carries one prompt.
+    system_prompt: String,
 }
 
 impl fmt::Debug for DirectPolicy {
@@ -87,6 +132,8 @@ impl DirectPolicy {
             refuse_repeats: false,
             circles: CircleMemory::new(),
             aim: aim::Aim::default(),
+            type_at_cursor: false,
+            system_prompt: SYSTEM_PROMPT.to_owned(),
         }
     }
 
@@ -107,6 +154,22 @@ impl DirectPolicy {
     #[must_use]
     pub fn with_valen_aim(mut self, decider: Option<Arc<dyn Decider>>, enabled: bool) -> Self {
         self.aim = aim::Aim::new(decider, enabled);
+        self
+    }
+
+    /// Turns the type-at-cursor option on or off. The engine reads `[engine]
+    /// type_at_cursor` for this; the hosts wire it where they build the
+    /// policy. With it on, the planner instructions gain the type-at-cursor
+    /// paragraph and a "type" answer at x 0, y 0 becomes typing without a
+    /// click. Off, the parser and the prompt stay byte-for-byte as before.
+    #[must_use]
+    pub fn with_type_at_cursor(mut self, enabled: bool) -> Self {
+        self.type_at_cursor = enabled;
+        self.system_prompt = if enabled {
+            type_at_cursor_system_prompt()
+        } else {
+            SYSTEM_PROMPT.to_owned()
+        };
         self
     }
 
@@ -190,10 +253,14 @@ impl DirectPolicy {
             reason: "refused_repeat".into(),
         });
         let paragraph = circles::refusal_paragraph(action, target, tried);
-        let (request, prompt) =
-            planner_request_with_paragraph(ctx, self.goal_state.goal_now(), &paragraph);
+        let (request, prompt) = planner_request_with_paragraph(
+            ctx,
+            self.goal_state.goal_now(),
+            &paragraph,
+            &self.system_prompt,
+        );
         let response = self.planner_call(request, prompt, ctx, recorder).await?;
-        let answer = parse_step(&response)?;
+        let answer = parse_step_with(&response, self.type_at_cursor)?;
         if let Step::Act {
             action: again,
             target: again_target,
@@ -217,7 +284,7 @@ impl Policy for DirectPolicy {
     }
 
     fn system_prompt(&self) -> &str {
-        SYSTEM_PROMPT
+        &self.system_prompt
     }
 
     /// One self-contained planner call per step: its answer can be made on
@@ -246,12 +313,13 @@ impl Policy for DirectPolicy {
                 self.circles.ran(ctx.last);
             }
         }
-        let (request, prompt) = planner_request(&ctx, self.goal_state.goal_now());
+        let (request, prompt) =
+            planner_request(&ctx, self.goal_state.goal_now(), &self.system_prompt);
         let response = self.planner_call(request, prompt, &ctx, recorder).await?;
         // The decision is made: these corrections will not trigger another
         // restatement until a new correction arrives.
         self.decided(ctx.ledger);
-        let mut step = parse_step(&response)?;
+        let mut step = parse_step_with(&response, self.type_at_cursor)?;
 
         if self.refuse_repeats {
             step = self.refuse_circles(step, &ctx, recorder).await?;
@@ -275,15 +343,18 @@ impl Policy for DirectPolicy {
 
 /// The one planner request shared by policies that start a fresh prompt.
 /// The returned prompt is the trace representation of the same text zones.
+/// `system_prompt` is the instructions zone: the base [`SYSTEM_PROMPT`], or
+/// the type-at-cursor variant when that option is on.
 pub(crate) fn planner_request(
     ctx: &StepContext<'_>,
     goal_now: Option<&str>,
+    system_prompt: &str,
 ) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
     let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
-    let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
+    let prompt = format!("{system_prompt}\n\n{text_a}\n\n{text_b}");
     let turns = vec![
-        ChatTurn::text(ChatRole::System, SYSTEM_PROMPT),
+        ChatTurn::text(ChatRole::System, system_prompt),
         ChatTurn {
             role: ChatRole::User,
             parts: vec![
@@ -318,12 +389,13 @@ fn planner_request_with_paragraph(
     ctx: &StepContext<'_>,
     goal_now: Option<&str>,
     paragraph: &str,
+    system_prompt: &str,
 ) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
     let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
-    let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}\n\n{paragraph}");
+    let prompt = format!("{system_prompt}\n\n{text_a}\n\n{text_b}\n\n{paragraph}");
     let turns = vec![
-        ChatTurn::text(ChatRole::System, SYSTEM_PROMPT),
+        ChatTurn::text(ChatRole::System, system_prompt),
         ChatTurn {
             role: ChatRole::User,
             parts: vec![
@@ -520,16 +592,41 @@ enum ActionKind {
     AskUser,
 }
 
+/// Parse one planner answer with the type-at-cursor option off. The engine
+/// policies call [`parse_step_with`] with their own option; this shorthand is
+/// what the tests use for the unchanged, option-off behaviour. It is test-only
+/// so it is not dead code in the library build.
+#[cfg(test)]
 pub(crate) fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
+    parse_step_with(response, false)
+}
+
+/// [`parse_step`] with the type-at-cursor option. With the option on, a
+/// "type" answer at x 0, y 0 becomes [`Action::Type`] instead of a fill; with
+/// it off the result is exactly the option-off parse's.
+pub(crate) fn parse_step_with(
+    response: &ChatResponse,
+    type_at_cursor: bool,
+) -> Result<Step, ModelError> {
     let value = match &response.json {
         Some(value) => value.clone(),
         None => response_json(&response.text)?,
     };
-    parse_step_value(&value)
+    parse_step_value_with(&value, type_at_cursor)
 }
 
 // Shared with SplitPolicy, which strips its `then` field first.
 pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
+    parse_step_value_with(value, false)
+}
+
+// The type-at-cursor-aware answer parser. `type_at_cursor` only changes the
+// "type" branch: at x 0, y 0 it types without a click. Every other action and
+// the option-off path are untouched.
+pub(crate) fn parse_step_value_with(
+    value: &Value,
+    type_at_cursor: bool,
+) -> Result<Step, ModelError> {
     let parsed: NextAction = serde_json::from_value(value.clone())
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
     // The schema requires x and y; an answer without one used to fail to
@@ -594,6 +691,29 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
             if parsed.text.trim().is_empty() && !parsed.replace {
                 return Err(ModelError::BadResponse(
                     "type action requires non-empty text".into(),
+                ));
+            }
+            // With the type-at-cursor option on, a type answer at x 0, y 0
+            // types where the cursor is, without clicking a target first and
+            // losing any selection. replace is ignored for it. The engine
+            // cannot press Enter for Action::Type. Refusing the answer could
+            // end the run, so the text is typed and the note, which the
+            // planner reads next turn, says that Enter is still missing.
+            if type_at_cursor && parsed.x == Some(0) && parsed.y == Some(0) {
+                let note = if parsed.submit {
+                    let missing = "Enter was not pressed; use a key step for Enter.";
+                    Some(
+                        note.map_or_else(|| missing.to_owned(), |note| format!("{note} {missing}")),
+                    )
+                } else {
+                    note
+                };
+                return Ok(act(
+                    Action::Type { text: parsed.text },
+                    parsed.target,
+                    note,
+                    parsed.risky,
+                    parsed.why_risky,
                 ));
             }
             Ok(act(
@@ -938,5 +1058,124 @@ mod tests {
         object.as_object_mut().unwrap().remove("x");
         object.as_object_mut().unwrap().remove("y");
         assert!(parse_step(&no_point).is_err());
+    }
+
+    /// A "type" answer with the given text at the given point, with the two
+    /// fill flags set as given.
+    fn type_response(text: &str, x: i64, y: i64, replace: bool, submit: bool) -> ChatResponse {
+        let mut response = response("type", text);
+        let object = response.json.as_mut().unwrap();
+        object["x"] = json!(x);
+        object["y"] = json!(y);
+        object["replace"] = json!(replace);
+        object["submit"] = json!(submit);
+        response
+    }
+
+    #[test]
+    fn type_at_zero_zero_types_at_the_cursor_with_the_option_on() {
+        let response = type_response("corrected line", 0, 0, false, false);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Type { text } => assert_eq!(text, "corrected line"),
+                _ => panic!("not a type-at-cursor"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn type_at_zero_zero_stays_a_fill_with_the_option_off() {
+        let response = type_response("corrected line", 0, 0, false, false);
+        match parse_step_with(&response, false) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Fill {
+                    at,
+                    text,
+                    replace,
+                    submit,
+                } => {
+                    assert_eq!(text, "corrected line");
+                    assert!(!replace);
+                    assert!(!submit);
+                    assert_eq!(at, NormPoint::new(0.0, 0.0));
+                }
+                _ => panic!("not a fill"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_type_with_any_other_point_stays_a_fill() {
+        // Only x 0 and y 0 together are the cursor; a single zero is a point.
+        for (x, y) in [(0, 500), (500, 0), (300, 700)] {
+            let response = type_response("corrected line", x, y, false, false);
+            match parse_step_with(&response, true) {
+                Ok(Step::Act { action, .. }) => match action {
+                    Action::Fill { at, .. } => {
+                        assert_eq!(at, NormPoint::from_thousandths(x as f64, y as f64));
+                    }
+                    _ => panic!("point ({x},{y}) should stay a fill"),
+                },
+                Err(error) => panic!("{error}"),
+                Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            }
+        }
+    }
+
+    #[test]
+    fn replace_is_ignored_at_zero_zero() {
+        // At the cursor there is no field to replace; Action::Type carries no
+        // replace flag, so the flag is simply dropped.
+        let response = type_response("corrected line", 0, 0, true, false);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act { action, .. }) => {
+                assert!(matches!(action, Action::Type { .. }));
+            }
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_submitting_type_at_the_cursor_types_and_says_that_enter_is_missing() {
+        let response = type_response("corrected line", 0, 0, false, true);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act { action, note, .. }) => {
+                assert!(matches!(action, Action::Type { .. }));
+                assert!(note.unwrap().contains("use a key step for Enter"));
+            }
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_submitting_type_stays_a_fill_with_the_option_off() {
+        // With the option off, submit is the fill's own Enter, which is fine.
+        let response = type_response("corrected line", 0, 0, false, true);
+        match parse_step_with(&response, false) {
+            Ok(Step::Act { action, .. }) => {
+                assert!(matches!(action, Action::Fill { submit: true, .. }));
+            }
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn the_type_at_cursor_variant_is_the_base_plus_one_paragraph() {
+        let variant = type_at_cursor_system_prompt();
+        assert!(variant.contains(TYPE_AT_CURSOR_TEXT));
+        // Removing the paragraph and the newline before it gives the base
+        // prompt back exactly, so the variant is the base and nothing else;
+        // the two prompts can never drift apart.
+        assert_eq!(
+            variant.replace(&format!("\n{TYPE_AT_CURSOR_TEXT}"), ""),
+            SYSTEM_PROMPT
+        );
     }
 }

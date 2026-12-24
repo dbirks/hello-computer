@@ -91,6 +91,12 @@ ahead_end = true
 # located. ENGINE_VALEN_AIM sets this too. Without a decision model the
 # option stays off; only the direct policy uses it.
 valen_aim = false
+# When true, the direct and growing policies can type at the cursor or over a
+# selection: a "type" answer at x 0, y 0 types without a click, and a
+# replace-fill that follows a selection types over it instead of selecting
+# everything. ENGINE_TYPE_AT_CURSOR sets this too. With the option off the
+# prompts and actions are exactly as before.
+type_at_cursor = false
 
 [recorder]
 dir = "runs"

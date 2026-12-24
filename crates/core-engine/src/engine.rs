@@ -14,6 +14,9 @@ mod head_start;
 mod look_again;
 mod progress;
 mod record;
+/// The type-at-cursor safety net: a replace-fill that follows a selection
+/// types over it instead of selecting everything.
+mod selection;
 /// The short settle wait's rule, shared by both settle loops; its items
 /// are visible to the engine's child modules only.
 mod settle_wait;
@@ -198,7 +201,7 @@ impl Engine {
             };
 
             // The step ends the run, or carries the action to take.
-            let (action, target, note, mut risk, mut why_risky) = match step {
+            let (mut action, target, note, mut risk, mut why_risky) = match step {
                 Step::Done { message } => {
                     record_frame(io, state.tick, &frame, format!("done: {message}"), None);
                     return SessionStatus::Done { message };
@@ -221,6 +224,22 @@ impl Engine {
                     why_risky,
                 } => (action, target, note, risk, why_risky),
             };
+
+            // The type-at-cursor safety net: a replace-fill that follows
+            // directly on a selection types over it instead of clicking and
+            // selecting everything. The engine reads `[engine]
+            // type_at_cursor` for this; with the option off the fill runs as
+            // before.
+            if self.config.type_at_cursor
+                && let Some(converted) =
+                    selection::kept_selection_action(&action, state.last.as_ref())
+            {
+                io.trace(TraceEvent::Escalation {
+                    tick: state.tick,
+                    reason: selection::KEPT_SELECTION.into(),
+                });
+                action = converted;
+            }
 
             // The bare-recipient check runs on every action, so it covers
             // every policy: a send on a bare name is refused with one line,

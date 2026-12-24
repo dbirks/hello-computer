@@ -1390,11 +1390,11 @@ async fn ledger_names_what_was_typed_and_pressed() {
         lines,
         vec![
             "Did: click \"search field\". Screen changed.",
-            "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed.",
+            "Did: typed \"Tin Travel Candle\" at the cursor. Screen changed.",
             "Did: pressed ctrl+a in \"search input\". Small change.",
             "Did: scrolled down 5 in \"State dropdown list\". Screen changed.",
             format!(
-                "Did: typed \"{}…\" in \"message field\". Screen changed.",
+                "Did: typed \"{}…\" at the cursor. Screen changed.",
                 "a".repeat(80)
             )
             .as_str(),
@@ -1405,9 +1405,11 @@ async fn ledger_names_what_was_typed_and_pressed() {
     // The planner sees the typed text before it acts again, and the ledger
     // only ever grows: each render is a prefix of the next.
     let calls = policy_handle.calls();
-    assert!(calls[2].ledger.contains(
-        "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed."
-    ));
+    assert!(
+        calls[2]
+            .ledger
+            .contains("Did: typed \"Tin Travel Candle\" at the cursor. Screen changed.")
+    );
     assert!(calls[2].ledger.starts_with(&calls[1].ledger));
     assert!(calls[4].ledger.starts_with(&calls[3].ledger));
 }

@@ -31,6 +31,15 @@ pub struct GrowingPolicy {
     /// Set by a successful ledger summarization or a corrected goal; cleared
     /// only after a fresh request has produced a parsable answer.
     restart: bool,
+    /// Whether the type-at-cursor option is on. With it on, a "type" answer
+    /// at x 0, y 0 types without a click, and the planner instructions carry
+    /// the type-at-cursor paragraph. Off, the parser and the prompt stay
+    /// exactly as before.
+    type_at_cursor: bool,
+    /// The system prompt the first request of a conversation carries: the
+    /// base instructions, or the type-at-cursor variant when the option is
+    /// on. Later requests keep it by retaining the conversation.
+    system_prompt: String,
 }
 
 impl fmt::Debug for GrowingPolicy {
@@ -56,7 +65,25 @@ impl GrowingPolicy {
             ledger_lines: Vec::new(),
             goal_state: GoalState::default(),
             restart: false,
+            type_at_cursor: false,
+            system_prompt: direct::SYSTEM_PROMPT.to_owned(),
         }
+    }
+
+    /// Turns the type-at-cursor option on or off. The engine reads `[engine]
+    /// type_at_cursor` for this; the hosts wire it where they build the
+    /// policy. With it on, the planner instructions gain the type-at-cursor
+    /// paragraph and a "type" answer at x 0, y 0 becomes typing without a
+    /// click. Off, the parser and the prompt stay byte-for-byte as before.
+    #[must_use]
+    pub fn with_type_at_cursor(mut self, enabled: bool) -> Self {
+        self.type_at_cursor = enabled;
+        self.system_prompt = if enabled {
+            direct::type_at_cursor_system_prompt()
+        } else {
+            direct::SYSTEM_PROMPT.to_owned()
+        };
+        self
     }
 }
 
@@ -67,7 +94,7 @@ impl Policy for GrowingPolicy {
     }
 
     fn system_prompt(&self) -> &str {
-        direct::SYSTEM_PROMPT
+        &self.system_prompt
     }
 
     async fn next_step(
@@ -101,7 +128,7 @@ impl Policy for GrowingPolicy {
         }
 
         let (request, prompt) = if restart {
-            direct::planner_request(&ctx, self.goal_state.goal_now())
+            direct::planner_request(&ctx, self.goal_state.goal_now(), &self.system_prompt)
         } else {
             self.continuation_request(&ctx, new_lines.unwrap_or_default())
         };
@@ -123,7 +150,7 @@ impl Policy for GrowingPolicy {
             action_ready_ms: None,
             waited_ms: None,
         });
-        let step = direct::parse_step(&response)?;
+        let step = direct::parse_step_with(&response, self.type_at_cursor)?;
 
         self.conversation = request.turns;
         // response.text is the server's answer, not a re-serialized JSON value.

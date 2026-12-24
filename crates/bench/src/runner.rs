@@ -329,13 +329,14 @@ fn build_policy_for_scenario(
             Ok(Box::new(
                 DirectPolicy::new(Arc::clone(planner))
                     .with_refuse_repeats(config.engine.refuse_repeats)
-                    .with_valen_aim(aim, config.engine.valen_aim),
+                    .with_valen_aim(aim, config.engine.valen_aim)
+                    .with_type_at_cursor(config.engine.type_at_cursor),
             ))
         }
-        EnginePolicy::Growing => Ok(Box::new(GrowingPolicy::new(
-            Arc::clone(planner),
-            config.engine.max_images,
-        ))),
+        EnginePolicy::Growing => Ok(Box::new(
+            GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
+                .with_type_at_cursor(config.engine.type_at_cursor),
+        )),
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
