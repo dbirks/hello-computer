@@ -155,6 +155,7 @@ pub(crate) async fn settle(
         latency_ms: direct::duration_millis(fit.response.latency),
         usage: fit.response.usage,
         action_ready_ms: None,
+        waited_ms: None,
     });
     let Some(value) = fit
         .response
