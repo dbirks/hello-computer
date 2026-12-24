@@ -910,3 +910,13 @@ Where do calls to Mistral go that a better step would have saved? Counted over 1
 The first line is a fault of ours. Typing clicks the field by itself, but the instructions never say so. E37 adds one sentence. It also says something about the main question: together these four are only about 10%. The other nine in ten calls are decisions that somebody has to make.
 
 **Rule.** `growing` with and without the sentence, siblings and regression with 3 repeats, 72 runs a side, at the same time. **Kept** when the first clicks at least halve, it passes no more than 2 fewer, and typed text gets lost in no more runs than without (section 56). The time is reported but does not decide: 4% is less than 72 runs can show.
+
+## 62. A fast model drives, Mistral takes the decisive turns (E38): why, and the rule (24 December 2026, 12:56, before the first run)
+
+This is the owner's original idea in a new shape: a chain run by code that goes back to Mistral only when something is off. In the first round Valen was to drive, and it cannot judge by the goal. Qwen4 can, only less well. With Valen's aim it passed 67 of 72.
+
+**Who takes which turn.** Qwen4 decides and Valen aims. Code hands the turn to Mistral when the user has changed the goal, when the last action changed nothing, when Qwen4 says "done" or asks a question, before anything risky, and when a step repeats. Both see the same growing conversation.
+
+**Counted beforehand** on the 72 recorded runs of Qwen4 with Valen's aim, 699 turns: 72% would stay with Qwen4. In all 5 failed runs at least one turn would have gone to Mistral before the end. Whether Mistral would have done better there, only a live test can say. With calls of 1.5 s and 3.3 s the average turn would take 2.0 s instead of 3.3 s.
+
+**Rule.** At the same time, siblings and regression with 3 repeats, 72 runs a side: `growing` with Mistral, and this chain. **Kept** when it passes no more than 2 fewer and is at least 15% shorter on tasks both pass, and also at least 15% shorter with one run at a time. If E36 (Qwen4 with Valen's aim, without Mistral) already does as well, the simpler one wins.
