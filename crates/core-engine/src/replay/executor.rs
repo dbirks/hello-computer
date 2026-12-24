@@ -4,7 +4,7 @@ use agent_types::{ModelError, Recorder, TraceEvent};
 
 use crate::{
     engine::goal_now,
-    policy::{Policy, Step, StepContext, last_action_changed},
+    policy::{Step, StepContext, last_action_changed},
     split::decide::Gate,
 };
 
@@ -20,12 +20,15 @@ pub(crate) async fn next_step(
 ) -> Result<Step, ModelError> {
     // A new decision means the turn went on. The engine only calls
     // action_not_run when a step did not run, so an advance that survived
-    // to here was carried out and the way back is forgotten.
+    // to here was carried out and the way back is forgotten. The step of
+    // the turn before was a recipe step unless an inner call set the flag;
+    // a fresh decision starts the question again.
     if let Some(state) = policy.state.as_mut() {
         state.last_advance_from = None;
     }
+    policy.last_step_from_inner = false;
     if policy.state.is_none() {
-        return policy.direct.next_step(ctx, recorder).await;
+        return inner_step(policy, ctx, recorder).await;
     }
     if correction(policy, &ctx) {
         policy.abort_fit();
@@ -33,7 +36,7 @@ pub(crate) async fn next_step(
     }
     resolve_pending(policy, &ctx);
     if policy.state.is_none() {
-        return policy.direct.next_step(ctx, recorder).await;
+        return inner_step(policy, ctx, recorder).await;
     }
     if policy
         .state
@@ -42,7 +45,7 @@ pub(crate) async fn next_step(
     {
         let recipe = policy.state.as_ref().map(|state| state.recipe.clone());
         let Some(recipe) = recipe else {
-            return policy.direct.next_step(ctx, recorder).await;
+            return inner_step(policy, ctx, recorder).await;
         };
         if let Some(state) = policy.state.as_mut() {
             state.fit_attempted = true;
@@ -203,6 +206,19 @@ pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
     }
 }
 
+/// Asks the inner policy for the turn's step and remembers that the step
+/// came from there, so an `action_not_run` report of the engine reaches the
+/// inner policy when it proposed the step that did not run.
+async fn inner_step(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+) -> Result<Step, ModelError> {
+    let step = policy.planner_policy.next_step(ctx, recorder).await?;
+    policy.last_step_from_inner = true;
+    Ok(step)
+}
+
 async fn direct_after_drop(
     policy: &mut ReplayPolicy,
     ctx: StepContext<'_>,
@@ -214,7 +230,7 @@ async fn direct_after_drop(
         reason: reason.into(),
     });
     policy.state = None;
-    policy.direct.next_step(ctx, recorder).await
+    inner_step(policy, ctx, recorder).await
 }
 
 fn resolve_pending(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
@@ -293,7 +309,7 @@ async fn fallback(
     });
     let ledger_len = ctx.ledger.lines().len();
     let tick = ctx.tick;
-    let result = policy.direct.next_step(ctx, recorder).await;
+    let result = inner_step(policy, ctx, recorder).await;
     match result {
         Ok(step) => {
             let matched = match &step {

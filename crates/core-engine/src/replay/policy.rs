@@ -42,10 +42,15 @@ pub(crate) struct ReplayState {
 pub struct ReplayPolicy {
     pub(crate) planner: Arc<dyn ChatModel>,
     pub(crate) decider: Arc<dyn Decider>,
-    pub(crate) direct: DirectPolicy,
+    /// The policy that answers whenever the recipe does not: the planner
+    /// questions mid-recipe, the final decision after the recipe ran out,
+    /// and every turn after a drop. `ReplayPolicy::new` fills it with a
+    /// `DirectPolicy`; [`ReplayPolicy::with_planner_policy`] replaces it,
+    /// so `[engine] replay_growing` can hand over to a growing policy.
+    pub(crate) planner_policy: Box<dyn Policy>,
     pub(crate) state: Option<ReplayState>,
-    /// User updates already handled by the replay policy. DirectPolicy keeps
-    /// its own copy for goal restatement after the recipe is dropped.
+    /// User updates already handled by the replay policy. The inner policy
+    /// keeps its own copy for goal restatement after the recipe is dropped.
     pub(crate) updates: Vec<String>,
     /// `[engine] replay_fast_fit`: the cheaper start of `replay::early`.
     pub(crate) fast_fit: bool,
@@ -53,6 +58,11 @@ pub struct ReplayPolicy {
     pub(crate) look_ahead: bool,
     /// The spawned fitting call of the fast start, while it runs.
     pub(crate) fit_task: Option<JoinHandle<Result<early::FitOutcome, ModelError>>>,
+    /// Whether the step the engine got last came from the inner policy.
+    /// The engine reports a step that did not run through
+    /// [`Policy::action_not_run`]; that report must reach the inner policy
+    /// when it proposed the step, and only then.
+    pub(crate) last_step_from_inner: bool,
 }
 
 impl ReplayPolicy {
@@ -72,7 +82,7 @@ impl ReplayPolicy {
             prev_skipped: false,
         });
         Self {
-            direct: DirectPolicy::new(Arc::clone(&planner)),
+            planner_policy: Box::new(DirectPolicy::new(Arc::clone(&planner))),
             planner,
             decider,
             state,
@@ -80,7 +90,20 @@ impl ReplayPolicy {
             fast_fit: false,
             look_ahead: false,
             fit_task: None,
+            last_step_from_inner: false,
         }
+    }
+
+    /// Replaces the policy that answers whenever the recipe does not.
+    /// `[engine] replay_growing` sets this where the hosts build the
+    /// policy: with the option on the inner policy is a growing one, built
+    /// by the same code that builds the growing policy, so the handover
+    /// keeps its conversation. Without a replacement the inner policy is a
+    /// `DirectPolicy`, as before.
+    #[must_use]
+    pub fn with_planner_policy(mut self, policy: Box<dyn Policy>) -> Self {
+        self.planner_policy = policy;
+        self
     }
 
     /// Turns the cheaper replay start on or off. `[engine]
@@ -138,7 +161,10 @@ impl Policy for ReplayPolicy {
     }
 
     fn system_prompt(&self) -> &str {
-        crate::direct::SYSTEM_PROMPT
+        // The instructions belong to the policy that answers the turns the
+        // recipe does not: with a growing inner policy they carry the
+        // option variants the inner policy built.
+        self.planner_policy.system_prompt()
     }
 
     async fn next_step(
@@ -150,17 +176,24 @@ impl Policy for ReplayPolicy {
     }
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
-        self.direct.summarize(lines).await
+        // The ledger compaction belongs to the inner policy: a growing one
+        // must know its ledger changed so its next request starts afresh.
+        self.planner_policy.summarize(lines).await
     }
 
     fn action_not_run(&mut self) {
         // The engine returned a step but did not carry it out: a
-        // confirmation skip or a look-again skip. Go back to the position
-        // before the last advance so the next turn asks for the same step
-        // again. A normal next turn forgets this.
+        // confirmation skip or a look-again skip. When the inner policy
+        // proposed the step it must hear about the skip, so it can go back
+        // like the recipe does below.
+        if self.last_step_from_inner {
+            self.planner_policy.action_not_run();
+        }
         let Some(state) = self.state.as_mut() else {
             return;
         };
+        // Go back to the position before the last advance so the next turn
+        // asks for the same step again. A normal next turn forgets this.
         if let Some(previous) = state.last_advance_from.take() {
             state.next = previous;
         }

@@ -66,6 +66,13 @@ replay_fast_fit = false
 # plain steps to the first one that is clearly on screen.
 # ENGINE_REPLAY_LOOK_AHEAD sets this too.
 replay_look_ahead = false
+# When true, the replay policy answers the turns the recipe does not with a
+# growing conversation instead of the plain direct policy, so the questions
+# after the handover keep their earlier turns. The inner policy is built with
+# the same code that builds the growing policy, so every growing option
+# applies to it as well. ENGINE_REPLAY_GROWING sets this too. With the option
+# off every request stays byte for byte as before.
+replay_growing = false
 # When true, the engine takes one fresh picture right before a click, fill
 # or hover that did not go through the confirmation step, and skips the
 # action when the screen moved in the meantime. ENGINE_LOOK_AGAIN sets

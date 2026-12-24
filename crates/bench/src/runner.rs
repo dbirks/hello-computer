@@ -349,22 +349,7 @@ fn build_policy_for_scenario(
                     .with_one_step_typing(config.engine.one_step_typing),
             ))
         }
-        EnginePolicy::Growing => {
-            // The aim check is optional: without a decider it builds, off.
-            let aim = aim_decider(config, Arc::clone(planner))?;
-            // The senior is optional: an empty `[engine] senior_model`
-            // leaves the policy without one, and the planner drives every
-            // turn.
-            let senior = senior_model(config)?;
-            Ok(Box::new(
-                GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
-                    .with_keep_images(config.engine.keep_images)
-                    .with_type_at_cursor(config.engine.type_at_cursor)
-                    .with_one_step_typing(config.engine.one_step_typing)
-                    .with_valen_aim(aim, config.engine.valen_aim)
-                    .with_senior(senior),
-            ))
-        }
+        EnginePolicy::Growing => Ok(Box::new(growing_policy(planner, config)?)),
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
@@ -378,11 +363,18 @@ fn build_policy_for_scenario(
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
             let recipe = load_recipe(recipes_dir, scenario_id)?;
-            Ok(Box::new(
-                ReplayPolicy::new(Arc::clone(planner), decider, recipe)
-                    .with_fast_fit(config.engine.replay_fast_fit)
-                    .with_look_ahead(config.engine.replay_look_ahead),
-            ))
+            let policy = ReplayPolicy::new(Arc::clone(planner), decider, recipe)
+                .with_fast_fit(config.engine.replay_fast_fit)
+                .with_look_ahead(config.engine.replay_look_ahead);
+            // With `[engine] replay_growing` the turns the recipe does not
+            // go to a growing policy, built by the one function the growing
+            // policy itself uses, so every growing option applies to it.
+            if config.engine.replay_growing {
+                return Ok(Box::new(
+                    policy.with_planner_policy(Box::new(growing_policy(planner, config)?)),
+                ));
+            }
+            Ok(Box::new(policy))
         }
         EnginePolicy::Loops => {
             let decider = decider_from_config(config, Arc::clone(planner))
@@ -394,6 +386,27 @@ fn build_policy_for_scenario(
             )))
         }
     }
+}
+
+/// The growing policy one run uses: the aim check and the senior both
+/// optional, every growing option wired from the config. The replay policy
+/// with `[engine] replay_growing` builds its inner policy with this same
+/// function, so the two can never drift apart.
+fn growing_policy(planner: &Arc<dyn ChatModel>, config: &Config) -> Result<GrowingPolicy> {
+    // The aim check is optional: without a decider it builds, off.
+    let aim = aim_decider(config, Arc::clone(planner))?;
+    // The senior is optional: an empty `[engine] senior_model`
+    // leaves the policy without one, and the planner drives every
+    // turn.
+    let senior = senior_model(config)?;
+    Ok(
+        GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
+            .with_keep_images(config.engine.keep_images)
+            .with_type_at_cursor(config.engine.type_at_cursor)
+            .with_one_step_typing(config.engine.one_step_typing)
+            .with_valen_aim(aim, config.engine.valen_aim)
+            .with_senior(senior),
+    )
 }
 
 /// The decider the direct and growing policies aim with when

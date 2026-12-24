@@ -115,22 +115,7 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                     .with_one_step_typing(config.engine.one_step_typing),
             ))
         }
-        EnginePolicy::Growing => {
-            // The aim check is optional: without a decider it builds, off.
-            let aim = valen_aim_decider(config, &planner)?;
-            // The senior is optional: an empty `[engine] senior_model`
-            // leaves the policy without one, and the planner drives every
-            // turn.
-            let senior = senior_model(config)?;
-            Ok(Box::new(
-                GrowingPolicy::new(planner, config.engine.max_images)
-                    .with_keep_images(config.engine.keep_images)
-                    .with_type_at_cursor(config.engine.type_at_cursor)
-                    .with_one_step_typing(config.engine.one_step_typing)
-                    .with_valen_aim(aim, config.engine.valen_aim)
-                    .with_senior(senior),
-            ))
-        }
+        EnginePolicy::Growing => Ok(Box::new(growing_policy(planner, config)?)),
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
                 anyhow!(
@@ -159,6 +144,23 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
             )))
         }
     }
+}
+
+/// The growing policy one run uses: the aim check and the senior both
+/// optional, every growing option wired from the config.
+fn growing_policy(planner: Arc<dyn ChatModel>, config: &Config) -> Result<GrowingPolicy> {
+    // The aim check is optional: without a decider it builds, off.
+    let aim = valen_aim_decider(config, &planner)?;
+    // The senior is optional: an empty `[engine] senior_model`
+    // leaves the policy without one, and the planner drives every
+    // turn.
+    let senior = senior_model(config)?;
+    Ok(GrowingPolicy::new(planner, config.engine.max_images)
+        .with_keep_images(config.engine.keep_images)
+        .with_type_at_cursor(config.engine.type_at_cursor)
+        .with_one_step_typing(config.engine.one_step_typing)
+        .with_valen_aim(aim, config.engine.valen_aim)
+        .with_senior(senior))
 }
 
 /// The decider the direct and growing policies aim with when
