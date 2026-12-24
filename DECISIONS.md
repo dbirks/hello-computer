@@ -806,3 +806,20 @@ Build 664813a. Siblings and regression with 3 repeats, 72 runs a side, four side
 **Speed with nobody else on the server.** After that the 8 siblings run one at a time, three rounds, `direct`, `growing`, `replay` and `split` in turn. 24 runs each. This gives the time a single user would see. It decides no pass rate.
 
 **E22.** Only the tasks with a form count: mail to somebody, checkout, playlist name, newsletter sign-up. **Kept** when on these `loops` with the rule passes at least as many as `direct` with the rule and is at least 15% shorter.
+
+## 56. Head start (E4) and recipe as a hint (E31): not kept; text that goes nowhere (24 December 2026, 10:50)
+
+Build aa48339, four sides at the same time, siblings and regression, 72 runs a side.
+
+| | Passed | Time against its base | Rule |
+|---|---|---|---|
+| direct | 69 of 72 | | |
+| direct with head start (E4) | **66 of 72** | **-0.8%** (range 7% shorter to 6% longer) | at most 2 fewer, 7% shorter: missed both |
+| growing | **72 of 72** | -4.7% against direct | |
+| growing with a recipe as a hint (E31) | 70 of 72 | **-4.4%** (range 11% shorter to 2% longer) | at most 2 fewer, 10% shorter: missed the time |
+
+**E4, not kept.** It works as built: 498 of 606 early answers were used (82%). Each one can hide about 0.37 s, 184 s in all, 6% of the time. Only 68 s of that arrived. The 108 thrown-away calls are extra work for a busy server, and every call took 3% longer. All 6 failed runs were read: five are the usual faults of `direct` (circles, stopping too early, a promo code nobody asked for), one is described below. None comes from the head start itself.
+
+**E31, not kept.** On the siblings 5.4% shorter, on the same tasks 4.0%. The hint saves about one step in twenty. Its two failures are both the invoice for the accounting team, where the recipe cannot help. Knowing the way hardly makes Mistral faster, because it takes one call per step all the same. That also explains why only `replay` gained much: it leaves the calls out.
+
+**Text that goes nowhere: a fault of ours in every design.** In one run the reply to Alex went out without its text. The log said: filled "reply body" with the text, "Small change". Reproduced in a container: the click lands one pixel to the left of the text field, on the border of the window. The field loses the cursor and the text goes nowhere. The planner aims there because it sees the cursor blinking at the far left. Counted over all recorded runs: 25 of 1,981 fields filled without replacing show no trace on the screen, nearly all of them the reply field, and in most runs the planner noticed. **Repair:** the history now says "The text did not appear on the screen: check where it went." The comparisons already queued run without it, the final ones with it.
