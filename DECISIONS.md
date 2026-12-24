@@ -507,3 +507,17 @@ Times are on tasks that both sides pass.
 **All 6 failures of "both" were looked at.** Each ended at the turn limit of the task, which is the same for every design; none was a crash of ours. Three are the invoice recipe, left in on purpose as the one that does not fit: it uses up most of the turns before Mistral takes over. Two are the most-read stories after a correction, one is a song that was added and then checked over and over.
 
 **E27, the same version once more, on new runs. Why:** it is the best chain so far, and the result is too close to the line to call either way. **Rule, before the run:** `direct` beside replay with both options, siblings with 6 repeats and regression with 3, 96 runs a side. Only these new runs count; the ones above are not added in. Kept when it passes no more than 2 fewer of 96, Valen does at least half of the steps, and the time is at least 25% shorter on siblings and on regression, each counted separately. If it misses again, replay is closed as a design and there is no third try.
+
+## 38. Scrolls at the corner: a fault in every design; shorter waits (E7): rule (24 December 2026, 04:55)
+
+**The fault, found while reading failed runs.** When Mistral only wants to scroll the page it often answers with the spot 0, 0. We took that literally and scrolled with the mouse in the top left corner, on the edge of the browser. In 2,831 recorded runs that was 291 of 2,074 scrolls (14%), in 113 runs with a known task. At least 61% of them moved nothing, against 1% of the other scrolls. It costs a turn each time.
+
+**It did not visibly cost passes.** Runs with such a scroll failed about three times as often, but that is because the hard tasks scroll more. Compared within the same tasks they passed 59 times, where 58.6 would be expected. So this is a small waste of time, not the reason for lost tasks, and it hit all designs alike. No earlier verdict changes.
+
+**Fix:** such a scroll goes to the middle of the screen. It is a repair, not an experiment, and goes into the next build for all designs, `direct` included. Check afterwards: the share of scrolls that move nothing must drop to that of the others. E26 and E27 run on that build, both sides alike.
+
+**Also repaired:** the setting `[planner] effort` was written to the scorecard but never used. All runs so far used "low", the default, so the published numbers are right.
+
+**E7, shorter waits. Why:** after each action we wait a fixed 350 ms and compare two pictures, 0.49 s for every action (1,047 measured), also when the page was finished long before. New: go on as soon as something has changed and three pictures in a row agree; wait as long as today when nothing has changed yet, after Enter, and after a form is sent.
+
+**E7, rule before the first run:** `direct` with it beside `direct` without, siblings and regression, 3 repeats, 72 runs a side. Kept when it passes no more than 2 fewer, the time on tasks both pass is at least 5% shorter, and the share of actions reported as "screen unchanged" goes up by no more than 2 points.
