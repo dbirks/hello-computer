@@ -221,8 +221,24 @@ fn plan(interrupts: &[(u32, &str)]) -> UserPlan {
     }
 }
 
-#[tokio::test]
-async fn interrupts_fire_on_the_first_event_at_or_after_their_tick() {
+/// Ends the simulated session and returns how many corrections were left over.
+async fn finish(
+    events: &broadcast::Sender<SessionEvent>,
+    handle: tokio::task::JoinHandle<u32>,
+) -> u32 {
+    events
+        .send(SessionEvent::Status {
+            status: SessionStatus::Done {
+                message: "done".into(),
+            },
+        })
+        .unwrap();
+    handle.await.unwrap()
+}
+
+/// Feeds one event order to the simulated user and returns the number of
+/// finished actions at the moment the correction arrived.
+async fn actions_before_correction(order: &[SessionEvent]) -> usize {
     let (events, events_rx) = broadcast::channel(16);
     let (commands_tx, mut commands_rx) = mpsc::channel(16);
     let handle = tokio::spawn(play_user(
@@ -230,54 +246,69 @@ async fn interrupts_fire_on_the_first_event_at_or_after_their_tick() {
         events_rx,
         commands_tx,
     ));
-
-    // Tick 1 is too early; nothing is due.
-    events.send(action_exec(1)).unwrap();
-    assert!(commands_rx.try_recv().is_err());
-    // A planner response at tick 2 is enough to fire the interrupt.
-    events.send(planner_response(2)).unwrap();
-    assert!(matches!(
-        commands_rx.recv().await,
-        Some(SessionCommand::Correct { text }) if text == "send it to Alex"
-    ));
-    events
-        .send(SessionEvent::Status {
-            status: SessionStatus::Done {
-                message: "done".into(),
-            },
-        })
-        .unwrap();
-    assert_eq!(handle.await.unwrap(), 0);
+    let mut actions = 0;
+    let mut arrived = None;
+    for event in order {
+        if matches!(
+            event,
+            SessionEvent::Trace {
+                event: TraceEvent::ActionExec { .. }
+            }
+        ) {
+            actions += 1;
+        }
+        events.send(event.clone()).unwrap();
+        // Let the simulated user read this event before the next one.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        if arrived.is_none() && commands_rx.try_recv().is_ok() {
+            arrived = Some(actions);
+        }
+    }
+    assert_eq!(finish(&events, handle).await, 0);
+    arrived.unwrap()
 }
 
 #[tokio::test]
-async fn a_skipped_tick_still_delivers_every_due_interrupt() {
+async fn a_correction_arrives_after_the_same_action_for_every_policy() {
+    // One model call per step: the response comes before its action.
+    let direct = [
+        planner_response(0),
+        action_exec(0),
+        planner_response(1),
+        action_exec(1),
+        planner_response(2),
+        action_exec(2),
+    ];
+    // Chains act while the response is still arriving.
+    let chain = [
+        action_exec(0),
+        planner_response(0),
+        action_exec(1),
+        planner_response(1),
+        action_exec(2),
+        planner_response(2),
+    ];
+    assert_eq!(actions_before_correction(&direct).await, 2);
+    assert_eq!(actions_before_correction(&chain).await, 2);
+}
+
+#[tokio::test]
+async fn corrections_that_are_due_together_arrive_oldest_first() {
     let (events, events_rx) = broadcast::channel(16);
     let (commands_tx, mut commands_rx) = mpsc::channel(16);
     let handle = tokio::spawn(play_user(
-        plan(&[(1, "first"), (3, "second")]),
+        plan(&[(0, "first"), (1, "second")]),
         events_rx,
         commands_tx,
     ));
-
-    // The engine jumps from tick 0 to tick 4; both interrupts are due at once.
-    events.send(action_exec(4)).unwrap();
-    let mut received = Vec::new();
-    for _ in 0..2 {
+    events.send(action_exec(0)).unwrap();
+    for expected in ["first", "second"] {
         match commands_rx.recv().await {
-            Some(SessionCommand::Correct { text }) => received.push(text),
-            other => panic!("expected corrections, got {other:?}"),
+            Some(SessionCommand::Correct { text }) => assert_eq!(text, expected),
+            other => panic!("expected a correction, got {other:?}"),
         }
     }
-    assert_eq!(received, vec!["first", "second"]);
-    events
-        .send(SessionEvent::Status {
-            status: SessionStatus::Done {
-                message: "done".into(),
-            },
-        })
-        .unwrap();
-    assert_eq!(handle.await.unwrap(), 0);
+    assert_eq!(finish(&events, handle).await, 0);
 }
 
 #[tokio::test]
@@ -285,17 +316,8 @@ async fn interrupts_never_delivered_are_counted() {
     let (events, events_rx) = broadcast::channel(16);
     let (commands_tx, mut commands_rx) = mpsc::channel(16);
     let handle = tokio::spawn(play_user(plan(&[(5, "too late")]), events_rx, commands_tx));
-
-    // The run ends at tick 2; the interrupt never fires.
-    events.send(action_exec(2)).unwrap();
-    events
-        .send(SessionEvent::Status {
-            status: SessionStatus::Done {
-                message: "done".into(),
-            },
-        })
-        .unwrap();
-    assert_eq!(handle.await.unwrap(), 1);
+    events.send(action_exec(0)).unwrap();
+    assert_eq!(finish(&events, handle).await, 1);
     assert!(commands_rx.try_recv().is_err());
 }
 

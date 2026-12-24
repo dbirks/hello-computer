@@ -48,6 +48,8 @@ Tokens per target is (prompt + completion) tokens divided by scored targets.
 The qwen error is a server-side 502 ("the selected contributor is unavailable")
 on one music page, not a model failure; only 429s are retried.
 
+**The latencies are not comparable between models.** The test asks many questions about the same picture, and Mistral's server had 86% of its prompt tokens cached. Qwen4's had none.
+
 ## What each model gets wrong
 
 **mistral-5-nano-95b-a7b** located 368 of 374 targets and its six misses are

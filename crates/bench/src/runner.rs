@@ -331,7 +331,7 @@ async fn play_user(
         approved,
         mut interrupts,
     } = plan;
-    let mut seen_tick = 0u32;
+    let mut actions_done = 0u32;
     loop {
         match events.recv().await {
             Err(broadcast::error::RecvError::Closed) => break,
@@ -348,16 +348,14 @@ async fn play_user(
                 }
             }
             Ok(SessionEvent::Trace {
-                event: TraceEvent::ActionExec { tick, .. },
-            })
-            | Ok(SessionEvent::Trace {
-                event: TraceEvent::PlannerResponse { tick, .. },
+                event: TraceEvent::ActionExec { .. },
             }) => {
-                seen_tick = seen_tick.max(tick);
-                // Every interrupt whose tick has been reached is due now, oldest
-                // first, so a skipped or fast tick cannot swallow one.
+                // Only finished actions count. Model responses must not: one
+                // policy reports its response before acting and another after,
+                // so the same user would speak one action later to the second.
+                actions_done += 1;
                 let due: Vec<u32> = interrupts
-                    .range(..=seen_tick)
+                    .range(..=actions_done)
                     .map(|(after, _)| *after)
                     .collect();
                 for after in due {

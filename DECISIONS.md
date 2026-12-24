@@ -287,3 +287,17 @@ Experiment 4 tried a note for returning screens and failed too. Telling this mod
 Experiment 10b passed 84 of 96 against 88 for main, and took 28.5 s against 28.1 s on the common tasks. A call took 2.1 s instead of 2.2 s. The 17% found in 60 paired calls did not show in real runs. It fails both parts of its rule.
 
 After seventeen experiments the loop ends, for the reasons in `evals/hillclimb/audits/iter_17.md`: the tuned tasks are nearly used up and the unseen tasks no longer improve. The version on main is final for this round. As the baseline in six full sets it passed 262 of 288 runs (91%).
+
+## 21. Three corrections to the first round (24 December 2026, 01:30)
+
+The owner asked why the decision model did not win. Going back through the 192 raw runs of section 17 and testing the live servers showed three mistakes of ours.
+
+1. **The chain comparison was partly unfair.** The simulated user spoke when it saw a model response *or* an action. `direct` reports its response before acting, chains after, so in `mail-send-q4-then-redirect` the chains heard the correction one action later in all 6 runs. In 3 of them the email had already gone out. Without the two tasks that have a correction it is 80 against 71 of 84. The verdict stays, the size of the gap does not. The user now speaks after a number of finished actions.
+2. **The prompt cache was written off too early (section 6).** A growing conversation reuses 82 to 84% of the prompt by the fifth turn, and the calls took about as long as now. It was never scored on tasks. It will be (E5).
+3. **The thinking level does nothing.** `[planner] effort` is never read by the engine, and the server ignores the level anyway: low, minimal and none all give about 120 thinking tokens, 16 calls each. Five other switches did not help either.
+
+**Also corrected:** the grounding table compared Mistral with 86% of its prompt cached against Qwen4 with none. On agent-shaped requests with nothing cached, Mistral takes 1.2 to 1.5 s and Qwen4 2.0 s, 10 calls each.
+
+**Of the 19 chain failures, 2 clearly come from a step that Valen approved.** Most of the others are Mistral's own choices. Valen's confidence limit was a little strict: of 54 stops for low confidence, Mistral then clicked the same place in 13.
+
+**Second opinion, Gemini 4 Neon.** Taken: saved steps are the most promising chain, because they cost no planning; small loops owned by code (a new idea, E2); report per task; more unseen tasks. Rejected: putting the thinking level first, since it has no effect; and dropping "Valen drives by itself" without a trial, since it is the owner's main question. It gets a cheap one with a clear limit.

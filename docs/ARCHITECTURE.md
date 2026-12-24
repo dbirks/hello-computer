@@ -132,7 +132,7 @@ options = {}                 # passed to initialState
 expect = "done"              # or "needs_user", or "any" when both endings are reasonable
 
 [[interrupts]]
-after_tick = 3
+after_tick = 3               # once this many actions have finished
 text = "Actually, send that to Alex instead"
 
 [[checks]]

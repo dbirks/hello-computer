@@ -1,6 +1,6 @@
 # Status
 
-As of 23 December 2026, 23:20. All work is on `main`.
+As of 24 December 2026. All work is on `main`. The next round of experiments is planned in [docs/GOAL.md](docs/GOAL.md).
 
 hello-computer controls a Linux desktop from a goal in words, typed or spoken. It works well on simple tasks in the test sandbox, and less well on tasks it has not been tuned on. **It has never run on a real desktop.** It is not ready to be left alone with real email or real money.
 
@@ -30,6 +30,8 @@ You asked which is faster: Mistral planning several steps that Valen checks one 
 | Time on tasks both pass | 28.3 s | 26.7 s |
 | Total time | 2,703 s | 2,747 s |
 
+**Correction, 24 December: this comparison was partly unfair.** In the two tasks where the user changes their mind, the test spoke one action later to the chains in one of them, which may have cost them up to three passes. Without those two tasks it is 80 against 71 of 84, so the order stays the same. The test is fixed and will be repeated. Both arms also shared the server, which made every call slower than it is alone.
+
 **Mistral every step is the default.** A Valen check takes 0.37 s against 2.1 s, but writing the plan costs most of that again. Chains win on long forms (checkout 49 s instead of 60 s). They lose when a new page holds a surprise: Valen can confirm what Mistral expected, not what Mistral did not think of. To use chains, set `policy = "split"` under `[engine]` and `kind = "valen"` under `[decider]` in `config.toml`.
 
 ## Models
@@ -39,6 +41,8 @@ You asked which is faster: Mistral planning several steps that Valen checks one 
 | Valen Decision 1.5 9B | 98.7% | 226 ms |
 | Mistral 5 Nano | 98.4% | 749 ms |
 | Qwen4 35B | 78.1% | 1,426 ms |
+
+The times are not a fair race: 86% of Mistral's prompt was already cached in this test, and none of Qwen4's. On agent-shaped requests with nothing cached, Mistral takes 1.2 to 1.5 s and Qwen4 about 2.0 s.
 
 Voice (AmphionLive) works live from start to finish: spoken request, correction, stop, and ignoring "don't stop" (42 of 42 test clips). Work starts about 0.2 s after you finish speaking, and stops about 0.5 s after the word "stop". A correction spoken just after a task has ended worked in 4 of 5 tries; the fifth sent an empty reply. Details: [docs/voice.md](docs/voice.md).
 
@@ -88,7 +92,7 @@ The final version failed 26 of those 288 regression runs.
 [Audit 2](evals/hillclimb/audits/iter_17.md), after seventeen experiments:
 
 - **Prompt:** 316 tokens (limit 900). No words from the test sites.
-- **Prompt cache: about 2 to 5% reused, against a target of 70%. Not met.** This server reuses a prompt only when the next one continues it in full, and we send only the newest screenshot.
+- **Prompt cache: about 2 to 5% reused, against a target of 70%. Not met.** This server reuses a prompt when the next one continues it, and we rebuild ours around a new screenshot every turn. A growing conversation reached over 80% in a trial on 24 December; whether it passes as many tasks is experiment E5.
 - **Simplified:** the engine loop went from 1,084 to 251 lines. A shorter answer format was tried twice and rejected.
 - **Overfitting:** yes, partly; see Results.
 
