@@ -607,3 +607,26 @@ Rule of section 37, only new runs. Build 891fc55, both sides at the same time, s
 **Part of the difference in passes is luck of timing.** Of the five failures of `direct` on these siblings, four were the news bar that slides in just before the click (E21). Replay did not meet it once in these runs, probably because it clicks sooner after its picture.
 
 **Correction to section 41: E21 is not rare.** I had put it last because it was seen in 3 of 130 runs. Counted again with tonight's runs: 10 of 65 runs of the sibling newsletter task failed that way, and nothing else failed there. It goes back into the queue, right after Qwen4.
+
+## 44. Real desktop programs (E16): a fault that destroys documents; typing at the cursor (E30): rule (24 December 2026, 06:45)
+
+**The check.** Eight tasks in a text editor (Mousepad) and a file manager (PCManFM), 3 repeats, `direct`, build a58dd48. Until now every score came from four web pages of our own.
+
+| Planner | Passed | Mean time |
+|---|---|---|
+| Mistral | 20 of 24 | 41 s |
+| Qwen4 | 13 of 24 | 42 s |
+
+**It works in programs it was never tuned on.** Making folders, moving, renaming and deleting files, and writing notes passed in every Mistral run.
+
+**But twice in three runs it destroyed a note.** The task was to correct a phone number. In the run that was read step by step, Mistral selected exactly that line, then typed the new one. Our "type" action always clicks first, which loses the selection, and with "replace" it presses select-all. The whole note became one line, and was saved. **The plan was right and our tool was wrong.** The agent has no way at all to type over a selection. In web pages this never showed, because each field holds one line there.
+
+**The other two failures are my task's fault:** "copy its second line", in a note whose first line is a heading. Mistral took the second quote. The task now names the line.
+
+**Qwen4 fails for other reasons:** it runs out of turns while selecting files, and twice a run ended because its answer was not a valid action.
+
+**E30, repair: typing at the cursor.** With x 0 and y 0, "type" writes where the cursor is or over the selection, without a click. The prompt says so, and that "replace" deletes a whole document. A safety net in code covers the case from the recorded run: directly after a selection nothing more is selected. It changes the prompt, so it needs a test.
+
+**E30, rule before the first run:** Mistral, `direct` with and without it. The 8 desktop tasks with 6 repeats, 48 runs a side, and siblings and regression with 3, 72 a side. Kept when no run destroys text it was not asked to change, it passes no fewer desktop tasks, and no more than 2 fewer of the 72. If documents are still destroyed with it, "replace" is switched off for fields with more than one line, whatever that costs.
+
+**E21, first half of its rule met:** the newsletter task with 24 runs a side, only counting passes. With the second look 24 of 24 and no article opened by accident, without it 22 of 24 and two accidents. The time on all tasks is measured next.
