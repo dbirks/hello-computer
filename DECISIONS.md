@@ -438,3 +438,32 @@ It hardly ever ends too early, but it recognises fewer than half of the finished
 **E23, what is built.** (a) Trust such a spot. (b) When the current step is not on the screen, Valen checks the next three steps in one call and goes on with the first one that is clearly there; steps that are skipped must not type anything or be risky. Risky steps still always go to Mistral and the user.
 
 **E23, rule before the first run:** beside replay with E19, siblings and regression, 3 repeats: kept when it passes no more than 2 fewer of 72, at least a third fewer handovers in the middle of a run, and the time is at least 5% shorter. After that, replay with everything kept is judged against `direct` by section 24.
+
+## 34. Review after eight decided experiments, with a second opinion (24 December 2026, 04:06)
+
+**Where we are.** Dropped: E3, E10, E11, E18, E20. Not kept as they are: E1 and E2. The growing conversation (E5) is still being measured. No chain has beaten `direct` yet. The nearest is replay: as many passes, 5 to 21% faster.
+
+**Is this still the right approach?** Partly. Replay is worth one more round, because its costs are now known one by one and the fixes are built or being built. After that no more polishing: if it misses the rule again, it stays an option for repeated tasks. More weight goes to calls that can be saved without a saved recipe.
+
+**Second opinion, Gemini 4 Neon.** Taken:
+- Steps on things that are already visible, named together in one answer. It becomes E24, before the other new ideas.
+- Judge the winner against the *improved* `direct`, not only against the old one.
+- Speed changes and safety checks are not mixed in one comparison.
+- Smaller pictures (E15) move forward.
+- 72 runs cannot prove "no fewer passes". 64 against 68 can be luck. Every verdict says so, and the final comparison uses the unseen sets.
+
+Rejected:
+- Dropping the head start: it is built, and one run decides it.
+- Dropping the check for bare names as "overfitting": 4 of the 8 failed runs of the last comparison were mails to a bare name, and sending to a wrong address is the kind of mistake an agent must not make. The unseen tasks will show whether it helps elsewhere.
+- Dropping the second look: the case is real, but it stays behind the speed experiments.
+- Less thinking on easy steps: the server ignores every switch we tried (E6).
+
+## 35. Several visible steps in one answer (E24), and an announced end (E25): rules (24 December 2026, 04:06)
+
+**Measured first.** [Script](evals/offline/visible_next_check.py), passed runs of `direct`: in 258 of 1147 steps after the first (22%) the target was already on the screen, unchanged, when the step before was decided. That is the most E24 can save, about 15% of the time. No answer from a model is needed to check it: code compares the picture around the spot.
+
+**E24.** Mistral may add up to three more steps on things that are visible now. Code carries each one out only when the picture around its spot is still the same, the step is not risky, and the step before did what it should. Otherwise the rest is thrown away and Mistral is asked as usual.
+
+**E25.** With the step that should finish the task, Mistral names what will be visible when it worked, such as a message "sent". Valen checks that one thing. If it is clearly there, the run ends without another call. This is a narrower question than in E20, which failed.
+
+**Rule, each by itself beside `direct`, siblings and regression, 3 repeats:** kept when it passes no more than 2 fewer of 72 and the time on tasks both pass is at least 8% shorter. For E25 also: no run ends as done that was not done and in which Valen's yes was wrong, beyond 1 of 72.
