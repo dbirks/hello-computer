@@ -21,7 +21,7 @@ use crate::{
 #[macro_export]
 macro_rules! planner_instructions {
     () => {
-        r#"You operate a Linux desktop for a user. Each turn you see the goal, what has happened so far, and one current screenshot. Choose the single next action. Leave out fields that do not apply to it.
+        r#"You operate a Linux desktop for a user. Each turn you see the goal, what has happened so far, and one current screenshot. Choose the single next action.
 
 - Judge from the screenshot, not from what you expected to happen.
 - If something covers what you need, such as a cookie banner or popup, deal with it first.
@@ -222,33 +222,30 @@ pub(crate) fn duration_millis(duration: std::time::Duration) -> u64 {
 // early it described the state before the action and went stale on the
 // next turn.
 //
-// Only `seen`, `action`, `target` and `risky` stay required: every other
-// field applies to some actions only, and the parser reads a missing one
-// as today's neutral value, so the answer can leave it out. A risky action
-// without `why_risky` still parses as risky, so the engine asks for the
-// confirmation with its generic text; a point action without x or y is an
-// error in the parser, never (0, 0).
+// `seen`, `action`, `target`, `x`, `y`, `progress` and `risky` stay
+// required. Experiment 10 left `progress` and `x`/`y` out and the model
+// stopped writing the note and sent risky clicks without a point, so
+// requiring them keeps the agent's memory and its aim. `text`, `replace`,
+// `submit`, `amount` and `why_risky` apply to some actions only, so the
+// schema leaves them out and the parser reads a missing one as today's
+// neutral value. A risky action without `why_risky` still parses as risky,
+// so the engine asks for the confirmation with its generic text; a point
+// action without x or y is an error in the parser, never (0, 0).
 pub(crate) fn next_action_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
             "seen": {
                 "type": "string",
-                "description": "In at most 15 words: what the screen shows and whether the last action worked."
+                "description": "One sentence on what the screen shows and whether the last action worked."
             },
             "action": {
                 "type": "string",
                 "enum": ["click", "double_click", "right_click", "hover", "type", "key", "scroll_down", "scroll_up", "wait", "done", "ask_user"]
             },
             "target": { "type": "string" },
-            "x": {
-                "type": "integer",
-                "description": "Only for click, double_click, right_click, hover, type, scroll_down or scroll_up; leave out otherwise."
-            },
-            "y": {
-                "type": "integer",
-                "description": "Only for click, double_click, right_click, hover, type, scroll_down or scroll_up; leave out otherwise."
-            },
+            "x": { "type": "integer" },
+            "y": { "type": "integer" },
             "text": {
                 "type": "string",
                 "description": "Only for type, key, done or ask_user: text to type, a key combination, a final message, or a question. Leave out otherwise."
@@ -272,10 +269,10 @@ pub(crate) fn next_action_schema() -> Value {
             "risky": { "type": "boolean" },
             "progress": {
                 "type": "string",
-                "description": "Only when there is a new fact worth remembering after this action; leave out otherwise."
+                "description": "A new fact worth remembering after this action, or empty."
             }
         },
-        "required": ["seen", "action", "target", "risky"],
+        "required": ["seen", "action", "target", "x", "y", "progress", "risky"],
         "additionalProperties": false
     })
 }
@@ -284,15 +281,13 @@ pub(crate) fn next_action_schema() -> Value {
 #[serde(deny_unknown_fields)]
 struct NextAction {
     seen: String,
-    // The schema leaves progress out for actions without a new fact: a
-    // missing note reads as "no note", as an empty one did.
-    #[serde(default)]
     progress: String,
     action: ActionKind,
     target: String,
-    // Only the actions that act at a point carry x and y. A missing pair
-    // makes the parser error on those actions below; it never falls back
-    // to (0, 0), which would click the top-left corner.
+    // The schema requires x and y on every answer. The parser still reads
+    // them as optional, so a point action missing one reports the error
+    // below; it never falls back to (0, 0), which would click the top-left
+    // corner.
     #[serde(default)]
     x: Option<i64>,
     #[serde(default)]
@@ -588,25 +583,33 @@ mod tests {
     }
 
     #[test]
-    fn the_schema_requires_only_the_core_fields() {
+    fn the_schema_requires_the_fields_every_answer_carries() {
         let schema = next_action_schema();
         let required = schema["required"].as_array().unwrap();
         let required: Vec<&str> = required
             .iter()
             .map(|value| value.as_str().unwrap_or_default())
             .collect();
-        // Only the fields every answer carries stay required; the rest are
+        // Every answer carries these seven; the fill fields (text, replace,
+        // submit, amount, why_risky) apply to some actions only and stay
         // optional so the model can leave them out.
-        assert_eq!(required, ["seen", "action", "target", "risky"]);
-        let description = schema["properties"]["why_risky"]["description"]
+        assert_eq!(
+            required,
+            ["seen", "action", "target", "x", "y", "progress", "risky"]
+        );
+        let why_risky = schema["properties"]["why_risky"]["description"]
             .as_str()
             .unwrap_or_default();
-        assert!(description.contains("recipient"), "{description}");
-        assert!(description.contains("Leave out otherwise"), "{description}");
+        assert!(why_risky.contains("recipient"), "{why_risky}");
+        assert!(why_risky.contains("Leave out otherwise"), "{why_risky}");
         let seen = schema["properties"]["seen"]["description"]
             .as_str()
             .unwrap_or_default();
-        assert!(seen.contains("15 words"), "{seen}");
+        assert!(seen.contains("One sentence"), "{seen}");
+        let progress = schema["properties"]["progress"]["description"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(progress.contains("worth remembering"), "{progress}");
     }
 
     #[test]
@@ -673,10 +676,11 @@ mod tests {
 
     #[test]
     fn optional_fields_read_as_their_neutral_values() {
-        // An answer that carries only the required fields parses: no note,
-        // no fill flags, no reason sentence.
+        // An answer that carries only the required fields parses: an empty
+        // note, no fill flags, no reason sentence.
         let value = json!({
             "seen": "screen sentence",
+            "progress": "",
             "action": "click",
             "target": "target",
             "x": 100,
@@ -698,7 +702,7 @@ mod tests {
                 why_risky: String::new(),
             }
         );
-        // A missing progress is no note; a present one still is.
+        // An empty progress is no note; a present one still is.
         let value = json!({
             "seen": "screen sentence",
             "action": "wait",

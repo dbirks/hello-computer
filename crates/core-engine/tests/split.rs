@@ -2001,10 +2001,10 @@ const DIRECT_PROMPT: &str = r#"You operate a Linux desktop for a user. Each turn
 
 - Judge from the screenshot, not from what you expected to happen.
 - If something covers what you need, such as a cookie banner or popup, deal with it first.
-- "type" fills a text field: x and y point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
+- "type" fills a text field: point at it and "text" is typed there. "replace" clears the old text first; "submit" presses Enter after.
 - Some controls appear only when the pointer is over their row or card. Hover to reveal them.
 - If an action did not work, try a different way instead of repeating it.
-- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only for something only the user can know or decide. Details like an address, name, amount or password come from the goal or screen, never a guess; if missing, look first and use "ask_user" only if you cannot find it.
+- Use "done" only when the screenshot shows the goal is met. Use "ask_user" only when something only the user can know or decide is missing; look for details like an address, name, amount or password in the goal or screen first, never guess them, and ask only if you cannot find them.
 - Mark "risky" when the action sends, deletes, pays for or submits something that is hard to undo.
 - For "scroll_down" or "scroll_up", "amount" is notches; one notch is about 120 pixels, so 1 or 2 suits a short list and 8 to 10 a long page.
 
@@ -2028,23 +2028,23 @@ fn direct_schema() -> Value {
             "y": { "type": "integer" },
             "text": {
                 "type": "string",
-                "description": "Text to type, a key combination, a final message, or a question."
+                "description": "Only for type, key, done or ask_user: text to type, a key combination, a final message, or a question. Leave out otherwise."
             },
             "replace": {
                 "type": "boolean",
-                "description": "For type only: select and clear the field's old text before typing. False for every other action."
+                "description": "For type only: select and clear the field's old text before typing. Leave out for every other action."
             },
             "submit": {
                 "type": "boolean",
-                "description": "For type only: press Enter after the text is typed. False for every other action."
+                "description": "For type only: press Enter after the text is typed. Leave out for every other action."
             },
             "amount": {
                 "type": "integer",
-                "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+                "description": "Only for scroll_down or scroll_up: notches to move, 1 to 15. Leave out otherwise."
             },
             "why_risky": {
                 "type": "string",
-                "description": "For a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Otherwise empty."
+                "description": "Only for a risky action: one sentence saying exactly what will happen, with the recipient, amount or item. Leave out otherwise."
             },
             "risky": { "type": "boolean" },
             "progress": {
@@ -2052,7 +2052,7 @@ fn direct_schema() -> Value {
                 "description": "A new fact worth remembering after this action, or empty."
             }
         },
-        "required": ["seen", "action", "target", "x", "y", "text", "replace", "submit", "amount", "why_risky", "risky", "progress"],
+        "required": ["seen", "action", "target", "x", "y", "progress", "risky"],
         "additionalProperties": false
     })
 }
@@ -2113,23 +2113,23 @@ fn split_schema_expected() -> Value {
                 "target": target,
                 "text": {
                     "type": "string",
-                    "description": "Text to type, a key combination, a final message, or a question."
+                    "description": "Only for type, key, done or ask_user: text to type, a key combination, a final message, or a question. Leave out otherwise."
                 },
                 "replace": {
                     "type": "boolean",
-                    "description": "For type only: select and clear the field's old text before typing. False for every other action."
+                    "description": "For type only: select and clear the field's old text before typing. Leave out for every other action."
                 },
                 "submit": {
                     "type": "boolean",
-                    "description": "For type only: press Enter after the text is typed. False for every other action."
+                    "description": "For type only: press Enter after the text is typed. Leave out for every other action."
                 },
                 "amount": {
                     "type": "integer",
-                    "description": "Notches to move for scroll_down or scroll_up, 1 to 15, and 0 for every other action."
+                    "description": "Only for scroll_down or scroll_up: notches to move, 1 to 15. Leave out otherwise."
                 },
                 "risky": { "type": "boolean" }
             },
-            "required": ["expect", "action", "target", "text", "replace", "submit", "amount", "risky"],
+            "required": ["expect", "action", "target", "risky"],
             "additionalProperties": false
         }
     });
@@ -2364,6 +2364,23 @@ const FOLLOW_UP_ORDER: [&str; 8] = [
 /// action and its target.
 const ALTERNATIVE_ORDER: [&str; 3] = ["when", "action", "target"];
 
+/// The fields each level keeps required. The top-level answer carries the
+/// direct schema's seven plus `otherwise` and `then`; a follow-up carries
+/// `expect`, the action, its target and the risk flag. The fill fields
+/// (text, replace, submit, amount) are properties but no longer required.
+const TOP_LEVEL_REQUIRED: [&str; 9] = [
+    "seen",
+    "action",
+    "target",
+    "x",
+    "y",
+    "progress",
+    "risky",
+    "otherwise",
+    "then",
+];
+const FOLLOW_UP_REQUIRED: [&str; 4] = ["expect", "action", "target", "risky"];
+
 /// The split request body's order, checked in the serialised text rather
 /// than the `Value`: `seen` first, `otherwise` before `then`, and `then`
 /// last; inside each item the gate leads — `expect` for a follow-up,
@@ -2430,10 +2447,11 @@ async fn the_split_request_body_writes_seen_first_and_then_last() {
         );
         written_at = at;
     }
-    // Each level's `required` list matches its property order: the
+    // Each level's `required` list is located by its position: the
     // alternative's is the first list after its `items` marker, the
     // follow-up's the first list after `then`'s marker, and the top-level
-    // one the last, after every nested object.
+    // one the last, after every nested object. The fill fields are no
+    // longer required, so these lists are shorter than the property orders.
     assert_eq!(
         required_fields_from(&body, alt_items),
         ALTERNATIVE_ORDER,
@@ -2441,13 +2459,13 @@ async fn the_split_request_body_writes_seen_first_and_then_last() {
     );
     assert_eq!(
         required_fields_from(&body, follow_items),
-        FOLLOW_UP_ORDER,
+        FOLLOW_UP_REQUIRED,
         "the follow-up required list"
     );
     let last_list = body.rfind("\"required\":[").unwrap();
     assert_eq!(
         required_fields_from(&body, last_list),
-        TOP_LEVEL_ORDER,
+        TOP_LEVEL_REQUIRED,
         "the top-level required list"
     );
 }

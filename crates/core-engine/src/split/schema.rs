@@ -54,17 +54,16 @@ pub(crate) const ALTERNATIVE_ACTIONS: [&str; 6] = [
     "scroll_up",
 ];
 
-/// Every key a top-level answer must carry. `amount`, `replace`, `submit`
-/// and `why_risky` stay out on purpose: the parser fills a default in when
-/// they are missing, so prose answers may omit them.
-const TOP_LEVEL_FIELDS: [&str; 10] = [
+/// Every key a top-level answer must carry. `text`, `amount`, `replace`,
+/// `submit` and `why_risky` stay out on purpose: the parser fills a
+/// default in when they are missing, so prose answers may omit them.
+const TOP_LEVEL_FIELDS: [&str; 9] = [
     "seen",
     "progress",
     "action",
     "target",
     "x",
     "y",
-    "text",
     "risky",
     "then",
     "otherwise",

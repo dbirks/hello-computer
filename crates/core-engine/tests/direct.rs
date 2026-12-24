@@ -181,14 +181,17 @@ async fn maps_every_action_and_builds_strict_request() {
     let (name, schema) = request.schema.as_ref().unwrap();
     assert_eq!(name, "next_action");
     assert_eq!(schema["additionalProperties"], false);
-    // Only the fields every answer carries stay required; the fields that
-    // apply to some actions only are optional.
+    // Every answer carries these seven; the fields that apply to some
+    // actions only are optional.
     let required = schema["required"].as_array().unwrap();
     let required: Vec<&str> = required
         .iter()
         .map(|value| value.as_str().unwrap_or_default())
         .collect();
-    assert_eq!(required, ["seen", "action", "target", "risky"]);
+    assert_eq!(
+        required,
+        ["seen", "action", "target", "x", "y", "progress", "risky"]
+    );
     assert_eq!(schema["properties"]["amount"]["type"], "integer");
     assert_eq!(schema["properties"]["replace"]["type"], "boolean");
     assert_eq!(schema["properties"]["submit"]["type"], "boolean");
@@ -230,7 +233,7 @@ const FIELD_ORDER: [&str; 12] = [
 
 /// The fields the schema keeps required: every answer carries them; the
 /// fields that apply to some actions only are optional.
-const REQUIRED_FIELDS: [&str; 4] = ["seen", "action", "target", "risky"];
+const REQUIRED_FIELDS: [&str; 7] = ["seen", "action", "target", "x", "y", "progress", "risky"];
 
 #[tokio::test]
 async fn the_request_body_writes_the_answer_fields_in_order() {
@@ -484,9 +487,9 @@ async fn malformed_key_and_empty_type_are_bad_responses() {
 
 #[tokio::test]
 async fn a_click_without_coordinates_is_a_bad_response() {
-    // SAFETY: the schema leaves x and y out for actions that do not use
-    // them, so a click that drops them must stay an error: the parser may
-    // never guess (0, 0) and click the top-left corner.
+    // SAFETY: the schema requires x and y on every answer, but a click that
+    // drops them must stay an error: the parser may never guess (0, 0) and
+    // click the top-left corner.
     let mut value = answer("click", "");
     value.as_object_mut().unwrap().remove("x");
     value.as_object_mut().unwrap().remove("y");
