@@ -1042,3 +1042,5 @@ The 8 siblings one at a time, three rounds, 24 runs a side, build 664813a, 16:39
 
 **E40, rule before its first run.** The conversation keeps all its text, but holds at most 4 pictures; at the limit all but the newest are taken out. Beside `growing` with 8, 20 and 40 pictures, same tasks as E34b (114 runs a side), then the siblings one at a time, three rounds, with `direct`. **Kept** in place of 8 pictures when it passes no more than 2 of 114 fewer and is at least 5% shorter on tasks both pass, or passes at least 4 more of 66 hard and long ones and takes at most 5% longer. In both cases it must not be longer than `growing` with 8 when running alone.
 **Also for E34b:** 20 or 40 pictures are only kept when they take at most 5% longer than 8 when running alone as well.
+
+**Built, build aab7351.** This is the branch `exp/r2-final`: the six rejected experiments are out of the code, the rest behaves the same with every option off. In a trial run the prompt shrank to 2,700 to 4,500 tokens at each removal, and both tasks passed. E30, E34b, E36, E38 and E40 all run on this build.
