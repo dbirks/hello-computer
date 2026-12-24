@@ -874,3 +874,24 @@ All five failed runs were read, and all are the invoice for "accounting". On the
 **Idea or fault of ours?** The idea. Both missed mails took the same way: type the name, press Enter **as a step of its own**, send. The rule takes that Enter for "address picked", as we had written it. In the mail app Enter picks a suggestion if there is one, and otherwise turns the bare name into a recipient. Code alone cannot see the difference. Over all recorded runs, 9 of 18 mails to a bare name came after an Enter, so the rule could only ever catch half.
 
 **What follows.** The option stays off. The comparisons in section 55 that use it (E22) run as planned: there both sides have it. New idea **E10c**: at that Enter, Valen looks whether a suggestion with an address is on the screen. That is a question about seeing, not about the goal, and those are the ones Valen answers well.
+
+## 60. Second look before a click, with late bars (E21b): kept; Valen sees suggestions (E10c offline) (24 December 2026, 12:11)
+
+**E21b, rule of section 51.** `growing` with and without the second look, build 54b50fb, all four sides at the same time. A wrong click is an action in the app's own log that the known solution does not touch (`evals/offline/wrong_clicks.py`).
+
+| | Asked | Without | With |
+|---|---|---|---|
+| Wrong clicks, 48 runs with late bars | at least a third fewer | 14 in 6 runs | **1 in 1 run** |
+| Passes, late bars | no fewer | 42 of 48 | **48 of 48** |
+| Time, ordinary tasks (48 runs a side) | at most 3% more | | **+0.2%** (range 6% shorter to 7% longer) |
+| Passes, ordinary tasks | not in the rule | 48 of 48 | 47 of 48 |
+
+**Kept.** With E21 (section 45) this is the second set that agrees. It costs one extra picture before a click and no model call.
+
+**What it does not show.** The whole difference comes from one task, the reply to Alex: 0 of 6 against 6 of 6. All six failed runs were read: each time the bar moved the list between picture and click, and somebody else's mail opened. In the other seven tasks the bar did no harm, because the targets there are large or lie elsewhere. The tasks are made for this danger; on ordinary pages it is rare.
+
+One of the six runs also lost its text twice beside the field (section 56), a second case of that fault.
+
+**E10c, offline.** 60 pictures of the mail app with a typed name, 32 with a list of suggestions and 28 without. Valen was asked whether a list is open: **0 of 60 wrong** (at most 3 were allowed), lowest "yes" 0.98, highest "no" 0.07, 0.39 s. Goes ahead as an addition to E10b.
+
+**Rule for E10c, before the first run:** the same four mail tasks as in section 59, 12 runs each, `growing` with and without. Kept when no mail goes out to a bare name with it on, every refusal was right, and it passes no more than 2 fewer of 48. If it steps in fewer than 3 times, the result is "unknown".
