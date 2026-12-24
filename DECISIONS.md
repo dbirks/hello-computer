@@ -796,3 +796,13 @@ The rule asked for no fewer passes on the desktop, so this is a miss. Both faile
 2. **A fault of the test desktop.** Alt+Tab was not assigned to anything there. The editor got a plain Tab, which replaced the selected line. Tried out in the container: the old settings turn the line "one" into two tabs, the new ones switch the window. This can hit every design. It was used in 10 of these 96 runs and did harm in one. In the first desktop trial (section 44) nobody pressed it, so that result stands.
 
 By the rules of our plan, a fault of ours means repair and run again. **Same rule, new runs:** the 8 tasks with 6 repeats, both sides, and `direct` beside them. `growing` passed everything here, `direct` 20 of 24 in the first trial, in which one task was still worded ambiguously. If the plain side passes everything again, E30 has nothing left to repair and stays off.
+
+## 55. Rules for the chain of round one (E9) and for loops with safe names (E22) (24 December 2026, 10:09, before their first run)
+
+Build 664813a. Siblings and regression with 3 repeats, 72 runs a side, four sides at the same time: `direct`, `split` (Mistral writes several steps, Valen checks each one; the chain of round one), `direct` with the rule against bare names (E10b), and `loops` with that rule.
+
+**E9.** The published 77 against 88 of 96 was partly unfair, because the simulated user spoke one action later to the chain. The repeat answers: does the order stay? The first conclusion **stands** when `split` again passes fewer than `direct`, or saves less than 10% on tasks both pass. It **falls** when `split` passes no more than 2 of 72 fewer and saves at least 10%.
+
+**Speed with nobody else on the server.** After that the 8 siblings run one at a time, three rounds, `direct`, `growing`, `replay` and `split` in turn. 24 runs each. This gives the time a single user would see. It decides no pass rate.
+
+**E22.** Only the tasks with a form count: mail to somebody, checkout, playlist name, newsletter sign-up. **Kept** when on these `loops` with the rule passes at least as many as `direct` with the rule and is at least 15% shorter.
