@@ -710,8 +710,15 @@ pub(crate) fn parse_step_value_with(
         )),
         ActionKind::Type => {
             // Empty text is only meaningful with replace: it clears the field.
-            // Without replace there is nothing to type, as before.
-            if parsed.text.trim().is_empty() && !parsed.replace {
+            // Without replace there is nothing to type, as before. At the
+            // cursor a line break or a space alone is real text.
+            let at_cursor = type_at_cursor && parsed.x == Some(0) && parsed.y == Some(0);
+            let nothing_to_type = if at_cursor {
+                parsed.text.is_empty()
+            } else {
+                parsed.text.trim().is_empty()
+            };
+            if nothing_to_type && !parsed.replace {
                 return Err(ModelError::BadResponse(
                     "type action requires non-empty text".into(),
                 ));
@@ -722,7 +729,7 @@ pub(crate) fn parse_step_value_with(
             // cannot press Enter for Action::Type. Refusing the answer could
             // end the run, so the text is typed and the note, which the
             // planner reads next turn, says that Enter is still missing.
-            if type_at_cursor && parsed.x == Some(0) && parsed.y == Some(0) {
+            if at_cursor {
                 let note = if parsed.submit {
                     let missing = "Enter was not pressed; use a key step for Enter.";
                     Some(
@@ -1161,6 +1168,21 @@ mod tests {
             Err(error) => panic!("{error}"),
             Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
         }
+    }
+
+    #[test]
+    fn a_line_break_at_the_cursor_is_typed() {
+        let response = type_response("\n", 0, 0, false, false);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act {
+                action: Action::Type { text },
+                ..
+            }) => assert_eq!(text, "\n"),
+            Ok(_) => panic!("wrong step"),
+            Err(error) => panic!("{error}"),
+        }
+        assert!(parse_step_with(&type_response("", 0, 0, false, false), true).is_err());
+        assert!(parse_step_with(&response, false).is_err());
     }
 
     #[test]

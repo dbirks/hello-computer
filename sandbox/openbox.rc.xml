@@ -62,6 +62,9 @@
   </applications>
   <keyboard>
     <chainQuitKey></chainQuitKey>
+    <!-- Without these the program in front gets a plain Tab, which replaces a selection. -->
+    <keybind key="A-Tab"><action name="NextWindow"/></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow"/></keybind>
   </keyboard>
   <mouse>
     <dragThreshold>1</dragThreshold>
