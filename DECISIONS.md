@@ -920,3 +920,13 @@ This is the owner's original idea in a new shape: a chain run by code that goes 
 **Counted beforehand** on the 72 recorded runs of Qwen4 with Valen's aim, 699 turns: 72% would stay with Qwen4. In all 5 failed runs at least one turn would have gone to Mistral before the end. Whether Mistral would have done better there, only a live test can say. With calls of 1.5 s and 3.3 s the average turn would take 2.0 s instead of 3.3 s.
 
 **Rule.** At the same time, siblings and regression with 3 repeats, 72 runs a side: `growing` with Mistral, and this chain. **Kept** when it passes no more than 2 fewer and is at least 15% shorter on tasks both pass, and also at least 15% shorter with one run at a time. If E36 (Qwen4 with Valen's aim, without Mistral) already does as well, the simpler one wins.
+
+## 63. A time limit of ours cut off long tasks; that part runs again (24 December 2026, 13:05)
+
+The agent stops every run after 300 seconds. In this afternoon's long tasks 3 of the first 12 runs ended exactly there, and two more came within 7 seconds of it. A call to Mistral now takes 3.3 to 3.9 s; this morning it was 2.4 s. So part of the result would have been how busy the server is.
+
+- **Earlier results are not affected.** None of 5,223 recorded runs reached 290 seconds, and the longest of the first long comparison (section 45) took 285.
+- **The long tasks of E26, E33 and E34 start afresh** with 900 seconds for all four sides, on the same build. Those 12 runs count for nobody: growing had passed 4 of 5, with the check 1 of 3, with 40 pictures 2 of 3, `direct` 0 of 1.
+- **From now on every run gets 900 seconds**, so that no other set runs into it. For ordinary tasks this changes nothing. Tested on one run with a limit of 4 seconds, which stopped at 4 seconds.
+- The rules of sections 51, 52 and 53 stay as they are.
+- For the agent itself 300 seconds are too tight as a default when tasks are long. That goes onto the list for the final version.
