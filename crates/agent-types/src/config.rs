@@ -219,6 +219,11 @@ pub struct EngineConfig {
     /// did not change, and runs neutral leading steps while the call runs.
     /// Off by default.
     pub replay_fast_fit: bool,
+    /// When true, the replay policy asks the decider about the next few
+    /// recipe steps once when the current one fails its check, and skips
+    /// ahead over plain steps to the first one that is clearly on screen.
+    /// Off by default.
+    pub replay_look_ahead: bool,
 }
 
 impl Default for EngineConfig {
@@ -236,6 +241,7 @@ impl Default for EngineConfig {
             refuse_repeats: false,
             check_recipient: false,
             replay_fast_fit: false,
+            replay_look_ahead: false,
         }
     }
 }
@@ -365,6 +371,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_REPLAY_LOOK_AHEAD") {
+            self.engine.replay_look_ahead = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_REPLAY_LOOK_AHEAD",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_MAX_IMAGES") {
             self.engine.max_images = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_MAX_IMAGES",
@@ -402,6 +414,7 @@ mod tests {
                 "ENGINE_POLICY" => Some("split".into()),
                 "ENGINE_REFUSE_REPEATS" => Some("true".into()),
                 "ENGINE_REPLAY_FAST_FIT" => Some("true".into()),
+                "ENGINE_REPLAY_LOOK_AHEAD" => Some("true".into()),
                 _ => None,
             })
             .unwrap();
@@ -410,6 +423,7 @@ mod tests {
         assert_eq!(config.engine.policy, EnginePolicy::Split);
         assert!(config.engine.refuse_repeats);
         assert!(config.engine.replay_fast_fit);
+        assert!(config.engine.replay_look_ahead);
     }
 
     #[test]
@@ -430,6 +444,26 @@ mod tests {
         assert!(!default.replay_fast_fit);
         let on: EngineConfig = toml::from_str("replay_fast_fit = true").unwrap();
         assert!(on.replay_fast_fit);
+    }
+
+    #[test]
+    fn replay_look_ahead_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.replay_look_ahead);
+        let on: EngineConfig = toml::from_str("replay_look_ahead = true").unwrap();
+        assert!(on.replay_look_ahead);
+    }
+
+    #[test]
+    fn a_bad_replay_look_ahead_env_value_fails_with_the_name() {
+        let mut config = Config::default();
+        let error = config
+            .apply_env(|name| (name == "ENGINE_REPLAY_LOOK_AHEAD").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(
+            format!("{error}").contains("ENGINE_REPLAY_LOOK_AHEAD"),
+            "{error}"
+        );
     }
 
     #[test]

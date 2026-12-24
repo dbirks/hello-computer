@@ -9,7 +9,7 @@ use crate::{
 };
 
 use super::{
-    check, early, fit, planner_match,
+    check, early, fit, look_ahead, planner_match,
     policy::{PendingPlannerStep, ReplayPolicy, ReplayState},
 };
 
@@ -111,7 +111,13 @@ pub(crate) async fn next_step(
         latency_ms: crate::direct::duration_millis(response.latency),
         usage: response.usage,
     });
-    let gate = match check::interpret(&response, &current, next.as_ref(), &Default::default()) {
+    let gate = match check::interpret(
+        &response,
+        &current,
+        next.as_ref(),
+        &Default::default(),
+        policy.look_ahead,
+    ) {
         Ok(gate) => gate,
         Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
     };
@@ -122,6 +128,7 @@ pub(crate) async fn next_step(
                 Err(_) => return fallback(policy, ctx, recorder, "invalid_recipe_step").await,
             };
             advance(policy, 1);
+            mark_prev_skipped(policy, false);
             Ok(step)
         }
         Gate::Alternative { point, .. } => {
@@ -138,9 +145,27 @@ pub(crate) async fn next_step(
             // The current step was already unnecessary; the following one
             // ran instead, so both are finished.
             advance(policy, 2);
+            mark_prev_skipped(policy, true);
             Ok(step)
         }
-        Gate::Stop { reason } => fallback(policy, ctx, recorder, &reason).await,
+        Gate::Stop { reason } => {
+            if policy.look_ahead {
+                match look_ahead::skip(policy, &ctx, recorder, &response).await {
+                    Ok(Some(step)) => return Ok(step),
+                    Ok(None) => {}
+                    Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
+                }
+            }
+            fallback(policy, ctx, recorder, &reason).await
+        }
+    }
+}
+
+/// Records whether this turn skipped recipe steps without running them, so
+/// a look-ahead never stacks on one before the screen has changed.
+fn mark_prev_skipped(policy: &mut ReplayPolicy, skipped: bool) {
+    if let Some(state) = policy.state.as_mut() {
+        state.prev_skipped = skipped;
     }
 }
 
@@ -252,6 +277,7 @@ async fn fallback(
     recorder: &dyn Recorder,
     reason: &str,
 ) -> Result<Step, ModelError> {
+    mark_prev_skipped(policy, false);
     recorder.record(&TraceEvent::Escalation {
         tick: ctx.tick,
         reason: reason.into(),

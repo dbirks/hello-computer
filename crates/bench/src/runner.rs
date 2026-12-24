@@ -329,7 +329,8 @@ fn build_policy_for_scenario(
             let recipe = load_recipe(recipes_dir, scenario_id)?;
             Ok(Box::new(
                 ReplayPolicy::new(Arc::clone(planner), decider, recipe)
-                    .with_fast_fit(config.engine.replay_fast_fit),
+                    .with_fast_fit(config.engine.replay_fast_fit)
+                    .with_look_ahead(config.engine.replay_look_ahead),
             ))
         }
         EnginePolicy::Delegate => {

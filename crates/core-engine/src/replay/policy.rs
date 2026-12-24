@@ -29,6 +29,10 @@ pub(crate) struct ReplayState {
     pub planner_streak: u32,
     /// A planner action proposed as a saved step, awaiting engine confirmation.
     pub pending: Option<PendingPlannerStep>,
+    /// The previous turn skipped recipe steps without running them. A
+    /// look-ahead must not stack on that skip until an action has changed
+    /// the screen in between.
+    pub prev_skipped: bool,
 }
 
 pub struct ReplayPolicy {
@@ -41,6 +45,8 @@ pub struct ReplayPolicy {
     pub(crate) updates: Vec<String>,
     /// `[engine] replay_fast_fit`: the cheaper start of `replay::early`.
     pub(crate) fast_fit: bool,
+    /// `[engine] replay_look_ahead`: the skip of `replay::look_ahead`.
+    pub(crate) look_ahead: bool,
     /// The spawned fitting call of the fast start, while it runs.
     pub(crate) fit_task: Option<JoinHandle<Result<early::FitOutcome, ModelError>>>,
 }
@@ -58,6 +64,7 @@ impl ReplayPolicy {
             fit_attempted: false,
             planner_streak: 0,
             pending: None,
+            prev_skipped: false,
         });
         Self {
             direct: DirectPolicy::new(Arc::clone(&planner)),
@@ -66,6 +73,7 @@ impl ReplayPolicy {
             state,
             updates: Vec::new(),
             fast_fit: false,
+            look_ahead: false,
             fit_task: None,
         }
     }
@@ -75,6 +83,14 @@ impl ReplayPolicy {
     #[must_use]
     pub fn with_fast_fit(mut self, enabled: bool) -> Self {
         self.fast_fit = enabled;
+        self
+    }
+
+    /// Turns the look-ahead skip on or off. `[engine] replay_look_ahead`
+    /// sets this where the hosts build the policy.
+    #[must_use]
+    pub fn with_look_ahead(mut self, enabled: bool) -> Self {
+        self.look_ahead = enabled;
         self
     }
 

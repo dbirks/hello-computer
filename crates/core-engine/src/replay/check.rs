@@ -52,11 +52,14 @@ fn add_questions(questions: &mut Vec<Question>, prefix: &str, step: &RecipeStep)
 /// `Alternative` means a click-like current step is unnecessary or cannot be
 /// located: skip it and run the following step at its located point. A covered
 /// current target is never skipped, because the planner must look again.
+/// `look_ahead` turns on the clear-sight rule of `replay::look_ahead`: a
+/// plainly visible, uncovered target may act on a weaker location answer.
 pub(crate) fn interpret(
     response: &DecisionResponse,
     current: &RecipeStep,
     next: Option<&RecipeStep>,
     config: &SplitConfig,
+    look_ahead: bool,
 ) -> Result<decide::Gate, ModelError> {
     let visible = decide::probability(response, "visible")?;
     let blocker = decide::probability(response, "blocker")?;
@@ -67,7 +70,7 @@ pub(crate) fn interpret(
     }
     if visible < config.expect_threshold {
         if can_skip_current(current) && next.is_some() {
-            return skip_or_stop(response, next, config);
+            return skip_or_stop(response, next, config, look_ahead);
         }
         return Ok(decide::Gate::Stop {
             reason: "target_not_visible".into(),
@@ -78,8 +81,11 @@ pub(crate) fn interpret(
     }
     let (point, confidence) = location(response, "where")?;
     if confidence < config.locate_threshold {
+        if look_ahead && super::look_ahead::clear_sight(config, visible, blocker, confidence) {
+            return Ok(decide::Gate::Go { point: Some(point) });
+        }
         if can_skip_current(current) && next.is_some() {
-            return skip_or_stop(response, next, config);
+            return skip_or_stop(response, next, config, look_ahead);
         }
         return Ok(decide::Gate::Stop {
             reason: format!("low_location_confidence ({confidence:.2})"),
@@ -101,6 +107,7 @@ fn skip_or_stop(
     response: &DecisionResponse,
     next: Option<&RecipeStep>,
     config: &SplitConfig,
+    look_ahead: bool,
 ) -> Result<decide::Gate, ModelError> {
     let Some(next) = next else {
         return Ok(decide::Gate::Stop {
@@ -134,6 +141,9 @@ fn skip_or_stop(
     }
     let (point, confidence) = location(response, "next_where")?;
     if confidence < config.locate_threshold {
+        if look_ahead && super::look_ahead::clear_sight(config, visible, blocker, confidence) {
+            return Ok(decide::Gate::Alternative { index: 1, point });
+        }
         return Ok(decide::Gate::Stop {
             reason: format!("next_low_location_confidence ({confidence:.2})"),
         });

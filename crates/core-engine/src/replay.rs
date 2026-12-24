@@ -5,6 +5,7 @@ mod early;
 mod executor;
 mod fast_fit;
 mod fit;
+mod look_ahead;
 mod planner_match;
 mod policy;
 pub mod recipe;
