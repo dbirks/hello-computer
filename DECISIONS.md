@@ -586,4 +586,4 @@ Two runs of `direct` count for neither side: the server had no Mistral for a mom
 
 So it needs a second set on new runs, as every kept result does, and it stays off by default until then.
 
-**The scroll repair of section 38 works:** of 178 scrolls in these runs none went to the corner, and all of the 177 with a note moved something.
+**The scroll repair of section 38 works:** of 180 scrolls in these runs none went to the corner, and all of the 177 with a note moved something.
