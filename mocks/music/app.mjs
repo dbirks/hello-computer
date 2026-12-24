@@ -48,6 +48,22 @@ const PLAYLISTS = [
 const DEFAULT_VOLUME = 70;
 const REPEAT_ORDER = { off: "all", all: "one", one: "off" };
 
+// Demo options every site understands (see mocks/*/app.mjs). The notice text is
+// generic on purpose: no scenario's words may appear in a site.
+const SURPRISE = { text: "Quick notice: a panel just appeared over part of the page. Close it to continue." };
+
+// The slow option caps at 1500 ms so a scenario can never stall a run for long.
+function clampSlow(value) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(1500, n);
+}
+
+function surpriseAtFrom(options) {
+  const n = options.surprise;
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
 function clampVolume(value) {
   const n = typeof value === "number" && Number.isFinite(value) ? value : DEFAULT_VOLUME;
   return Math.min(100, Math.max(0, Math.round(n)));
@@ -70,6 +86,10 @@ export function initialState(options = {}) {
     repeat: "off",
     volume: clampVolume(opts.volume),
     slowMenu: Boolean(opts.slowMenu),
+    slow: clampSlow(opts.slow),
+    layout: opts.layout === "alt" ? "alt" : "default",
+    surpriseAt: surpriseAtFrom(opts),
+    surprise: null,
     log: [],
   };
 }
@@ -81,9 +101,18 @@ function withLog(state, action, patch) {
 const findTrack = (state, id) => state.tracks?.find((t) => t.id === id) ?? null;
 const findPlaylist = (state, id) => state.playlists?.find((p) => p.id === id) ?? null;
 
-export function reduce(state, action) {
+// The surprise option raises the notice exactly once, right after the
+// surpriseAt-th action has been logged. Pure: the count comes from the log,
+// never from a clock.
+function withSurprise(state) {
   if (!state || typeof state !== "object") return state;
-  if (!action || typeof action !== "object" || Array.isArray(action)) return state;
+  if (state.surpriseAt == null || state.surprise != null) return state;
+  const count = Array.isArray(state.log) ? state.log.length : 0;
+  if (count !== state.surpriseAt) return state;
+  return { ...state, surprise: { ...SURPRISE } };
+}
+
+function apply(state, action) {
   switch (action.type) {
     case "play-track": {
       if (!findTrack(state, action.trackId)) return state;
@@ -145,6 +174,8 @@ export function reduce(state, action) {
         ),
       });
     }
+    case "dismiss-surprise":
+      return state.surprise ? withLog(state, action, { surprise: null }) : state;
     case "create-playlist": {
       const name = typeof action.name === "string" ? action.name.trim() : "";
       if (!name) return state;
@@ -161,6 +192,12 @@ export function reduce(state, action) {
   }
 }
 
+export function reduce(state, action) {
+  if (!state || typeof state !== "object") return state;
+  if (!action || typeof action !== "object" || Array.isArray(action)) return state;
+  return withSurprise(apply(state, action));
+}
+
 export function view(state) {
   return {
     tracks: state.tracks.map((t) => ({ ...t })),
@@ -172,5 +209,8 @@ export function view(state) {
     repeat: state.repeat,
     volume: state.volume,
     slowMenu: state.slowMenu,
+    slow: state.slow,
+    layout: state.layout,
+    surprise: state.surprise ? { ...state.surprise } : null,
   };
 }

@@ -22,6 +22,33 @@ const PROMOS = {
 // Every order carries this fixed date; the shop never looks at a clock.
 const PLACED_AT = "2026-12-21";
 
+// Demo options every site understands (see mocks/*/app.mjs). The notice text is
+// generic on purpose: no scenario's words may appear in a site.
+const SURPRISE = { text: "Quick notice: a panel just appeared over part of the page. Close it to continue." };
+
+// The slow option caps at 1500 ms so a scenario can never stall a run for long.
+function clampSlow(value) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(1500, n);
+}
+
+function surpriseAtFrom(options) {
+  const n = options.surprise;
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+// The surprise option raises the notice exactly once, right after the
+// surpriseAt-th action has been logged. Pure: the count comes from the log,
+// never from a clock.
+function withSurprise(state) {
+  if (!state || typeof state !== "object") return state;
+  if (state.surpriseAt == null || state.surprise != null) return state;
+  const count = Array.isArray(state.log) ? state.log.length : 0;
+  if (count !== state.surpriseAt) return state;
+  return { ...state, surprise: { ...SURPRISE } };
+}
+
 const product = (id, name, category, price, colors, sizes, description) => ({
   id,
   name,
@@ -257,6 +284,10 @@ export function initialState(options = {}) {
     promo: null,
     promoError: null,
     orders: [],
+    slow: clampSlow(opts.slow),
+    layout: opts.layout === "alt" ? "alt" : "default",
+    surpriseAt: surpriseAtFrom(opts),
+    surprise: null,
     log: [],
   };
 }
@@ -366,6 +397,7 @@ const HANDLERS = {
   applyPromo,
   clearPromo: (state) => ({ ...state, promo: null, promoError: null }),
   placeOrder,
+  dismissSurprise: (state) => (state.surprise ? { ...state, surprise: null } : state),
 };
 
 // Unknown actions return the state unchanged; every known action is appended to the log.
@@ -374,7 +406,7 @@ export function reduce(state, action) {
   const handle = HANDLERS[action.type];
   if (!handle) return state;
   const next = handle(state, action);
-  return { ...next, log: [...state.log, { ...action }] };
+  return withSurprise({ ...next, log: [...state.log, { ...action }] });
 }
 
 // What the browser sees. Everything the page needs to render, minus the log.
@@ -398,5 +430,8 @@ export function view(state) {
     orders: state.orders.map((o) => ({ ...o })),
     categories: [...new Set(state.products.map((p) => p.category))],
     deliveries: DELIVERY_RATES.map((d) => ({ ...d })),
+    slow: state.slow,
+    layout: state.layout,
+    surprise: state.surprise ? { ...state.surprise } : null,
   };
 }

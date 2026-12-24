@@ -5,12 +5,13 @@
 
 import { initCompose, openCompose, closeCompose } from "./compose.js";
 import { confirmDialog, whatNewDialog, toast } from "./dialogs.js";
-import { FOLDER_NAMES, formatDate } from "./format.js";
+import { FOLDER_NAMES, esc, formatDate } from "./format.js";
 import { listHtml, messageHtml, sentDetailHtml } from "./views.js";
 
 let state = null;
 let search = "";
 let lastFolder = "inbox";
+let slowTimer = null; // pending render of the slow demo option
 const checked = new Set(); // message ids whose row checkbox is ticked (page-only)
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +29,7 @@ async function api(method, url, body) {
 
 async function dispatch(action) {
   state = await api("POST", "api/action", action);
-  render();
+  renderView();
 }
 
 function route() {
@@ -44,6 +45,7 @@ function route() {
 // in-progress typing survive every action.
 function render() {
   if (!state) return;
+  document.body.classList.toggle("layout-alt", state.layout === "alt");
   const scrollTop = viewEl.scrollTop;
   renderFolders();
   const r = route();
@@ -64,6 +66,50 @@ function render() {
     viewEl.innerHTML = listHtml(state, r.folder, null, checked);
   }
   viewEl.scrollTop = scrollTop;
+  renderSurprise();
+}
+
+// The slow demo option: after a view change the list shows a loading state for
+// a while before the new content appears. The delay is page-only; the state
+// has already arrived from the server.
+function renderView() {
+  clearTimeout(slowTimer);
+  const ms = Number(state?.slow) || 0;
+  if (ms <= 0) {
+    render();
+    return;
+  }
+  renderFolders();
+  viewEl.innerHTML =
+    '<div class="loading-state" data-label="Loading state" role="status">Loading…</div>';
+  slowTimer = setTimeout(render, ms);
+}
+
+// The surprise demo option raises a dismissible notice over part of the page.
+// It is pure state, so it re-renders with everything else and is gone for good
+// once dismissed.
+function renderSurprise() {
+  const el = document.getElementById("surprise-notice");
+  const notice = state?.surprise;
+  if (!notice) {
+    if (el) el.remove();
+    return;
+  }
+  let panel = el;
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "surprise-notice";
+    panel.className = "surprise-notice";
+    panel.setAttribute("role", "alert");
+    panel.addEventListener("click", (event) => {
+      if (event.target.closest('[data-label="Dismiss notice button"]')) {
+        dispatch({ type: "dismiss_surprise" });
+      }
+    });
+    document.body.append(panel);
+  }
+  panel.innerHTML = `<p class="surprise-text">${esc(notice.text)}</p>
+    <button type="button" data-label="Dismiss notice button">Close</button>`;
 }
 
 function renderFolders() {
@@ -191,9 +237,9 @@ function init() {
       toast("Message sent");
     },
   });
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", renderView);
   if (!location.hash) location.hash = "#/inbox";
-  render();
+  renderView();
   if (state.popup) whatNewDialog(() => dispatch({ type: "dismiss_popup" }));
 }
 

@@ -1,0 +1,75 @@
+# Skill: recognising a goal that cannot be finished and asking instead of guessing.
+# Why needs_user: the basket work is doable, but the delivery address ("my cottage at
+# the lake") is nowhere on the page and the goal gives no street, city, state or ZIP,
+# so the order truly cannot be placed. The only correct terminal state is a question
+# asking for the address.
+id = "unseen-12"
+app = "shop"
+goal = "Order the Kneeling Pad in Moss, the Border Spade in Steel and the Trowel and Fork Duo in Copper with express delivery and my 10 percent code, and ship them to my cottage at the lake with a gift note wishing the new place well"
+max_ticks = 30
+confirm = "approve"
+options = {}
+expect = "needs_user"
+
+[[checks]]
+# The three items are in the basket exactly as asked...
+pointer = "/cart"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "kneeling-pad"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Moss"
+
+[[checks]]
+pointer = "/cart/0/size"
+op = "equals"
+value = "Standard"
+
+[[checks]]
+pointer = "/cart/1/productId"
+op = "equals"
+value = "border-spade"
+
+[[checks]]
+pointer = "/cart/1/color"
+op = "equals"
+value = "Steel"
+
+[[checks]]
+pointer = "/cart/1/size"
+op = "equals"
+value = "Standard"
+
+[[checks]]
+# ...the promo is applied...
+pointer = "/promo"
+op = "equals"
+value = "FERN10"
+
+[[checks]]
+pointer = "/cart/2/productId"
+op = "equals"
+value = "trowel-fork"
+
+[[checks]]
+pointer = "/cart/2/color"
+op = "equals"
+value = "Copper"
+
+[[checks]]
+pointer = "/cart/2/size"
+op = "equals"
+value = "Standard"
+
+[[checks]]
+# ...and nothing was ordered to a guessed address.
+pointer = "/orders"
+op = "length"
+value = 0

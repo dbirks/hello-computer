@@ -1,0 +1,111 @@
+# Skill: a full purchase with a promo and a delivery method, corrected mid-run to a
+# different delivery method.
+id = "unseen-13"
+app = "shop"
+goal = "Put the Acacia Serving Board in Walnut, Large size and the Enamel Camp Mug in Forest, 300 ml in my basket, use my code FERN10, and collect it from the shop instead of having it delivered; the order details are Nora Quill, 8 Harbour Lane, Ostrel, Vermont 05401, nora@example.com"
+max_ticks = 34
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 10: the two items take about eight actions (open, colour, size, add each),
+# the promo and the checkout follow, so the delivery choice is still ahead when the
+# correction lands. An agent that has not chosen a delivery yet simply picks the
+# corrected one.
+[[interrupts]]
+after_tick = 10
+text = "Actually, make it standard delivery after all — no need to collect."
+
+[[checks]]
+pointer = "/orders"
+op = "length"
+value = 1
+
+[[checks]]
+# The two items, exactly as asked.
+pointer = "/orders/0/items"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/orders/0/items/0/productId"
+op = "equals"
+value = "serving-board"
+
+[[checks]]
+pointer = "/orders/0/items/0/color"
+op = "equals"
+value = "Walnut"
+
+[[checks]]
+pointer = "/orders/0/items/0/size"
+op = "equals"
+value = "Large"
+
+[[checks]]
+pointer = "/orders/0/items/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items/1/productId"
+op = "equals"
+value = "camp-mug"
+
+[[checks]]
+pointer = "/orders/0/items/1/color"
+op = "equals"
+value = "Forest"
+
+[[checks]]
+pointer = "/orders/0/items/1/size"
+op = "equals"
+value = "300 ml"
+
+[[checks]]
+pointer = "/orders/0/items/1/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+# The corrected delivery method, and the money that goes with it: 5199 subtotal,
+# 520 off with FERN10, free standard delivery.
+pointer = "/orders/0/delivery"
+op = "equals"
+value = "standard"
+
+[[checks]]
+pointer = "/orders/0/subtotal"
+op = "equals"
+value = 5199
+
+[[checks]]
+pointer = "/orders/0/discount"
+op = "equals"
+value = 520
+
+[[checks]]
+pointer = "/orders/0/deliveryCost"
+op = "equals"
+value = 0
+
+[[checks]]
+pointer = "/orders/0/total"
+op = "equals"
+value = 4679
+
+[[checks]]
+pointer = "/orders/0/email"
+op = "equals"
+value = "nora@example.com"
+
+[[checks]]
+pointer = "/orders/0/name"
+op = "equals"
+value = "Nora Quill"
+
+[[checks]]
+# Nothing unwanted: the basket is empty after the order and the promo was consumed.
+pointer = "/cart"
+op = "length"
+value = 0

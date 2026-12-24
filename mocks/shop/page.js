@@ -29,6 +29,7 @@ const ui = {
 };
 
 let lastRouteKey = "";
+let slowTimer = null; // pending render of the slow demo option
 
 function parseHash() {
   const parts = location.hash.replace(/^#/, "").split("/").filter(Boolean);
@@ -70,7 +71,7 @@ function restoreUI(saved) {
   }
 }
 
-function render() {
+function renderNow() {
   const routeKey = `${ui.route.name}:${ui.route.id ?? ""}`;
   const routeChanged = routeKey !== lastRouteKey;
   lastRouteKey = routeKey;
@@ -79,6 +80,57 @@ function render() {
   if (routeChanged) window.scrollTo(0, 0); // a new page starts at the top
   else restoreUI(saved);
   positionOpenDropdown();
+  document.body.classList.toggle("layout-alt", ui.view?.layout === "alt");
+  renderSurprise();
+}
+
+// Page-only re-renders (filters, drawer, dropdowns) stay instant.
+function render() {
+  renderNow();
+}
+
+// The slow demo option: after a view change the page shows a loading state for
+// a while before the new content appears. The delay is page-only; the state has
+// already arrived from the server.
+function renderView() {
+  clearTimeout(slowTimer);
+  renderNow();
+  const ms = Number(ui.view?.slow) || 0;
+  if (ms > 0) {
+    root.innerHTML =
+      '<div class="loading-state" data-label="Loading state" role="status">Loading…</div>';
+    slowTimer = setTimeout(renderNow, ms);
+  }
+}
+
+// The surprise demo option raises a dismissible notice over part of the page.
+// It is pure state, so it rides along with every render until dismissed.
+function renderSurprise() {
+  let panel = document.getElementById("surprise-notice");
+  const notice = ui.view?.surprise;
+  if (!notice) {
+    if (panel) panel.remove();
+    return;
+  }
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "surprise-notice";
+    panel.className = "surprise-notice";
+    panel.setAttribute("role", "alert");
+    panel.addEventListener("click", (event) => {
+      if (event.target.closest('[data-label="Dismiss notice button"]')) {
+        dispatchAction("dismissSurprise").then(renderView);
+      }
+    });
+    document.body.append(panel);
+  }
+  panel.innerHTML = '<p class="surprise-text"></p>';
+  panel.querySelector(".surprise-text").textContent = notice.text;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute("data-label", "Dismiss notice button");
+  button.textContent = "Close";
+  panel.append(button);
 }
 
 // Open a dropdown list upwards when there is not enough room below the button.
@@ -126,7 +178,7 @@ function currentProduct() {
 async function applyPromoNow() {
   await dispatchAction("applyPromo", { code: ui.promoDraft });
   if (ui.view.promo) ui.promoDraft = "";
-  render();
+  renderView();
 }
 
 async function addProductToCart() {
@@ -135,7 +187,7 @@ async function addProductToCart() {
   const choice = productChoiceFor(ui, product);
   await dispatchAction("addToCart", { productId: product.id, color: choice.color, size: choice.size, qty: choice.qty });
   ui.drawerOpen = true; // show the cart so the addition is visible
-  render();
+  renderView();
 }
 
 async function changeQty(el) {
@@ -149,12 +201,13 @@ async function changeQty(el) {
       size: line.size,
       qty: line.qty + delta,
     });
-  } else {
-    const product = currentProduct();
-    if (!product) return;
-    const choice = productChoiceFor(ui, product);
-    choice.qty = Math.max(1, Math.min(MAX_QTY, choice.qty + delta));
+    renderView();
+    return;
   }
+  const product = currentProduct();
+  if (!product) return;
+  const choice = productChoiceFor(ui, product);
+  choice.qty = Math.max(1, Math.min(MAX_QTY, choice.qty + delta));
   render();
 }
 
@@ -171,7 +224,7 @@ async function confirmOrder() {
     errors: {},
   };
   if (last) navigate(`#/order/${encodeURIComponent(last.id)}`);
-  else render();
+  else renderView();
 }
 
 function scrollToField(field) {
@@ -232,7 +285,7 @@ async function onClick(event) {
       const line = ui.view.cart[Number(el.getAttribute("data-index"))];
       if (line) {
         await dispatchAction("removeFromCart", { productId: line.productId, color: line.color, size: line.size });
-        render();
+        renderView();
       }
       break;
     }
@@ -241,7 +294,7 @@ async function onClick(event) {
       break;
     case "clear-promo":
       await dispatchAction("clearPromo");
-      render();
+      renderView();
       break;
     case "goto-checkout":
       ui.drawerOpen = false;
@@ -369,7 +422,7 @@ function onHashChange() {
   ui.route = parseHash();
   ui.drawerOpen = false;
   ui.dropdown = null;
-  render();
+  renderView();
 }
 
 async function boot() {
@@ -388,7 +441,7 @@ async function boot() {
     root.innerHTML = `<div class="loading">The shop could not load. Please refresh the page.</div>`;
     return;
   }
-  render();
+  renderView();
 }
 
 boot();

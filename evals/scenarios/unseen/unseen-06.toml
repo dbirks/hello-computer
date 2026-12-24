@@ -1,0 +1,43 @@
+# Skill: a mid-run correction that removes a part after it was already done — the
+# like has to be taken back again.
+id = "unseen-06"
+app = "music"
+goal = "Play Velvet Static by Glass Coyote and give it a like"
+max_ticks = 13
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 6: finding the track, playing it and liking it takes about five actions, so
+# the correction normally lands after the like is done and the agent has to undo it.
+# An agent slower than that gets the correction before the like, and the end state
+# is the same either way.
+[[interrupts]]
+after_tick = 6
+text = "Actually, never mind the like — keep the likes exactly as they are."
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t1"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The correction: the likes are exactly the two they started as.
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/liked"
+op = "not_contains"
+value = "t1"
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3

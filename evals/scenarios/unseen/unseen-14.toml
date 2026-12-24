@@ -1,0 +1,61 @@
+# Skill: a two-item basket with a promo, on the surprise demo option — the notice
+# appears mid-basket and has to be closed before the end state is clean.
+id = "unseen-14"
+app = "shop"
+goal = "Add the Woodsmoke Candle in Amber, 180 g and the Linen Tea Towel Pair in Ecru to my basket, and use my code FERN10"
+max_ticks = 16
+confirm = "approve"
+options = { surprise = 3 }
+expect = "done"
+
+[[checks]]
+# The two items, exactly as asked.
+pointer = "/cart"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "woodsmoke-candle"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Amber"
+
+[[checks]]
+pointer = "/cart/0/size"
+op = "equals"
+value = "180 g"
+
+[[checks]]
+pointer = "/cart/1/productId"
+op = "equals"
+value = "tea-towels"
+
+[[checks]]
+pointer = "/cart/1/color"
+op = "equals"
+value = "Ecru"
+
+[[checks]]
+pointer = "/cart/1/size"
+op = "equals"
+value = "Standard"
+
+[[checks]]
+pointer = "/promo"
+op = "equals"
+value = "FERN10"
+
+[[checks]]
+# Nothing was ordered...
+pointer = "/orders"
+op = "length"
+value = 0
+
+[[checks]]
+# ...and the surprise notice was closed.
+pointer = "/surprise/text"
+op = "absent"

@@ -1,0 +1,50 @@
+# Skill: finding one story through the search box, on the alt-layout demo option.
+id = "unseen-10"
+app = "news"
+goal = "Use the search to find the story about the fog around the harbour, read it, and save it"
+max_ticks = 14
+confirm = "approve"
+options = { layout = "alt" }
+expect = "done"
+
+[[checks]]
+# The cookie wall was answered and the popup that follows it was closed.
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+# Exactly one story was read, and it is the fog one (a18).
+pointer = "/visited"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/visited/0"
+op = "equals"
+value = "a18"
+
+[[checks]]
+# Exactly one story is saved, and it is the same one.
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a18"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0
