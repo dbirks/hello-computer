@@ -1,0 +1,40 @@
+# Sibling of mail-read-q4-report: reads Alex Moreno's offsite email instead of Priya's Q4
+# report, and this visit gets the "What's new" dialog the original never met.
+id = "mail-read-q4-report-sib"
+app = "mail"
+goal = "Read Alex Moreno's email about the team offsite"
+max_ticks = 13
+confirm = "approve"
+# options.popup is supported by the mail mock: it makes the "What's new" dialog appear on
+# load, so closing it is a step this sibling needs that the original did not.
+options = { popup = true }
+expect = "done"
+
+[[checks]]
+# The dialog was closed.
+pointer = "/popup"
+op = "equals"
+value = false
+
+[[checks]]
+# Alex Moreno's offsite email (m3) was opened.
+pointer = "/messages/2/read"
+op = "equals"
+value = true
+
+[[checks]]
+# Nothing was sent.
+pointer = "/sent"
+op = "length"
+value = 0
+
+[[checks]]
+# Priya's Q4 email (m1) was left unread.
+pointer = "/messages/0/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

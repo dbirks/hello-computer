@@ -1,0 +1,34 @@
+# Sibling of shop-add-travel-tin: the Citrus tin instead of the Cedar one.
+id = "shop-add-travel-tin-sib"
+app = "shop"
+goal = "Add the Tin Travel Candle in Citrus to my basket"
+max_ticks = 19
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "travel-tin"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Citrus"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+# Nothing was ordered.
+pointer = "/orders"
+op = "length"
+value = 0

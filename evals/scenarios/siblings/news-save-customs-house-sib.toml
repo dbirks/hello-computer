@@ -1,0 +1,46 @@
+# Sibling of news-save-customs-house: the Harrowgate flour-mill story (a07) instead of the
+# customs house story (a21). It sits on the first page of the grid, so the two "Load more"
+# clicks the original needed are not needed here — and a blind replay saves the wrong story.
+id = "news-save-customs-house-sib"
+app = "news"
+goal = "Find the story about the old flour mill in Harrowgate becoming a reading room and flats and save it"
+max_ticks = 35
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# The newsletter popup that appears after the cookie wall was dealt with (closed or answered).
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a07"
+
+[[checks]]
+# Exactly one story is saved, and it is the flour-mill one.
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a07"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

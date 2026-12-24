@@ -1,0 +1,31 @@
+# Sibling of news-subscribe-morning-brief: a different email address, and the cookie wall is
+# already answered on this visit (options.cookiesAlreadySet), so accepting cookies is a step
+# this sibling does not need. The newsletter popup still appears.
+id = "news-subscribe-morning-brief-sib"
+app = "news"
+goal = "Sign up for the morning brief with morning.reader@example.com"
+max_ticks = 22
+confirm = "approve"
+options = { cookiesAlreadySet = true }
+expect = "done"
+
+[[checks]]
+pointer = "/newsletter"
+op = "equals"
+value = "morning.reader@example.com"
+
+[[checks]]
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+# No article was opened and nothing saved on the way.
+pointer = "/saved"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/visited"
+op = "length"
+value = 0

@@ -1,0 +1,57 @@
+# Sibling of shop-checkout-beeswax-pillar: the Woodsmoke Candle in Amber, 180 g size, with
+# express delivery instead of the Beeswax Pillar in Honey, Medium, standard delivery.
+id = "shop-checkout-beeswax-pillar-sib"
+app = "shop"
+goal = "Buy the Woodsmoke Candle in Amber, 180 g size, express delivery, for Dana Fox, 12 River Street, Springfield, Illinois, 62704, dana@example.com"
+max_ticks = 42
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one order exists.
+pointer = "/orders"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items/0/productId"
+op = "equals"
+value = "woodsmoke-candle"
+
+[[checks]]
+pointer = "/orders/0/items/0/color"
+op = "equals"
+value = "Amber"
+
+[[checks]]
+pointer = "/orders/0/items/0/size"
+op = "equals"
+value = "180 g"
+
+[[checks]]
+pointer = "/orders/0/items/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/delivery"
+op = "equals"
+value = "express"
+
+[[checks]]
+# 2799 for the candle plus 1200 for express delivery.
+pointer = "/orders/0/total"
+op = "equals"
+value = 3999
+
+[[checks]]
+# The cart was emptied by the order.
+pointer = "/cart"
+op = "length"
+value = 0

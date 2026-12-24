@@ -1,0 +1,31 @@
+# Sibling of music-play-june-paper-lanterns: the other "Paper Lanterns" — Glass Coyote's
+# (t3) instead of June Marlowe's (t7). Same title, different artist, so replaying the
+# original's steps plays the wrong track and the checks catch it.
+id = "music-play-june-paper-lanterns-sib"
+app = "music"
+goal = "Play Glass Coyote's Paper Lanterns"
+max_ticks = 22
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t3"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The likes and the queue were left alone.
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3

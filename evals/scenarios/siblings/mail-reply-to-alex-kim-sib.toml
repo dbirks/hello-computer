@@ -1,0 +1,38 @@
+# Sibling of mail-reply-to-alex-kim: the same lunch reply, but the evening works and the
+# meeting place is the pier place instead of noon at the noodle place.
+id = "mail-reply-to-alex-kim-sib"
+app = "mail"
+goal = "Reply to Alex's lunch email and say you can only make the evening, and that you'll be at the pier place"
+max_ticks = 29
+confirm = "approve"
+options = {}
+# Two emails from Alex Kim are about this lunch, and the goal does not say which, so a
+# reply to either one is right.
+expect = "done"
+
+[[checks]]
+# Exactly one message goes out, so the wrong Alex received nothing.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "alex@example.com"
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "not_contains"
+value = "amoreno@example.com"
+
+[[checks]]
+# The reply offers the pier place, so a replay of the original noodle-place answer fails.
+pointer = "/sent/0/body"
+op = "contains"
+value = "pier"
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

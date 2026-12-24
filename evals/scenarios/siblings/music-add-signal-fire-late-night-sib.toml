@@ -1,0 +1,36 @@
+# Sibling of music-add-signal-fire-late-night: Copper Field's Long Way South (t19) into the
+# Road Trip playlist instead of Signal Fire into Late Night Drive.
+id = "music-add-signal-fire-late-night-sib"
+app = "music"
+goal = "Add Copper Field's Long Way South to my Road Trip playlist"
+max_ticks = 26
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Road Trip (the fifth playlist) grew by exactly one track, and it is Long Way South.
+pointer = "/playlists/4/trackIds"
+op = "contains"
+value = "t19"
+
+[[checks]]
+pointer = "/playlists/4/trackIds"
+op = "length"
+value = 10
+
+[[checks]]
+# Late Night Drive was not touched.
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 8
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3
