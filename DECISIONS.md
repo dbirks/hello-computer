@@ -281,3 +281,9 @@ The two arms ran on the task as changed in the first round (the correction now c
 **Result of section 18 (19:35):** not kept. Set 1: 42 of 48 against 45. The rule asks for "behind in neither set", so set 2 and the correction task were not run. The notes came at the right moments and the agent mostly ignored them: in one failed run it used the same Back arrow four times with three notes in its history.
 
 Experiment 4 tried a note for returning screens and failed too. Telling this model that it repeats itself does not stop it. A further attempt would need something other than a note. The branch `hc/17-repeats` keeps the detector.
+
+## 20. Shorter answers: not kept, and the loop ends (23 December 2026, 20:59)
+
+Experiment 10b passed 84 of 96 against 88 for main, and took 28.5 s against 28.1 s on the common tasks. A call took 2.1 s instead of 2.2 s. The 17% found in 60 paired calls did not show in real runs. It fails both parts of its rule.
+
+After seventeen experiments the loop ends, for the reasons in `evals/hillclimb/audits/iter_17.md`: the tuned tasks are nearly used up and the unseen tasks no longer improve. The version on main is final for this round. As the baseline in six full sets it passed 262 of 288 runs (91%).

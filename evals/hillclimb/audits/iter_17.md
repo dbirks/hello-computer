@@ -19,13 +19,13 @@ What we can claim: the changes before the first audit did help on unseen tasks. 
 
 - Experiments 12b and 8 stay. They contain nothing about these sites, add no prompt rules and do no harm on the holdout. They are not counted as a general gain.
 - Restating the goal and undoing (14, 16) only act after a user correction. The holdout totals cannot confirm them; their evidence is the correction tasks.
-- **No more small prompt experiments on these 16 tasks.** The unchanged main version scored 44, 44, 41 and 45 of 48 in four sets, so sets of this size cannot show gains of one or two runs, and the tasks are close to used up. Further work needs new, harder tasks first.
+- **No more small prompt experiments on these 16 tasks.** The unchanged main version scored 44, 44, 41, 45, 42 and 46 of 48 in six sets, so sets of this size cannot show gains of one or two runs, and the tasks are close to used up. Further work needs new, harder tasks first.
 
 ## 2. Is the prompt getting bloated?
 
 No. The system prompt is 316 tokens, the same as at the first audit (target 900, limit 1,200). The longest action history on the current version was 1,034 tokens (limit 1,500). `bench lint` passes: no names or selectors from the mock sites.
 
-The delete-and-simplify pass is experiment 10. Its first version was rejected (35 of 48 against 41): notes became optional and the model stopped writing them. The corrected version is being tested.
+The delete-and-simplify pass is experiment 10. Its first version was rejected (35 of 48 against 41): notes became optional and the model stopped writing them. The corrected version was rejected too (84 of 96 against 88, and no faster).
 
 ## 3. Are we patching bugs with prompt wording?
 
@@ -53,4 +53,4 @@ About 2 to 5% reused, against more than 70% in the spec. **Not met**, for the re
 
 ## Verdict
 
-The agent is sound on simple tasks, and tuning on these tasks has run its course. After experiment 10b the loop stops and the work turns to the final checks.
+The agent is sound on simple tasks, and tuning on these tasks has run its course. The loop stops here and the work turns to the final checks.
