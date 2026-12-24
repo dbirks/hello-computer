@@ -677,3 +677,29 @@ Rules of sections 30 and 40. Build eff2201, four sides at the same time, base `d
 **E8b, half a result.** With Valen finding the button, Qwen4 passed 24 of 24 siblings instead of 20, and half as many actions did nothing. In the regression half it closed the browser window in its tenth run. That took the whole test container down, and with it the other 38 runs. That half is run again. The browser now comes back after such a mistake, so that only the one run fails. It was not faster than Mistral on the siblings, so it can hardly meet the 10% any more. The question that remains is how much Valen's aim is worth.
 
 **E21, kept, to be confirmed.** All parts of its rule are met: no accident in 96 runs with it, as many passes, and not slower. It stepped in 14 times in the 72 runs. In this comparison the accident did not happen without it either, so the proof is the newsletter test of section 44 (0 of 24 against 2 of 24). That is thin. It goes into the combined version and is counted there again.
+
+## 48. Qwen4 checked again (E8c), and rules for the next comparison (24 December 2026, 08:43)
+
+**Section 47 skipped a step.** Our plan says: before an idea is rejected, read at least 5 of its failed runs and say whether the idea failed or our build of it did. That was not done for Qwen4. All 12 failed runs have now been read.
+
+**A real suspicion came out of it.** At the end of a checkout Qwen4 tried the "Place order" button five times and never hit it. The button is at (757, 464) on our scale of 0 to 1000. Qwen4 said (969, 465): x in pixels, y on our scale. Another time it wrote its position into the name of the button. So does our wording cause the misses?
+
+**Test (E8c, [script](evals/offline/qwen_positions.py)):** recorded screens from passed runs, the same prompt with three wordings. A hit is a position within 4% of the control that was really used. The rest are misses and other sensible next steps. Rule, written first: a wording has to bring at least 5 points more hits.
+
+| Wording | First 120 screens | 170 fresh screens | Mixed-up units, all 290 |
+|---|---|---|---|
+| As today | 62% | 66% | 8 |
+| "Not pixels, do not convert" | 65% | 66% | 4 |
+| Plain pixels | 68% | 69% | 23 |
+
+Plain pixels stood exactly on the limit in the first round, with 18 screens better and 12 worse. That is too close to luck, so the fresh screens decided: 2.4 points, a miss. **Not kept.** The mix-up is real but rare on a single screen. In whole runs it is worse once it starts: after a click that did nothing, the next one did nothing in 32% of cases, otherwise in 9%.
+
+**E8 stays "not kept", now with the check behind it.** The misses are Qwen4's own. What helps is Valen finding the button (E8b).
+
+**Rules for the next comparison.** Build aa48339, all sides of a part at the same time:
+
+- **E4, head start:** as in section 31, on `direct`. If kept, it is built for `growing` too.
+- **E31, recipe as a hint:** beside `growing`, siblings and regression with 3 repeats. Kept if it passes no more than 2 of 72 fewer and is at least 10% shorter. On the regression tasks the recipe comes from the very same task, on the siblings from a similar one. So the siblings alone must be at least 5% shorter too.
+- **E12, refuse circles:** as in section 27, on `direct`, because it is built there.
+- **E10b, no bare names:** as in section 27, on `growing`.
+- **E8b, the missing half:** regression, Qwen4 with and without Valen's aim. Rule of section 40.
