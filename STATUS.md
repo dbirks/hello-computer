@@ -4,6 +4,27 @@ As of 24 December 2026. All work is on `main`. The next round of experiments is 
 
 hello-computer controls a Linux desktop from a goal in words, typed or spoken. It works well on simple tasks in the test sandbox, and less well on tasks it has not been tuned on. **It has never run on a real desktop.** It is not ready to be left alone with real email or real money.
 
+## Second round, so far (24 December, still running)
+
+The question: can a chain of fast Valen decisions, run by code, beat asking Mistral at every step without passing fewer tasks?
+
+**So far: only when it has done nearly the same task before.** Everything is measured side by side on the same build.
+
+| Design | Passed | Mistral every step, same time | Time | Verdict |
+|---|---:|---:|---|---|
+| **Replay** a recorded run, Valen checks each step | 157 of 168 | 150 of 166 | about 30% shorter on the same task, 20% on a similar one | stays an option; it needs a recording |
+| Small loops for forms | 64 of 72 | 68 of 72 | about the same | no |
+| Valen drives a stretch by itself | 22 of 24 | trial runs only | 23 to 61% longer | no |
+| Qwen4 instead of Mistral | 60 of 72 | 67 of 72 | 8% shorter | no |
+| **Growing conversation:** Mistral keeps its own last answers and pictures | 191 of 209 | 173 of 209 | 2 to 7% shorter | the new base; a last confirmation is running |
+
+- The growing conversation is no chain. It helps most on hard and long tasks (57 of 66 against 43). On ordinary tasks the last comparison showed no lead (65 against 66 of 71).
+- Why the chains lose: Valen sees well and fast, but does not know where the goal is going. Letting Mistral write more in advance makes its answers longer, and that eats the gain.
+- With real desktop programs (a text editor and a file manager) the first trial passed 20 of 24.
+- None of this is on `main` as a default yet. Open experiments: [docs/GOAL.md](docs/GOAL.md). All numbers: [DECISIONS.md](DECISIONS.md), from section 24 on.
+
+The rest of this page describes the first round.
+
 ## Results
 
 Every task runs three times. A run passes only if the site ends up in exactly the right state.
