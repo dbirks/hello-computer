@@ -339,3 +339,19 @@ The trial of section 24 found four faults in replay and seven in delegate, all i
 **Rule for loops (E2), written before its first run:** it goes on when its passes are no more than 2 below `direct` on 72 runs, and the runs in which a loop really ran are at least 15% shorter than `direct` on the same tasks. Tasks without a form or a long list should show no difference; if they do, the longer prompt costs something and that counts against it.
 
 **Shared build folder.** For about 20 minutes four side checkouts shared one build folder, and Cargo mixed up their compiled code. All checks of that time were repeated on a clean build. The trial ran on an image built by CI, which was never affected.
+
+## 26. Valen drives a stretch by itself (E3): dropped (24 December 2026, 02:40)
+
+The rule from before the first run: drop it when it needs Mistral on more than half of the steps after 10 trial runs. Three rounds of 8 sibling tasks, one run each, with fixes in between:
+
+| Round | Passed | Steps decided by Mistral | Time against direct |
+|---|---|---|---|
+| 1 | 8 of 8 | 53% | +61% |
+| 2, short plans and cheaper rescues | 7 of 8 | 50% | +37% |
+| 3, fewer plans | 7 of 8 | 73% | +23% |
+
+**Why it does not work here.** Mistral writes the list of steps before it has seen the pages. Targets get names that do not match the screen, choices such as a colour are missing, and Valen may only choose from that list. When we asked for plans that only cover what is foreseeable, they became so short that Mistral had to do the rest itself. This is the same weakness as in the chains of the first round.
+
+**What is unknown.** The paper behind it (ScopeAct) also uses a trained planner, and a list of the elements that are really on the page. We have neither. E3b (elements from the accessibility tree) could change the picture, and stays open.
+
+These rounds are small and direct was not run at the same time in rounds 1 and 2, so the times are rough. The share of steps does not depend on that.
