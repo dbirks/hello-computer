@@ -152,6 +152,7 @@ fn record_response(recorder: &dyn Recorder, tick: u32, response: &ChatResponse) 
         latency_ms: direct::duration_millis(response.latency),
         usage: response.usage,
         action_ready_ms: None,
+        waited_ms: None,
     });
 }
 

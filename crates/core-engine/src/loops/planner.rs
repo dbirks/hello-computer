@@ -81,6 +81,7 @@ async fn planner_call_inner(
         latency_ms: direct::duration_millis(response.latency),
         usage: response.usage,
         action_ready_ms: None,
+        waited_ms: None,
     });
     policy.direct.decided(ctx.ledger);
     let value = match &response.json {

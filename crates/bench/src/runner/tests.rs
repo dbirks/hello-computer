@@ -214,6 +214,7 @@ fn planner_response(tick: u32) -> SessionEvent {
             latency_ms: 1,
             usage: Usage::default(),
             action_ready_ms: None,
+            waited_ms: None,
         },
     }
 }

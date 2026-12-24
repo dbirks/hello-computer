@@ -121,6 +121,7 @@ impl Policy for GrowingPolicy {
             latency_ms: direct::duration_millis(response.latency),
             usage: response.usage,
             action_ready_ms: None,
+            waited_ms: None,
         });
         let step = direct::parse_step(&response)?;
 

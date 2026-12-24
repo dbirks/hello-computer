@@ -143,6 +143,7 @@ impl DirectPolicy {
             latency_ms: duration_millis(response.latency),
             usage: response.usage,
             action_ready_ms: None,
+            waited_ms: None,
         });
         Ok(response)
     }
@@ -201,6 +202,12 @@ impl Policy for DirectPolicy {
 
     fn system_prompt(&self) -> &str {
         SYSTEM_PROMPT
+    }
+
+    /// One self-contained planner call per step: its answer can be made on
+    /// an early picture while the screen settles, so head start takes part.
+    fn allows_head_start(&self) -> bool {
+        true
     }
 
     async fn next_step(

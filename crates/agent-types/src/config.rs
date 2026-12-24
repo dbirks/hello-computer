@@ -200,6 +200,14 @@ pub struct EngineConfig {
     pub no_progress_limit: u32,
     /// How long to let the screen settle after an action.
     pub settle_ms: u64,
+    /// When true, the engine takes a first picture `head_start_ms` after an
+    /// action and starts the planner call for the next turn on it, while
+    /// the screen keeps settling. The answer is kept only when the settled
+    /// screen agrees with the early one; anything else drops the call. Off
+    /// by default; only the direct policy takes part.
+    pub head_start: bool,
+    /// How long after an action the early picture is taken, in milliseconds.
+    pub head_start_ms: u64,
     /// When true, the direct policy refuses to run an action the planner
     /// proposes for the third time from a screen that looks like the screen
     /// an earlier copy of the action ran on. Off by default.
@@ -216,6 +224,8 @@ impl Default for EngineConfig {
             ledger_compact_threshold: 1500,
             no_progress_limit: 2,
             settle_ms: 350,
+            head_start: false,
+            head_start_ms: 120,
             refuse_repeats: false,
         }
     }
@@ -310,6 +320,18 @@ impl Config {
                 }
             };
         }
+        if let Some(value) = get("ENGINE_HEAD_START") {
+            self.engine.head_start = match value.as_str() {
+                "true" => true,
+                "false" => false,
+                _ => {
+                    return Err(ConfigError::Env {
+                        name: "ENGINE_HEAD_START",
+                        value,
+                    });
+                }
+            };
+        }
         if let Some(value) = get("ENGINE_REFUSE_REPEATS") {
             self.engine.refuse_repeats = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_REFUSE_REPEATS",
@@ -379,6 +401,34 @@ mod tests {
         assert!(!default.refuse_repeats);
         let on: EngineConfig = toml::from_str("refuse_repeats = true").unwrap();
         assert!(on.refuse_repeats);
+    }
+
+    #[test]
+    fn head_start_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.head_start);
+        assert_eq!(default.head_start_ms, 120);
+        let on: EngineConfig = toml::from_str("head_start = true\nhead_start_ms = 200").unwrap();
+        assert!(on.head_start);
+        assert_eq!(on.head_start_ms, 200);
+    }
+
+    #[test]
+    fn head_start_env_reads_the_way_engine_policy_does() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_HEAD_START").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.head_start);
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_HEAD_START").then(|| "false".to_owned()))
+            .unwrap();
+        assert!(!config.engine.head_start);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_HEAD_START").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_HEAD_START"), "{error}");
     }
 
     #[test]

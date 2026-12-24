@@ -6,39 +6,42 @@
 
 use std::time::Instant as StdInstant;
 
-use agent_types::{
-    Action, Effort, Frame, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent,
-};
+use agent_types::{Action, Frame, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent};
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
     Engine,
-    action::{ActionOutcome, same_action},
+    action::ActionOutcome,
     control::{push_ledger, settle},
-    progress::{ActionProgress, action_progress, screen_wording},
-    state::{Mistake, RunIo, RunState, duration_millis, failed},
+    finish::{FinishPlan, finish_plan},
+    head_start::HeadStartEnd,
+    progress::{ActionProgress, action_progress},
+    state::{RunIo, RunState, duration_millis, failed},
 };
-use crate::policy::{LastAction, action_label, action_phrase};
+use crate::policy::Step;
 
 impl Engine {
     /// Records what one action left behind: the text it typed, the ledger
     /// lines an interrupted action leaves, and how much the screen changed.
-    /// `Ok` means the turn is over and the loop goes on; `Err` is the status
-    /// that ends the run.
+    /// `Ok` carries the decision of the next turn when head start kept an
+    /// early call for it, and `None` when the next turn must look and decide
+    /// as usual; `Err` is the status that ends the run.
     #[allow(clippy::too_many_arguments)] // one argument per piece of the turn's result, plus the run plumbing
     pub(super) async fn record_turn(
         &mut self,
+        goal: &str,
         action: Action,
         target: String,
         note: Option<String>,
         frame: &Frame,
         outcome: ActionOutcome,
         started: StdInstant,
+        decision_revision: u64,
         commands: &mut mpsc::Receiver<SessionCommand>,
         io: &mut RunIo<'_>,
         takeover: &mut broadcast::Receiver<TakeoverEvent>,
         state: &mut RunState,
-    ) -> Result<(), SessionStatus> {
+    ) -> Result<Option<(Step, Frame)>, SessionStatus> {
         // The typed text of this run is what the confirmation checks
         // against the user's words. An interrupted typing leaves the
         // part that did land on screen, and so does a fill that stopped
@@ -68,7 +71,7 @@ impl Engine {
             let line = format!("Typing interrupted after {typed} of {total} characters.");
             push_ledger(state, line, io);
             state.tick = state.tick.saturating_add(1);
-            return Ok(());
+            return Ok(None);
         }
         if let ActionOutcome::FillInterrupted {
             replaced,
@@ -92,22 +95,55 @@ impl Engine {
             };
             push_ledger(state, line, io);
             state.tick = state.tick.saturating_add(1);
-            return Ok(());
+            return Ok(None);
         }
 
-        let (after, changed) = match settle(
-            &self.backend,
-            frame,
-            self.config.settle_ms,
-            commands,
-            io,
-            takeover,
-            state,
-        )
-        .await
-        {
-            Ok(result) => result,
-            Err(status) => return Err(status),
+        // With head start on, the settle loop and the planner call for the
+        // next turn share this stretch: the early call is made on the first
+        // picture and kept only when the settled screen agrees with it. The
+        // revision the decision was made on tells the head start which
+        // corrections, pauses and takeovers landed after that decision.
+        let (after, changed, kept) = if self.config.head_start && self.policy.allows_head_start() {
+            match super::head_start::run(
+                &self.backend,
+                &mut *self.policy,
+                std::sync::Arc::clone(&self.recorder),
+                goal,
+                &action,
+                &target,
+                note.as_ref(),
+                frame,
+                self.config.settle_ms,
+                self.config.head_start_ms,
+                self.config.max_ticks,
+                self.config.no_progress_limit,
+                decision_revision,
+                commands,
+                io,
+                takeover,
+                state,
+            )
+            .await?
+            {
+                HeadStartEnd::Kept {
+                    step,
+                    frame,
+                    changed,
+                } => (frame.clone(), changed, Some((step, frame))),
+                HeadStartEnd::Dropped { frame, changed } => (frame, changed, None),
+            }
+        } else {
+            let (after, changed) = settle(
+                &self.backend,
+                frame,
+                self.config.settle_ms,
+                commands,
+                io,
+                takeover,
+                state,
+            )
+            .await?;
+            (after, changed, None)
         };
         io.trace(TraceEvent::ScreenDiff {
             tick: state.tick,
@@ -119,7 +155,7 @@ impl Engine {
         }
         state.last_stale_target = None;
         state.tick = state.tick.saturating_add(1);
-        Ok(())
+        Ok(kept)
     }
 
     pub(super) fn finish_action(
@@ -131,75 +167,46 @@ impl Engine {
         state: &mut RunState,
         io: &mut RunIo<'_>,
     ) -> Option<SessionStatus> {
-        let counts_for_progress = !matches!(action, Action::Hover { .. } | Action::Wait { .. });
-        let mut failure = None;
-
-        if progress.visually_changed {
-            state.no_progress = 0;
-            state.escalations = 0;
-            state.previous_mistake = None;
-        } else if counts_for_progress {
-            let repeated = state
-                .previous_mistake
-                .as_ref()
-                .is_some_and(|previous| same_action(&previous.action, &action));
-            if repeated {
-                let line = format!(
-                    "MISTAKE: repeated {} on \"{}\".",
-                    action_label(&action),
-                    target
-                );
-                push_ledger(state, line, io);
-                state.effort = Effort::High;
-            }
-            state.previous_mistake = Some(Mistake {
-                action: action.clone(),
-            });
-            state.no_progress = state.no_progress.saturating_add(1);
-            if state.no_progress >= self.config.no_progress_limit {
-                state.escalations = state.escalations.saturating_add(1);
-                state.no_progress = 0;
-                io.trace(TraceEvent::Escalation {
-                    tick: state.tick,
-                    reason: "no_visual_change".into(),
-                });
-                let line = format!(
-                    "MISTAKE: {} on \"{}\" changed nothing.",
-                    action_label(&action),
-                    target
-                );
-                push_ledger(state, line, io);
-                state.effort = Effort::High;
-                if state.escalations >= 3 {
-                    failure = Some(failed(io, "three no-progress escalations in a row".into()));
-                }
-            }
-        }
-
-        state.last = Some(LastAction::new(
-            action.clone(),
-            target.clone(),
-            progress.changed,
-        ));
-        let mut line = format!(
-            "Did: {}. {}",
-            action_phrase(&action, &target),
-            screen_wording(&progress)
+        let plan = finish_plan(
+            &action,
+            &target,
+            note.as_ref(),
+            &progress,
+            self.config.no_progress_limit,
+            state,
         );
-        let note = note.filter(|note| !note.trim().is_empty());
-        let repeated_note = note
-            .as_ref()
-            .is_some_and(|note| state.last_note.as_ref() == Some(note));
-        if let Some(note) = note {
-            if !repeated_note {
-                line.push(' ');
-                line.push_str(&note);
-            }
-            state.last_note = Some(note);
-        } else {
-            state.last_note = None;
+        let FinishPlan {
+            repeated_line,
+            stale_line,
+            did_line,
+            escalation,
+            last,
+            effort,
+            no_progress,
+            escalations,
+            previous_mistake,
+            last_note,
+            failure,
+        } = plan;
+        if let Some(line) = repeated_line {
+            push_ledger(state, line, io);
         }
-        push_ledger(state, line, io);
-        failure
+        if escalation {
+            io.trace(TraceEvent::Escalation {
+                tick: state.tick,
+                reason: "no_visual_change".into(),
+            });
+        }
+        if let Some(line) = stale_line {
+            push_ledger(state, line, io);
+        }
+        push_ledger(state, did_line, io);
+        state.last = Some(last);
+        state.effort = effort;
+        state.no_progress = no_progress;
+        state.escalations = escalations;
+        state.previous_mistake = previous_mistake;
+        state.last_note = last_note;
+        failure.map(|reason| failed(io, reason))
     }
 }

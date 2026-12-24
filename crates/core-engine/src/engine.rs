@@ -7,8 +7,10 @@ mod control;
 mod decide;
 mod details;
 mod fill;
+mod finish;
 /// Shared with both policies: see the module for what it carries.
 pub(crate) mod goal_now;
+mod head_start;
 mod progress;
 mod record;
 mod state;
@@ -17,8 +19,8 @@ use std::{fmt, sync::Arc, time::Instant as StdInstant};
 
 pub use agent_types::config::EngineConfig;
 use agent_types::{
-    DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent,
-    TraceEvent,
+    DesktopBackend, Effort, Frame, Recorder, SessionCommand, SessionEvent, SessionStatus,
+    TakeoverEvent, TraceEvent,
 };
 use tokio::sync::{broadcast, mpsc};
 
@@ -99,6 +101,9 @@ impl Engine {
         takeover: &mut broadcast::Receiver<TakeoverEvent>,
     ) -> SessionStatus {
         let mut state = RunState::new(&self.config);
+        // The decision of the next turn when head start kept an early call
+        // for it, together with the settled picture its checks run against.
+        let mut early_decision: Option<(Step, Frame)> = None;
         loop {
             // Stop when the budget is used up, and wait while the run is paused.
             if state.tick >= self.config.max_ticks {
@@ -113,55 +118,77 @@ impl Engine {
                 return status;
             }
             // Keep the ledger small before the next model call.
-            if let Err(status) = self.maybe_compact(&mut state, io, commands, takeover).await {
-                return status;
-            }
-
-            // Look: the screen and the active window.
-            let mut frame = match capture_with_controls(
-                &self.backend,
-                commands,
-                io,
-                takeover,
-                &mut state,
-            )
-            .await
-            {
-                Ok(frame) => frame,
+            let compacted = match self.maybe_compact(&mut state, io, commands, takeover).await {
+                Ok(compacted) => compacted,
                 Err(status) => return status,
             };
-            let window =
-                match tokio::time::timeout_at(state.deadline, self.backend.active_window()).await {
-                    Ok(Ok(window)) => window,
-                    Ok(Err(_error)) => {
-                        tracing::warn!("could not read the active window");
-                        None
-                    }
-                    Err(_elapsed) => {
-                        return failed(io, "maximum run time reached".into());
-                    }
-                };
+            if compacted {
+                // The ledger the early call was built on is gone; its
+                // decision no longer matches the prompt of this turn.
+                early_decision = None;
+            }
 
-            // Decide: the policy's next step, with commands and takeovers
-            // landing while the model thinks.
-            let step = match self
-                .policy_step(
-                    StepInput {
-                        goal,
-                        frame: &frame,
-                        window: window.as_ref(),
-                    },
-                    commands,
-                    io,
-                    takeover,
-                    &mut state,
-                )
-                .await
-            {
-                PolicyOutcome::Step(step) => step,
-                PolicyOutcome::Paused => continue,
-                PolicyOutcome::Cancelled => return SessionStatus::Cancelled,
-                PolicyOutcome::Failed(reason) => return failed(io, reason),
+            // Look and decide, or carry the kept early decision: its checks
+            // below run against the settled picture like any decision's. A
+            // kept decision is a successful policy answer, so the one-step
+            // effort it may have raised is spent, as the decide step's own
+            // reset makes it for a normal call.
+            let (step, mut frame) = match early_decision.take() {
+                Some((step, frame)) => {
+                    state.effort = Effort::Low;
+                    (step, frame)
+                }
+                None => {
+                    // Look: the screen and the active window.
+                    let frame = match capture_with_controls(
+                        &self.backend,
+                        commands,
+                        io,
+                        takeover,
+                        &mut state,
+                    )
+                    .await
+                    {
+                        Ok(frame) => frame,
+                        Err(status) => return status,
+                    };
+                    let window =
+                        match tokio::time::timeout_at(state.deadline, self.backend.active_window())
+                            .await
+                        {
+                            Ok(Ok(window)) => window,
+                            Ok(Err(_error)) => {
+                                tracing::warn!("could not read the active window");
+                                None
+                            }
+                            Err(_elapsed) => {
+                                return failed(io, "maximum run time reached".into());
+                            }
+                        };
+
+                    // Decide: the policy's next step, with commands and
+                    // takeovers landing while the model thinks.
+                    let step = match self
+                        .policy_step(
+                            StepInput {
+                                goal,
+                                frame: &frame,
+                                window: window.as_ref(),
+                            },
+                            commands,
+                            io,
+                            takeover,
+                            &mut state,
+                        )
+                        .await
+                    {
+                        PolicyOutcome::Step(step) => step,
+                        PolicyOutcome::Paused => continue,
+                        PolicyOutcome::Cancelled => return SessionStatus::Cancelled,
+                        PolicyOutcome::Failed(reason) => return failed(io, reason),
+                    };
+                    (step, frame)
+                }
             };
 
             // The step ends the run, or carries the action to take.
@@ -221,6 +248,10 @@ impl Engine {
 
             // Act.
             state.last_stale_target = None;
+            // The revision the decision was made on: anything that lands
+            // after it ends a head start, because the next decision must
+            // see whatever the user or the desktop changed.
+            let decision_revision = state.revision;
             record_frame(
                 io,
                 state.tick,
@@ -237,14 +268,25 @@ impl Engine {
                     Err(status) => return status,
                 };
             // Record what the action did, then go on with the next turn or stop.
-            if let Err(status) = self
+            match self
                 .record_turn(
-                    action, target, note, &frame, outcome, started, commands, io, takeover,
+                    goal,
+                    action,
+                    target,
+                    note,
+                    &frame,
+                    outcome,
+                    started,
+                    decision_revision,
+                    commands,
+                    io,
+                    takeover,
                     &mut state,
                 )
                 .await
             {
-                return status;
+                Ok(kept) => early_decision = kept,
+                Err(status) => return status,
             }
         }
     }

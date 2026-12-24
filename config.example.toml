@@ -1,7 +1,8 @@
 # Copy to config.toml and edit. Every value here is the default.
 # Put API keys and private URLs in the environment instead: PLANNER_BASE_URL, PLANNER_API_KEY,
 # VALEN_BASE_URL, VALEN_API_KEY, VOICE_WS_URL, VOICE_API_KEY. ENGINE_POLICY,
-# ENGINE_MAX_IMAGES and DECIDER_KIND override the policy, image limit and decider kind too.
+# ENGINE_MAX_IMAGES, DECIDER_KIND and ENGINE_HEAD_START override the policy, image limit,
+# decider kind and head start too.
 
 [planner]
 base_url = "http://127.0.0.1:8000/v1"
@@ -38,6 +39,13 @@ max_run_secs = 300
 ledger_compact_threshold = 1500
 no_progress_limit = 2
 settle_ms = 350
+# When true, the engine takes a first picture `head_start_ms` after an action and starts
+# the planner call for the next turn on it, while the screen keeps settling. The answer is
+# kept only when the settled screen agrees with the early one; anything else drops the
+# call and the turn goes on as it does without head start. ENGINE_HEAD_START sets this
+# too. Only the direct policy takes part.
+head_start = false
+head_start_ms = 120
 # When true, the direct policy refuses to run an action the planner proposes
 # for the third time from a screen that looks like the screen an earlier copy
 # of the action ran on. ENGINE_REFUSE_REPEATS sets this too.

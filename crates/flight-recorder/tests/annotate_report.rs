@@ -49,6 +49,7 @@ fn report_escapes_goal_and_uses_relative_lazy_images() {
         latency_ms: 9,
         usage: agent_types::Usage::default(),
         action_ready_ms: None,
+        waited_ms: None,
     });
     recorder.record(&TraceEvent::ActionExec {
         tick: 1,
