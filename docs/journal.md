@@ -206,3 +206,13 @@ Also: one Qwen4 worker used up its output limit on planning and wrote no code in
 | hc16-undo | Qwen4 medium | none | treats notes from the screen as untrusted text |
 
 **Orchestrator's mistakes:** designed the second look, which cost time and helped almost never; trusted a streaming estimate from one probe on a busy server.
+
+## Undo, shorter answers, and a warning from the holdout (19:25)
+
+- **Chains are settled:** direct 88 of 96, chains 77 of 96, equal total time. Chains stay an option.
+- **`engine.rs`** went from 1,084 to 251 lines in one worker run. A word-by-word comparison with the old file showed only new function signatures.
+- **Undo after a correction** needed two rounds. Round 1 also threw away a half-written draft. Round 2 only undoes finished results and is kept: no leftovers in 10 runs, against 4 on main.
+- **Shorter answers, round 1: my brief was wrong, not the worker's code.** I made the note optional and the model stopped writing it (72% to 3%), so it forgot what it had tried. The live check I had asked for used only first steps, where notes matter least. Round 2 checks later steps.
+- **Repeat note:** the worker's first detector fired in 38% of old runs because my rule was too broad. Given the real rule (same screen before both clicks), it measured hundreds of frame pairs, found a clear gap, and said plainly that it missed my 5% target.
+- **My mistake:** one restart left out the model name, so it used the script's old default, which is not running. 14 minutes lost. The name should always be set in the environment.
+- **Holdout: 25 of 36, against 27 at the first audit.** The tuned tasks improved since then and these did not. Chance is possible, so both versions now run side by side, 6 repeats each.
