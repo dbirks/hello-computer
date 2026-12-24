@@ -1,19 +1,19 @@
 //! The one planner call that creates or replaces a delegation contract.
 
-use agent_types::{ChatPart, ChatRequest, ChatRole, ChatTurn, ModelError, Recorder, TraceEvent};
+use agent_types::{ChatPart, ChatRequest, ChatRole, ChatTurn, Recorder, TraceEvent};
 
 use crate::direct;
 
-use super::{DelegatePolicy, SYSTEM_PROMPT, contract, state::ContractState};
+use super::{DelegatePolicy, SYSTEM_PROMPT, contract, schema, state::ContractState};
 
 pub(crate) async fn request_contract(
     policy: &mut DelegatePolicy,
     ctx: &crate::policy::StepContext<'_>,
     recorder: &dyn Recorder,
-) -> Result<(), ModelError> {
+) {
     if policy.contracts_used >= policy.config.max_contracts {
         policy.direct_to_end = true;
-        return Ok(());
+        return;
     }
     policy.contracts_used += 1;
     recorder.record(&TraceEvent::Escalation {
@@ -40,11 +40,17 @@ pub(crate) async fn request_contract(
                 ],
             },
         ],
-        schema: Some(("contract".into(), contract::schema(&policy.config))),
+        schema: Some(("contract".into(), schema::schema(&policy.config))),
         effort: ctx.effort,
         max_tokens: 3000,
     };
-    let response = policy.planner.complete(request).await?;
+    let response = match policy.planner.complete(request).await {
+        Ok(response) => response,
+        Err(_) => {
+            contract_failed(policy, recorder, ctx.tick);
+            return;
+        }
+    };
     recorder.record(&TraceEvent::PlannerResponse {
         tick: ctx.tick,
         text: response.text.clone(),
@@ -52,12 +58,29 @@ pub(crate) async fn request_contract(
         usage: response.usage,
         action_ready_ms: None,
     });
-    let contract = contract::parse_response(&response, &policy.config)?;
-    policy.contract = Some(ContractState::new(contract));
+    let contract = match contract::parse_response(&response, &policy.config, recorder, ctx.tick) {
+        Ok(contract) => contract,
+        Err(_) => {
+            contract_failed(policy, recorder, ctx.tick);
+            return;
+        }
+    };
+    policy.contract = Some(ContractState::new(contract, policy.config.max_scroll_uses));
     policy.review = false;
     policy.direct_to_end = false;
     policy.consecutive_rescues = 0;
     policy.last_contract_action = false;
     policy.direct.decided(ctx.ledger);
-    Ok(())
+}
+
+fn contract_failed(policy: &mut DelegatePolicy, recorder: &dyn Recorder, tick: u32) {
+    policy.contract = None;
+    policy.review = false;
+    policy.direct_to_end = true;
+    policy.consecutive_rescues = 0;
+    policy.last_contract_action = false;
+    recorder.record(&TraceEvent::Escalation {
+        tick,
+        reason: "contract_error".into(),
+    });
 }

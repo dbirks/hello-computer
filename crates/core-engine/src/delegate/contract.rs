@@ -1,6 +1,6 @@
-//! The planner's coordinate-free delegation contract.
+//! The planner's compact, coordinate-free delegation contract.
 
-use agent_types::{Action, ChatResponse, ModelError, NormPoint};
+use agent_types::{Action, ChatResponse, ModelError, NormPoint, Recorder, TraceEvent};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -9,11 +9,13 @@ use crate::{
     policy::{Step, action_label, action_point},
 };
 
-use super::DelegateConfig;
+use super::{
+    DelegateConfig,
+    parse::{CompactAction, cut_words, parse_action_line},
+};
 
-/// The planner sees the goal and one screenshot, then writes only likely
-/// actions. Valen chooses among these actions; it never invents new ones.
-pub const SYSTEM_PROMPT: &str = r#"You plan a short delegation for a Linux desktop agent. Return an ordered list of 1 to 5 subgoals. Each subgoal has an objective, one done_when that is a single thing visible on the screen, and 1 to 6 likely actions in order. Objective, done_when and target are at most 10 words. Actions use click, double_click, right_click, hover, type, key, scroll_down, scroll_up or wait, with target, exact text, replace, submit, amount and risky fields; never include coordinates. type fills a field, replace clears old text first, and submit presses Enter. List actions likely on screens that may appear, but never invent an action that is not supported by the goal or screen. Text must be copied exactly from the goal or screen. The fast decision model cannot invent actions: it can only choose from this contract, close a popup, or report that none can be done now. Mark actions that send, delete, pay for or submit something hard to undo as risky."#;
+/// The planner writes short strings instead of repeating action fields.
+pub const SYSTEM_PROMPT: &str = r#"You plan a short delegation for a Linux desktop agent. Return 1 to 5 subgoals as {"done_when":"...","do":["..."]}. Each subgoal has one pointable done_when and 1 to 6 likely actions in order. done_when must be visible immediately after the last action of its subgoal; never open another page just to check it. Targets should name the place when two things have the same name, such as "Search in the left sidebar". done_when and targets are at most 10 words. Write one string per action: verb and target. For fill, use " = " before the exact text, " >enter" to submit, and " >replace" to clear the field first. A leading ! marks a risky action. Verbs are click, double_click, right_click, hover, fill, key, scroll_down and scroll_up; for key, write the combination after the verb. Scroll options may be used up to three times in one subgoal. Never include coordinates. Text must be copied exactly from the goal or screen, including line breaks, > and !. The fast decision model cannot invent actions: it can only choose from this contract, close a popup, or report that none can be done now."#;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Contract {
@@ -22,7 +24,6 @@ pub(crate) struct Contract {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Subgoal {
-    pub objective: String,
     pub done_when: String,
     pub actions: Vec<ContractAction>,
 }
@@ -75,6 +76,17 @@ impl ContractAction {
         }
         description
     }
+
+    pub(crate) fn text(&self) -> &str {
+        self.answer
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    }
+
+    pub(crate) fn is_scroll(&self) -> bool {
+        matches!(self.action, Action::Scroll { .. })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -86,28 +98,18 @@ struct RawContract {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSubgoal {
-    objective: String,
     done_when: String,
-    actions: Vec<RawAction>,
+    #[serde(rename = "do")]
+    actions: Vec<Value>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawAction {
-    action: String,
-    target: String,
-    text: String,
-    replace: bool,
-    submit: bool,
-    amount: Value,
-    risky: bool,
-}
-
-/// Parses and validates one planner answer. Unknown fields, including
-/// coordinates, are rejected rather than silently executed.
+/// Parses a compact contract. Bad lines are skipped and recorded; a contract
+/// with at least one readable action remains usable.
 pub(crate) fn parse_response(
     response: &ChatResponse,
     config: &DelegateConfig,
+    recorder: &dyn Recorder,
+    tick: u32,
 ) -> Result<Contract, ModelError> {
     let value = response
         .json
@@ -116,73 +118,94 @@ pub(crate) fn parse_response(
         .ok_or_else(|| ModelError::BadResponse("contract response did not contain JSON".into()))?;
     let raw: RawContract = serde_json::from_value(value)
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
-    if raw.subgoals.is_empty() || raw.subgoals.len() > config.max_subgoals {
-        return Err(ModelError::BadResponse(format!(
-            "contract must contain 1 to {} subgoals",
-            config.max_subgoals
-        )));
+    if raw.subgoals.is_empty() {
+        return Err(ModelError::BadResponse("contract has no subgoals".into()));
     }
-    let mut subgoals = Vec::with_capacity(raw.subgoals.len());
+    if raw.subgoals.len() > config.max_subgoals {
+        escalation(recorder, tick, "contract_truncated");
+    }
+    let mut subgoals = Vec::new();
     for raw in raw.subgoals {
-        check_words(&raw.objective, "objective", config.max_words)?;
-        check_words(&raw.done_when, "done_when", config.max_words)?;
-        if raw.objective.trim().is_empty() || raw.done_when.trim().is_empty() {
-            return Err(ModelError::BadResponse(
-                "objective and done_when cannot be empty".into(),
-            ));
+        let done_when = cut_words(&raw.done_when, config.max_words);
+        if done_when.is_empty() {
+            escalation(recorder, tick, "contract_subgoal_skipped");
+            continue;
         }
-        if raw.actions.is_empty() || raw.actions.len() > config.max_options {
-            return Err(ModelError::BadResponse(format!(
-                "each subgoal must contain 1 to {} actions",
-                config.max_options
-            )));
+        if raw.actions.len() > config.max_options {
+            escalation(recorder, tick, "contract_truncated");
         }
-        let actions = raw
-            .actions
-            .into_iter()
-            .map(|action| parse_action(action, config.max_words))
-            .collect::<Result<Vec<_>, _>>()?;
-        subgoals.push(Subgoal {
-            objective: raw.objective,
-            done_when: raw.done_when,
-            actions,
-        });
+        let mut actions = Vec::new();
+        for value in raw.actions {
+            let action = value.as_str().and_then(|line| {
+                parse_action_line(line, config.max_words)
+                    .and_then(|compact| action_from_compact(compact).ok())
+            });
+            if let Some(action) = action {
+                actions.push(action);
+            } else {
+                escalation(recorder, tick, "contract_line_skipped");
+            }
+        }
+        if actions.len() > config.max_options {
+            actions.truncate(config.max_options);
+        }
+        if actions.is_empty() {
+            escalation(recorder, tick, "contract_subgoal_skipped");
+            continue;
+        }
+        subgoals.push(Subgoal { done_when, actions });
+    }
+    if subgoals.len() > config.max_subgoals {
+        subgoals.truncate(config.max_subgoals);
+    }
+    let readable_lines = subgoals
+        .iter()
+        .map(|subgoal| subgoal.actions.len())
+        .sum::<usize>();
+    if readable_lines == 0 {
+        return Err(ModelError::BadResponse(
+            "contract has no readable action line".into(),
+        ));
     }
     Ok(Contract { subgoals })
 }
 
-fn check_words(text: &str, field: &str, maximum: usize) -> Result<(), ModelError> {
-    if text.split_whitespace().count() > maximum {
-        return Err(ModelError::BadResponse(format!(
-            "{field} exceeds {maximum} words"
-        )));
-    }
-    Ok(())
-}
-
-fn parse_action(raw: RawAction, max_words: usize) -> Result<ContractAction, ModelError> {
-    check_words(&raw.target, "target", max_words)?;
-    if matches!(raw.action.as_str(), "done" | "ask_user") {
-        return Err(ModelError::BadResponse(
-            "contract actions cannot finish or ask the user".into(),
-        ));
-    }
+fn action_from_compact(compact: CompactAction) -> Result<ContractAction, ModelError> {
+    let CompactAction {
+        verb,
+        target,
+        text,
+        replace,
+        submit,
+        risky,
+    } = compact;
+    let action = match verb.as_str() {
+        "click" => "click",
+        "double_click" => "double_click",
+        "right_click" => "right_click",
+        "hover" => "hover",
+        "fill" => "type",
+        "key" => "key",
+        "scroll_down" => "scroll_down",
+        "scroll_up" => "scroll_up",
+        _ => return Err(ModelError::BadResponse("unknown compact verb".into())),
+    };
+    // DirectPolicy owns action semantics and validation. Placeholder
+    // coordinates are replaced with Valen's location only when executed.
     let answer = json!({
         "seen": "",
         "progress": "",
-        "action": raw.action,
-        "target": raw.target,
+        "action": action,
+        "target": target,
         "x": 0,
         "y": 0,
-        "text": raw.text,
-        "replace": raw.replace,
-        "submit": raw.submit,
-        "amount": raw.amount,
+        "text": text,
+        "replace": replace,
+        "submit": submit,
+        "amount": null,
         "why_risky": "",
-        "risky": raw.risky
+        "risky": risky
     });
-    // DirectPolicy owns action semantics and validation. The placeholder
-    // coordinates are replaced with Valen's location only when executed.
     let step = direct::parse_step_value(&answer)?;
     let Step::Act {
         action,
@@ -208,66 +231,9 @@ fn parse_action(raw: RawAction, max_words: usize) -> Result<ContractAction, Mode
     })
 }
 
-/// Builds the strict answer schema from DirectPolicy's action schema, then
-/// removes planner-only fields and adds the subgoal envelope.
-pub(crate) fn schema(config: &DelegateConfig) -> Value {
-    let mut action = direct::next_action_schema();
-    if let Some(object) = action.as_object_mut() {
-        if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
-            for field in ["seen", "progress", "x", "y", "why_risky"] {
-                properties.shift_remove(field);
-            }
-            if let Some(target) = properties.get_mut("target") {
-                target["description"] = json!(format!(
-                    "Visible target, at most {} words; no coordinates.",
-                    config.max_words
-                ));
-            }
-            if let Some(actions) = properties
-                .get_mut("action")
-                .and_then(|action| action.get_mut("enum"))
-                .and_then(Value::as_array_mut)
-            {
-                actions.retain(|name| {
-                    !name
-                        .as_str()
-                        .is_some_and(|name| matches!(name, "done" | "ask_user"))
-                });
-            }
-        }
-        if let Some(required) = object.get_mut("required").and_then(Value::as_array_mut) {
-            required.retain(|name| {
-                !name.as_str().is_some_and(|name| {
-                    matches!(name, "seen" | "progress" | "x" | "y" | "why_risky")
-                })
-            });
-        }
-    }
-    json!({
-        "type": "object",
-        "properties": {
-            "subgoals": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": config.max_subgoals,
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "objective": {"type": "string", "description": format!("At most {} words.", config.max_words)},
-                        "done_when": {"type": "string", "description": format!("One pointable visible condition, at most {} words.", config.max_words)},
-                        "actions": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": config.max_options,
-                            "items": action
-                        }
-                    },
-                    "required": ["objective", "done_when", "actions"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["subgoals"],
-        "additionalProperties": false
-    })
+fn escalation(recorder: &dyn Recorder, tick: u32, reason: &str) {
+    recorder.record(&TraceEvent::Escalation {
+        tick,
+        reason: reason.into(),
+    });
 }

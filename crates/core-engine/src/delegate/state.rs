@@ -17,29 +17,31 @@ pub(crate) enum Choice {
 struct SubgoalState {
     done: Vec<bool>,
     attempted: Vec<bool>,
+    uses: Vec<usize>,
     close_attempted: bool,
     close_done: bool,
     actions_taken: usize,
 }
 
-/// The contract plus per-subgoal execution history. An attempted option is
-/// kept separately from a done option so a rejected selection can be
-/// recognized if Valen selects it again.
+/// The contract plus per-subgoal execution history. Attempted means executed,
+/// not merely selected by Valen. Scroll options remain open for three uses.
 #[derive(Debug)]
 pub(crate) struct ContractState {
     contract: Contract,
     states: Vec<SubgoalState>,
     current: usize,
+    scroll_limit: usize,
 }
 
 impl ContractState {
-    pub(crate) fn new(contract: Contract) -> Self {
+    pub(crate) fn new(contract: Contract, scroll_limit: usize) -> Self {
         let states = contract
             .subgoals
             .iter()
             .map(|subgoal| SubgoalState {
                 done: vec![false; subgoal.actions.len()],
                 attempted: vec![false; subgoal.actions.len()],
+                uses: vec![0; subgoal.actions.len()],
                 close_attempted: false,
                 close_done: false,
                 actions_taken: 0,
@@ -49,6 +51,7 @@ impl ContractState {
             contract,
             states,
             current: 0,
+            scroll_limit,
         }
     }
 
@@ -65,6 +68,9 @@ impl ContractState {
     }
 
     pub(crate) fn remaining(&self) -> Vec<usize> {
+        let Some(subgoal) = self.current_subgoal() else {
+            return Vec::new();
+        };
         let Some(state) = self.current_state() else {
             return Vec::new();
         };
@@ -72,7 +78,11 @@ impl ContractState {
             .done
             .iter()
             .enumerate()
-            .filter_map(|(index, done)| (!*done).then_some(index))
+            .filter_map(|(index, done)| {
+                let action = &subgoal.actions[index];
+                let uses = state.uses.get(index).copied().unwrap_or(0);
+                (!*done && (!action.is_scroll() || uses < self.scroll_limit)).then_some(index)
+            })
             .collect()
     }
 
@@ -85,6 +95,22 @@ impl ContractState {
             Choice::ClosePopup => state.close_attempted,
             Choice::None => false,
         }
+    }
+
+    /// Whether selecting this choice would repeat an execution. Scrolls are
+    /// the exception until their per-subgoal use limit is reached.
+    pub(crate) fn is_repeat(&self, choice: Choice) -> bool {
+        if let Choice::Action(index) = choice
+            && let Some(action) = self
+                .current_subgoal()
+                .and_then(|subgoal| subgoal.actions.get(index))
+            && action.is_scroll()
+        {
+            return self.current_state().is_none_or(|state| {
+                state.uses.get(index).copied().unwrap_or(0) >= self.scroll_limit
+            });
+        }
+        self.is_attempted(choice)
     }
 
     pub(crate) fn mark_attempted(&mut self, choice: Choice) {
@@ -103,18 +129,51 @@ impl ContractState {
     }
 
     pub(crate) fn mark_done(&mut self, choice: Choice) {
+        let is_scroll = self
+            .current_subgoal()
+            .and_then(|subgoal| match choice {
+                Choice::Action(index) => subgoal.actions.get(index),
+                _ => None,
+            })
+            .is_some_and(|action| action.is_scroll());
+        let scroll_limit = self.scroll_limit;
         let Some(state) = self.current_state_mut() else {
             return;
         };
         match choice {
             Choice::Action(index) => {
-                if let Some(done) = state.done.get_mut(index) {
+                if is_scroll {
+                    let reached = {
+                        let Some(uses) = state.uses.get_mut(index) else {
+                            return;
+                        };
+                        *uses = uses.saturating_add(1);
+                        *uses >= scroll_limit
+                    };
+                    if reached && let Some(done) = state.done.get_mut(index) {
+                        *done = true;
+                    }
+                } else if let Some(done) = state.done.get_mut(index) {
                     *done = true;
                 }
             }
             Choice::ClosePopup => state.close_done = true,
             Choice::None => {}
         }
+    }
+
+    pub(crate) fn all_options_done(&self) -> bool {
+        let Some(subgoal) = self.current_subgoal() else {
+            return false;
+        };
+        let Some(state) = self.current_state() else {
+            return false;
+        };
+        subgoal
+            .actions
+            .iter()
+            .enumerate()
+            .all(|(index, _)| state.done.get(index).copied().unwrap_or(false))
     }
 
     pub(crate) fn actions_taken(&self) -> usize {
@@ -142,7 +201,10 @@ impl ContractState {
             .actions
             .iter()
             .enumerate()
-            .filter(|(index, _)| state.done.get(*index).copied().unwrap_or(false))
+            .filter(|(index, _)| {
+                state.done.get(*index).copied().unwrap_or(false)
+                    || state.uses.get(*index).copied().unwrap_or(0) > 0
+            })
             .map(|(_, action)| action.description())
             .collect::<Vec<_>>();
         if state.close_done {

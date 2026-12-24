@@ -8,7 +8,7 @@ use std::{
 
 use agent_types::{
     Action, Answer, Decider, DecisionRequest, DecisionResponse, Effort, Frame, ModelError,
-    MouseButton, NormPoint, Usage,
+    MouseButton, NormPoint, QuestionKind, Usage,
 };
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -98,24 +98,64 @@ pub fn decision(
     }
 }
 
-pub fn contract_action(action: &str, target: &str, text: &str, risky: bool) -> Value {
-    json!({
-        "action": action,
-        "target": target,
-        "text": text,
-        "replace": false,
-        "submit": false,
-        "amount": null,
-        "risky": risky
-    })
+pub fn next_option_keys(request: &DecisionRequest) -> Vec<String> {
+    request
+        .questions
+        .iter()
+        .find(|question| question.name == "next")
+        .and_then(|question| match &question.kind {
+            QuestionKind::Choice { options } => {
+                Some(options.iter().map(|(key, _)| key.clone()).collect())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
-pub fn subgoal(objective: &str, done_when: &str, actions: Vec<Value>) -> Value {
-    json!({
-        "objective": objective,
-        "done_when": done_when,
-        "actions": actions
-    })
+pub fn valid_first() -> DecisionResponse {
+    decision(
+        0.0,
+        &[("0", 1.0), ("1", 0.0), ("close_popup", 0.0), ("none", 0.0)],
+        &[("v0", 1.0), ("v1", 1.0), ("v_close_popup", 1.0)],
+        &[("w0", 1.0), ("w1", 1.0), ("w_close_popup", 1.0)],
+    )
+}
+
+pub fn contract_action(action: &str, target: &str, text: &str, risky: bool) -> String {
+    contract_action_flags(action, target, text, risky, false, false)
+}
+
+pub fn contract_action_flags(
+    action: &str,
+    target: &str,
+    text: &str,
+    risky: bool,
+    replace: bool,
+    submit: bool,
+) -> String {
+    let verb = if action == "type" { "fill" } else { action };
+    let mut line = String::new();
+    if risky {
+        line.push('!');
+    }
+    line.push_str(verb);
+    line.push(' ');
+    line.push_str(target);
+    if verb == "fill" {
+        line.push_str(" = ");
+        line.push_str(text);
+        if replace {
+            line.push_str(" >replace");
+        }
+        if submit {
+            line.push_str(" >enter");
+        }
+    }
+    line
+}
+
+pub fn subgoal(_objective: &str, done_when: &str, actions: Vec<String>) -> Value {
+    json!({"done_when": done_when, "do": actions})
 }
 
 pub fn contract(subgoals: Vec<Value>) -> Value {

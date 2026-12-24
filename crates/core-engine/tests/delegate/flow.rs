@@ -75,7 +75,7 @@ async fn two_subgoals_finish_with_one_contract_and_review() {
     // The done answer advances immediately and asks about subgoal two in
     // the same engine step, rather than calling the planner again.
     assert_eq!(decider.requests().len(), 3);
-    assert!(decider.requests()[2].state.contains("second objective"));
+    assert!(decider.requests()[2].state.contains("second condition"));
     let last = changed_last();
     let reviewed = policy
         .next_step(ctx(&ledger, &frame, 3, Some(&last)), &recorder)
@@ -161,12 +161,7 @@ async fn low_confidence_rescues_once_and_then_resumes() {
             &[("v0", 1.0), ("v1", 1.0), ("v_close_popup", 1.0)],
             &[("w0", 1.0), ("w1", 1.0), ("w_close_popup", 1.0)],
         ),
-        decision(
-            0.0,
-            &[("0", 0.0), ("1", 1.0), ("close_popup", 0.0), ("none", 0.0)],
-            &[("v0", 1.0), ("v1", 1.0), ("v_close_popup", 1.0)],
-            &[("w0", 1.0), ("w1", 1.0), ("w_close_popup", 1.0)],
-        ),
+        valid_first(),
     ]));
     let mut policy =
         DelegatePolicy::new(planner.clone(), decider.clone(), DelegateConfig::default());
@@ -182,7 +177,9 @@ async fn low_confidence_rescues_once_and_then_resumes() {
         .next_step(ctx(&ledger, &frame, 2, None), &recorder)
         .await
         .unwrap();
-    assert_eq!(target(&resumed), "second control");
+    assert_eq!(target(&resumed), "first control");
     assert_eq!(planner.requests().len(), 2);
-    assert!(escalations(&recorder).contains(&"low_confidence".into()));
+    let reasons = escalations(&recorder);
+    assert!(reasons.contains(&"low_confidence".into()));
+    assert!(!reasons.contains(&"repeat_option".into()));
 }
