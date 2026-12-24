@@ -533,6 +533,10 @@ impl<F: ServiceFactory> Supervisor<F> {
     }
 }
 
+/// Ends every follow-up goal. Without it the agent only made the change it
+/// heard: it put the new recipient in a draft and never sent it.
+const FINISH_IT: &str = "Carry out the corrected task completely, to its end.";
+
 /// The goal of a run that a correction started after the last run ended,
 /// in plain words: what the last task was, how it ended and what the user
 /// now says. When the last run was itself a follow-up, the original goal
@@ -542,14 +546,15 @@ fn follow_up_goal(last: &LastRun, correction: &str) -> String {
     let ended = ended_words(&last.status);
     if last.corrections.is_empty() {
         format!(
-            "The last task was: \"{}\". It ended as {ended}. The user now says: \"{correction}\"",
+            "The last task was: \"{}\". It ended as {ended}. The user now says: \"{correction}\" \
+             {FINISH_IT}",
             last.goal
         )
     } else {
         let history = last.corrections.join("\", \"");
         format!(
             "The last task was: \"{}\". It ended as {ended} after the user said: \"{history}\". \
-             The user now says: \"{correction}\"",
+             The user now says: \"{correction}\" {FINISH_IT}",
             last.goal
         )
     }

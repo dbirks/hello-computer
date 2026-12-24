@@ -1285,7 +1285,7 @@ async fn a_correction_just_after_a_run_carries_the_context() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail and reply\". It ended as done. The user now says: \"make it Alex Moreno instead\""
+                    if goal == "The last task was: \"open the mail and reply\". It ended as done. The user now says: \"make it Alex Moreno instead\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1322,7 +1322,7 @@ async fn a_correction_after_a_failed_run_says_failed() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as failed. The user now says: \"try again\""
+                    if goal == "The last task was: \"open the mail\". It ended as failed. The user now says: \"try again\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1370,7 +1370,7 @@ async fn a_correction_after_a_cancelled_run_says_cancelled() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as cancelled. The user now says: \"make it Alex Moreno instead\""
+                    if goal == "The last task was: \"open the mail\". It ended as cancelled. The user now says: \"make it Alex Moreno instead\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1438,7 +1438,7 @@ async fn a_correction_after_a_needs_user_run_says_waiting_for_the_user() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as waiting for the user. The user now says: \"now what should I do\""
+                    if goal == "The last task was: \"open the mail\". It ended as waiting for the user. The user now says: \"now what should I do\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1483,7 +1483,7 @@ async fn the_late_correction_window_is_sixty_seconds() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"first correction\""
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"first correction\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1552,7 +1552,7 @@ async fn a_second_late_correction_flattens_the_history() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"make it Alex Moreno\""
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"make it Alex Moreno\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1580,7 +1580,7 @@ async fn a_second_late_correction_flattens_the_history() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as done after the user said: \"make it Alex Moreno\". The user now says: \"and send it now\""
+                    if goal == "The last task was: \"open the mail\". It ended as done after the user said: \"make it Alex Moreno\". The user now says: \"and send it now\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1637,7 +1637,7 @@ async fn a_mid_run_correction_appears_in_a_follow_up_goal() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"reply to Alex\". It ended as done after the user said: \"make it Alex Moreno\". The user now says: \"and say one o'clock instead of noon\""
+                    if goal == "The last task was: \"reply to Alex\". It ended as done after the user said: \"make it Alex Moreno\". The user now says: \"and say one o'clock instead of noon\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1683,7 +1683,7 @@ async fn two_follow_ups_in_a_row_keep_the_whole_history() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"first follow-up\""
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"first follow-up\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1726,7 +1726,7 @@ async fn two_follow_ups_in_a_row_keep_the_whole_history() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as done after the user said: \"first follow-up\", \"mid-run correction\". The user now says: \"third\""
+                    if goal == "The last task was: \"open the mail\". It ended as done after the user said: \"first follow-up\", \"mid-run correction\". The user now says: \"third\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1761,7 +1761,7 @@ async fn a_spoken_correction_just_after_the_run_carries_the_context() {
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"make it Alex Moreno instead\""
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"make it Alex Moreno instead\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
@@ -1797,7 +1797,7 @@ async fn a_spoken_correction_worded_as_a_task_after_a_run_carries_the_context() 
             matches!(
                 event,
                 TraceEvent::RunStarted { goal, .. }
-                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"Actually, make it Alex Moreno instead.\""
+                    if goal == "The last task was: \"open the mail\". It ended as done. The user now says: \"Actually, make it Alex Moreno instead.\" Carry out the corrected task completely, to its end."
             )
         })
         .await;
