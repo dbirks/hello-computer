@@ -1,5 +1,8 @@
 //! See docs/ARCHITECTURE.md.
 
+/// The policy that queues steps for one screen and announces the end; see
+/// the module for the rules.
+pub mod ahead;
 /// The repeat memory of `DirectPolicy`; see the module for the rules.
 pub(crate) mod circles;
 pub mod delegate;
@@ -15,6 +18,7 @@ pub mod safety;
 pub mod screen_diff;
 pub mod split;
 
+pub use ahead::{AheadConfig, AheadPolicy};
 pub use delegate::{DelegateConfig, DelegatePolicy};
 pub use direct::DirectPolicy;
 pub use engine::{Engine, EngineConfig};

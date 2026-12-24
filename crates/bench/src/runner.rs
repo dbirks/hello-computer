@@ -9,14 +9,15 @@ use std::{
 };
 
 use agent_types::{
-    ChatModel, DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
-    config::{Config, EnginePolicy},
+    ChatModel, Decider, DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus,
+    TraceEvent,
+    config::{Config, DeciderKind, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use core_engine::replay::Recipe;
 use core_engine::{
-    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, LoopsConfig, LoopsPolicy,
-    Policy, ReplayPolicy, SplitConfig, SplitPolicy,
+    AheadConfig, AheadPolicy, DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy,
+    LoopsConfig, LoopsPolicy, Policy, ReplayPolicy, SplitConfig, SplitPolicy,
 };
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
@@ -350,7 +351,31 @@ fn build_policy_for_scenario(
                 LoopsConfig::default(),
             )))
         }
+        EnginePolicy::Ahead => {
+            // Part B only: the decider is optional for the ahead policy,
+            // so a config without one still builds, with part B off.
+            let decider = ahead_decider(config, Arc::clone(planner))?;
+            Ok(Box::new(AheadPolicy::new(
+                Arc::clone(planner),
+                decider,
+                AheadConfig {
+                    steps: config.engine.ahead_steps,
+                    end: config.engine.ahead_end,
+                },
+            )))
+        }
     }
+}
+
+/// The decider the ahead policy asks for when part B is on and the config
+/// gives it one; `None` otherwise, which turns part B off.
+fn ahead_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Arc<dyn Decider>>> {
+    if config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    Ok(Some(decider_from_config(config, planner).map_err(
+        |error| anyhow!("could not build the decider client: {error}"),
+    )?))
 }
 
 fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<Recipe>> {
@@ -741,11 +766,22 @@ fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
 }
 
 /// Whether a policy asks the decision model, so that it must be healthy.
+/// The ahead policy is not listed: its part B works without a decider and
+/// only needs one when `[engine] ahead_end` is on with a decider set; the
+/// run command checks that case itself.
 pub(crate) fn needs_decider(policy: EnginePolicy) -> bool {
     matches!(
         policy,
         EnginePolicy::Split | EnginePolicy::Replay | EnginePolicy::Delegate | EnginePolicy::Loops
     )
+}
+
+/// Whether an ahead run asks the decision model: part B on, and a decider
+/// configured to answer it.
+pub(crate) fn ahead_needs_decider(policy: EnginePolicy, config: &Config) -> bool {
+    policy == EnginePolicy::Ahead
+        && config.engine.ahead_end
+        && config.decider.kind != DeciderKind::Off
 }
 
 /// The policy a run uses: the `--policy` flag when given, else the config.
@@ -758,9 +794,11 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         Some("replay") => Ok(EnginePolicy::Replay),
         Some("delegate") => Ok(EnginePolicy::Delegate),
         Some("loops") => Ok(EnginePolicy::Loops),
+        Some("ahead") => Ok(EnginePolicy::Ahead),
         Some(other) => {
             bail!(
-                "unknown policy {other:?}; expected direct, split, growing, replay, delegate or loops"
+                "unknown policy {other:?}; expected direct, split, growing, replay, delegate, \
+                 loops or ahead"
             )
         }
     }
@@ -805,10 +843,12 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     card.hide_details = options.hide_details;
 
     // A split run first asks the decision model one small question: a decider
-    // that is down must stop the run before any scenario does. The probe
-    // details name the failing rows; keys and URLs are redacted by the model
-    // clients before they ever get here.
-    if needs_decider(policy) {
+    // that is down must stop the run before any scenario does. An ahead run
+    // with part B on is checked the same way. The probe details name the
+    // failing rows; keys and URLs are redacted by the model clients before
+    // they ever get here.
+    let decider_run = needs_decider(policy) || ahead_needs_decider(policy, &config);
+    if decider_run {
         crate::health::ensure_decider(&config).await?;
     }
 
@@ -852,7 +892,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // the checker talks to the live planner (and the decider on split).
     let model_health = crate::health::ModelHealth {
         config: config.clone(),
-        split: needs_decider(policy),
+        split: decider_run,
     };
     let mut breaker = crate::health::InfraBreaker::new(
         crate::health::HealthGate::default(),
@@ -929,6 +969,9 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         EnginePolicy::Replay => core_engine::replay::REPLAY_SYSTEM_PROMPT,
         EnginePolicy::Delegate => core_engine::delegate::SYSTEM_PROMPT,
         EnginePolicy::Loops => core_engine::loops::LOOPS_SYSTEM_PROMPT,
+        // The full ahead prompt, both parts; a run with one part off uses
+        // a shorter one, and the estimate stays close.
+        EnginePolicy::Ahead => core_engine::ahead::SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {
