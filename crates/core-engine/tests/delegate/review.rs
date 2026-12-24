@@ -96,19 +96,19 @@ async fn three_rescues_are_allowed_before_a_new_contract() {
 }
 
 #[tokio::test]
-async fn exhausted_subgoal_replans_without_a_rescue() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        contract(vec![subgoal(
-            "objective",
-            "condition",
+async fn exhausted_subgoal_advances_on_the_same_screenshot() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![contract(vec![
+        subgoal(
+            "first objective",
+            "first condition",
             vec![contract_action("click", "first control", "", false)],
-        )]),
-        contract(vec![subgoal(
-            "fresh objective",
-            "fresh condition",
-            vec![contract_action("click", "fresh control", "", false)],
-        )]),
-    ]));
+        ),
+        subgoal(
+            "second objective",
+            "second condition",
+            vec![contract_action("click", "second control", "", false)],
+        ),
+    ])]));
     let decider = Arc::new(ScriptedDecider::new(vec![
         valid_first(),
         none_choice(),
@@ -128,8 +128,9 @@ async fn exhausted_subgoal_replans_without_a_rescue() {
         .next_step(ctx(&ledger, &frame, 2, Some(&last)), &recorder)
         .await
         .unwrap();
-    assert_eq!(target(&step), "fresh control");
-    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(target(&step), "second control");
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 3);
     let reasons = escalations(&recorder);
     assert!(reasons.contains(&"subgoal_exhausted".into()));
     assert_eq!(
@@ -137,7 +138,43 @@ async fn exhausted_subgoal_replans_without_a_rescue() {
             .iter()
             .filter(|reason| *reason == "new_contract")
             .count(),
-        2
+        1
+    );
+}
+
+#[tokio::test]
+async fn exhausted_last_subgoal_goes_to_review_without_replanning() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        contract(vec![subgoal(
+            "objective",
+            "condition",
+            vec![contract_action("click", "first control", "", false)],
+        )]),
+        direct_answer("done", "", "review complete"),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(vec![valid_first(), none_choice()]));
+    let mut policy =
+        DelegatePolicy::new(planner.clone(), decider.clone(), DelegateConfig::default());
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    policy
+        .next_step(ctx(&ledger, &frame, 1, None), &recorder)
+        .await
+        .unwrap();
+    let last = changed_last();
+    let step = policy
+        .next_step(ctx(&ledger, &frame, 2, Some(&last)), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(step, core_engine::Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(
+        escalations(&recorder)
+            .iter()
+            .filter(|reason| *reason == "new_contract")
+            .count(),
+        1
     );
 }
 
