@@ -159,6 +159,8 @@ pub enum EnginePolicy {
     Direct,
     /// A planner that lays out waypoints, plus a fast decider for questions.
     Split,
+    /// Saved steps checked by a fast decider, with planner fallback.
+    Replay,
 }
 
 impl EnginePolicy {
@@ -168,6 +170,7 @@ impl EnginePolicy {
         match self {
             Self::Direct => "direct",
             Self::Split => "split",
+            Self::Replay => "replay",
         }
     }
 }
@@ -175,7 +178,7 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct" or "split".
+    /// Which policy runs: "direct", "split" or "replay".
     pub policy: EnginePolicy,
     /// Hard limit on actions in one run.
     pub max_ticks: u32,
@@ -278,6 +281,7 @@ impl Config {
             self.engine.policy = match value.as_str() {
                 "direct" => EnginePolicy::Direct,
                 "split" => EnginePolicy::Split,
+                "replay" => EnginePolicy::Replay,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -327,8 +331,11 @@ mod tests {
     fn engine_policy_names_match_the_config_file() {
         assert_eq!(EnginePolicy::Direct.as_str(), "direct");
         assert_eq!(EnginePolicy::Split.as_str(), "split");
+        assert_eq!(EnginePolicy::Replay.as_str(), "replay");
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
+        let replay: EngineConfig = toml::from_str("policy = 'replay'").unwrap();
+        assert_eq!(replay.policy, EnginePolicy::Replay);
         let default: EngineConfig = toml::from_str("").unwrap();
         assert_eq!(default.policy, EnginePolicy::Direct);
     }

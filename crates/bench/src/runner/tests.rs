@@ -35,11 +35,14 @@ fn each_attempt_gets_a_policy_that_matches_the_config() {
     let second = build_policy(EnginePolicy::Split, &planner, &config).unwrap();
     assert_eq!(first.name(), "split");
     assert_eq!(second.name(), "split");
+    let replay = build_policy(EnginePolicy::Replay, &planner, &config).unwrap();
+    assert_eq!(replay.name(), "replay");
 
     // A split without a decider never builds, even if the up-front check
     // in run_command were bypassed.
     config.decider.kind = DeciderKind::Off;
     assert!(build_policy(EnginePolicy::Split, &planner, &config).is_err());
+    assert!(build_policy(EnginePolicy::Replay, &planner, &config).is_err());
 }
 
 /// Builds each `ModelError` variant, formats it the way the engine does
@@ -128,6 +131,10 @@ fn the_policy_flag_overrides_the_config() {
     assert_eq!(
         selected_policy(Some("direct"), EnginePolicy::Split).unwrap(),
         EnginePolicy::Direct
+    );
+    assert_eq!(
+        selected_policy(Some("replay"), EnginePolicy::Direct).unwrap(),
+        EnginePolicy::Replay
     );
     // Anything else is a clear error naming the two valid values.
     let error = selected_policy(Some("hybrid"), EnginePolicy::Direct)

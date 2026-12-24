@@ -12,6 +12,9 @@ use agent_types::{
 
 use crate::{policy::StepContext, safety::is_risky};
 
+pub(crate) use super::questions::{
+    answer, blocker_question, location_question, probability, unit, visibility_question,
+};
 use super::{SplitConfig, plan::FollowUp, plan::PlanState};
 
 pub(crate) enum Gate {
@@ -273,30 +276,4 @@ fn stop_reason(reason: String, refused_risky: bool) -> String {
 
 fn alternative_name(index: usize, part: &str) -> String {
     format!("alt{index}_{part}")
-}
-
-fn probability(response: &DecisionResponse, name: &str) -> Result<f64, ModelError> {
-    let Answer::YesNo { probability } = answer(response, name)? else {
-        return Err(ModelError::BadResponse(format!(
-            "question {name} did not return yes/no"
-        )));
-    };
-    unit(*probability, name)
-}
-
-fn answer<'a>(response: &'a DecisionResponse, name: &str) -> Result<&'a Answer, ModelError> {
-    response
-        .answers
-        .get(name)
-        .ok_or_else(|| ModelError::BadResponse(format!("missing decider answer: {name}")))
-}
-
-fn unit(value: f64, name: &str) -> Result<f64, ModelError> {
-    if value.is_finite() && (0.0..=1.0).contains(&value) {
-        Ok(value)
-    } else {
-        Err(ModelError::BadResponse(format!(
-            "question {name} returned a value outside 0..=1"
-        )))
-    }
 }

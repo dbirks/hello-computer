@@ -5,6 +5,7 @@ mod health;
 mod lint;
 mod ops;
 mod oracle;
+mod recipe;
 mod runner;
 mod sandbox;
 mod scenario;
@@ -48,12 +49,24 @@ enum Command {
         /// Config file to build the engine from.
         #[arg(long)]
         config: Option<std::path::PathBuf>,
-        /// Policy to run: "direct" or "split". Overrides engine.policy.
-        #[arg(long, value_name = "direct|split")]
+        /// Policy to run: "direct", "split" or "replay". Overrides engine.policy.
+        #[arg(long, value_name = "direct|split|replay")]
         policy: Option<String>,
+        /// Directory containing <scenario id>.json recipes for replay.
+        #[arg(long)]
+        recipes: Option<std::path::PathBuf>,
         /// Store and print totals only, for the holdout set.
         #[arg(long)]
         hide_details: bool,
+    },
+    /// Convert a passing trace into a replay recipe.
+    Recipe {
+        /// Passing run's trace.jsonl.
+        #[arg(long)]
+        trace: std::path::PathBuf,
+        /// Destination recipe JSON.
+        #[arg(long)]
+        out: std::path::PathBuf,
     },
     /// Compare two scorecards side by side.
     Compare {
@@ -117,6 +130,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
             out,
             config,
             policy,
+            recipes,
             hide_details,
         } => {
             runner::run_command(runner::RunOptions {
@@ -127,10 +141,12 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 out,
                 config_path: config,
                 policy,
+                recipes,
                 hide_details,
             })
             .await
         }
+        Command::Recipe { trace, out } => recipe::command(&trace, &out),
         Command::Compare { base, candidate } => compare_command(&base, &candidate),
         Command::Merge { out, inputs } => merge_command(&out, &inputs),
         Command::Lint => lint_command(),
