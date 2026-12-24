@@ -327,11 +327,10 @@ fn build_policy_for_scenario(
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
             let recipe = load_recipe(recipes_dir, scenario_id)?;
-            Ok(Box::new(ReplayPolicy::new(
-                Arc::clone(planner),
-                decider,
-                recipe,
-            )))
+            Ok(Box::new(
+                ReplayPolicy::new(Arc::clone(planner), decider, recipe)
+                    .with_fast_fit(config.engine.replay_fast_fit),
+            ))
         }
         EnginePolicy::Delegate => {
             let decider = decider_from_config(config, Arc::clone(planner))

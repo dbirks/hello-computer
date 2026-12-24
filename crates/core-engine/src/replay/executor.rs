@@ -9,7 +9,7 @@ use crate::{
 };
 
 use super::{
-    check, fit, planner_match,
+    check, early, fit, planner_match,
     policy::{PendingPlannerStep, ReplayPolicy, ReplayState},
 };
 
@@ -22,6 +22,7 @@ pub(crate) async fn next_step(
         return policy.direct.next_step(ctx, recorder).await;
     }
     if correction(policy, &ctx) {
+        policy.abort_fit();
         return direct_after_drop(policy, ctx, recorder, "user_correction").await;
     }
     resolve_pending(policy, &ctx);
@@ -40,7 +41,11 @@ pub(crate) async fn next_step(
         if let Some(state) = policy.state.as_mut() {
             state.fit_attempted = true;
         }
-        if recipe.goal != ctx.goal {
+        if policy.fast_fit {
+            // The fast start runs the fitting call on its own; neutral
+            // leading steps may run while it is in flight.
+            early::start(policy, &recipe, &ctx, recorder);
+        } else if recipe.goal != ctx.goal {
             match fit::fit(&policy.planner, &recipe, &ctx, recorder).await {
                 Ok(Some(fitted)) => {
                     if let Some(state) = policy.state.as_mut() {
@@ -53,6 +58,17 @@ pub(crate) async fn next_step(
                 Err(_) => {
                     return direct_after_drop(policy, ctx, recorder, "fit_error").await;
                 }
+            }
+        }
+    }
+    // While the fast fitting call runs, up to two neutral leading steps may
+    // already run; anything else waits for the answer before going on.
+    if policy.fit_task.is_some() {
+        match early::settle(policy, &ctx, recorder).await {
+            early::Waiting::Step(step) => return Ok(step),
+            early::Waiting::Continue => {}
+            early::Waiting::Drop(reason) => {
+                return direct_after_drop(policy, ctx, recorder, reason).await;
             }
         }
     }
@@ -145,7 +161,7 @@ fn unchanged_last(state: Option<&ReplayState>, ctx: &StepContext<'_>) -> bool {
     had_policy_action && ctx.last.is_some_and(|last| !last_action_changed(last))
 }
 
-fn advance(policy: &mut ReplayPolicy, amount: usize) {
+pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
     if let Some(state) = policy.state.as_mut() {
         state.next = state.next.saturating_add(amount);
         state.planner_streak = 0;

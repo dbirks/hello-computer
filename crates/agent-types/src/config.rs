@@ -206,6 +206,11 @@ pub struct EngineConfig {
     pub refuse_repeats: bool,
     /// Refuse sends to a bare recipient name until it is resolved.
     pub check_recipient: bool,
+    /// When true, the replay policy fits a saved recipe with a short
+    /// change-only planner answer, reuses the recipe as it is when the goal
+    /// did not change, and runs neutral leading steps while the call runs.
+    /// Off by default.
+    pub replay_fast_fit: bool,
 }
 
 impl Default for EngineConfig {
@@ -220,6 +225,7 @@ impl Default for EngineConfig {
             settle_ms: 350,
             refuse_repeats: false,
             check_recipient: false,
+            replay_fast_fit: false,
         }
     }
 }
@@ -331,6 +337,12 @@ impl Config {
                 }
             };
         }
+        if let Some(value) = get("ENGINE_REPLAY_FAST_FIT") {
+            self.engine.replay_fast_fit = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_REPLAY_FAST_FIT",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_MAX_IMAGES") {
             self.engine.max_images = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_MAX_IMAGES",
@@ -367,6 +379,7 @@ mod tests {
                 "DECIDER_KIND" => Some("valen".into()),
                 "ENGINE_POLICY" => Some("split".into()),
                 "ENGINE_REFUSE_REPEATS" => Some("true".into()),
+                "ENGINE_REPLAY_FAST_FIT" => Some("true".into()),
                 _ => None,
             })
             .unwrap();
@@ -374,6 +387,27 @@ mod tests {
         assert_eq!(config.decider.kind, DeciderKind::Valen);
         assert_eq!(config.engine.policy, EnginePolicy::Split);
         assert!(config.engine.refuse_repeats);
+        assert!(config.engine.replay_fast_fit);
+    }
+
+    #[test]
+    fn a_bad_replay_fast_fit_env_value_fails_with_the_name() {
+        let mut config = Config::default();
+        let error = config
+            .apply_env(|name| (name == "ENGINE_REPLAY_FAST_FIT").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(
+            format!("{error}").contains("ENGINE_REPLAY_FAST_FIT"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn replay_fast_fit_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.replay_fast_fit);
+        let on: EngineConfig = toml::from_str("replay_fast_fit = true").unwrap();
+        assert!(on.replay_fast_fit);
     }
 
     #[test]

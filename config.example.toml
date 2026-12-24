@@ -43,6 +43,10 @@ settle_ms = 350
 # of the action ran on. ENGINE_REFUSE_REPEATS sets this too.
 refuse_repeats = false
 check_recipient = false
+# When true, the replay policy fits a saved recipe with a short change-only
+# planner answer, skips the call when the goal did not change, and runs
+# neutral leading steps while the call runs. ENGINE_REPLAY_FAST_FIT sets this too.
+replay_fast_fit = false
 
 [recorder]
 dir = "runs"

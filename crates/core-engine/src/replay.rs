@@ -1,7 +1,9 @@
 //! Reuse saved steps, with a fast screen check and planner fallback.
 
 mod check;
+mod early;
 mod executor;
+mod fast_fit;
 mod fit;
 mod planner_match;
 mod policy;
