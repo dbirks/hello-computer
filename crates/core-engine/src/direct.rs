@@ -457,8 +457,14 @@ struct NextAction {
     progress: String,
     action: ActionKind,
     target: String,
-    x: i64,
-    y: i64,
+    // The schema marks x and y required, but an answer without them still
+    // has to parse for a scroll: scroll_point reads the missing coordinates
+    // as 0, and parse_step_value keeps the old failure for every other
+    // action.
+    #[serde(default)]
+    x: Option<i64>,
+    #[serde(default)]
+    y: Option<i64>,
     text: String,
     // The schema marks amount required, but an answer without it still has to
     // parse: it falls back to SCROLL_DEFAULT.
@@ -506,7 +512,19 @@ pub(crate) fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
 pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
     let parsed: NextAction = serde_json::from_value(value.clone())
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
-    let at = NormPoint::from_thousandths(parsed.x as f64, parsed.y as f64);
+    // The schema requires x and y; an answer without one used to fail to
+    // parse here for every action. A scroll reads its point through
+    // scroll_point, which covers the missing case; every other action keeps
+    // the failure.
+    if !matches!(parsed.action, ActionKind::ScrollDown | ActionKind::ScrollUp)
+        && (parsed.x.is_none() || parsed.y.is_none())
+    {
+        return Err(ModelError::BadResponse(
+            "planner answer is missing x or y".into(),
+        ));
+    }
+    let at =
+        NormPoint::from_thousandths(parsed.x.unwrap_or(0) as f64, parsed.y.unwrap_or(0) as f64);
     let note = (!parsed.progress.trim().is_empty()).then_some(parsed.progress.clone());
 
     match parsed.action {
@@ -591,7 +609,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         }
         ActionKind::ScrollDown => Ok(act(
             Action::Scroll {
-                at,
+                at: scroll_point(parsed.x, parsed.y),
                 dx: 0,
                 dy: scroll_amount(parsed.amount),
             },
@@ -602,7 +620,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         )),
         ActionKind::ScrollUp => Ok(act(
             Action::Scroll {
-                at,
+                at: scroll_point(parsed.x, parsed.y),
                 dx: 0,
                 dy: -scroll_amount(parsed.amount),
             },
@@ -644,6 +662,24 @@ fn scroll_amount(amount: Option<i64>) -> i32 {
             value as i32
         }
         _ => SCROLL_DEFAULT as i32,
+    }
+}
+
+/// The point a scroll action runs at. When the planner only wants to scroll
+/// the page it often answers x: 0, y: 0, and the engine then moves the mouse
+/// to the top-left corner of the screen, on the browser's edge, and scrolls
+/// there: of 2074 recorded scrolls, 291 landed at (0, 0), and at least 61%
+/// of those changed nothing, against 1% of all other scrolls. A scroll with
+/// no point — both coordinates 0 or missing — therefore scrolls at the
+/// middle of the screen. Any other point is kept as answered, including
+/// (0, 500) and (500, 0). Only scrolls call this: clicks, typing and hover
+/// keep their point untouched.
+fn scroll_point(x: Option<i64>, y: Option<i64>) -> NormPoint {
+    let (x, y) = (x.unwrap_or(0), y.unwrap_or(0));
+    if x == 0 && y == 0 {
+        NormPoint::new(0.5, 0.5)
+    } else {
+        NormPoint::from_thousandths(x as f64, y as f64)
     }
 }
 
@@ -796,5 +832,91 @@ mod tests {
             Err(error) => panic!("{error}"),
             Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
         }
+    }
+
+    /// The shared `response` helper answers x: 0, y: 0. This one writes the
+    /// two coordinates, so a test can give a scroll any point.
+    fn response_at(action: &str, x: Value, y: Value) -> ChatResponse {
+        let mut response = response(action, "");
+        response.json.as_mut().unwrap()["x"] = x;
+        response.json.as_mut().unwrap()["y"] = y;
+        response
+    }
+
+    fn scroll_at(response: &ChatResponse) -> (NormPoint, i32) {
+        match parse_step(response) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Scroll { at, dy, .. } => (at, dy),
+                _ => panic!("not a scroll"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_pointless_scroll_runs_at_the_middle_of_the_screen() {
+        // The planner answers a scroll it only wants to scroll with
+        // x: 0, y: 0; that point is the top-left corner, on the browser's
+        // edge, so the scroll runs at the middle instead.
+        let middle = NormPoint::new(0.5, 0.5);
+        let (at, down) = scroll_at(&response("scroll_down", ""));
+        assert_eq!(at, middle);
+        assert!(down > 0, "scroll_down should stay positive: {down}");
+        let (at, up) = scroll_at(&response("scroll_up", ""));
+        assert_eq!(at, middle);
+        assert!(up < 0, "scroll_up should stay negative: {up}");
+        // Missing x and y read as the same no-point answer.
+        let mut absent = response("scroll_down", "");
+        let object = absent.json.as_mut().unwrap();
+        object.as_object_mut().unwrap().remove("x");
+        object.as_object_mut().unwrap().remove("y");
+        let (at, _) = scroll_at(&absent);
+        assert_eq!(at, middle);
+    }
+
+    #[test]
+    fn a_scroll_with_a_point_keeps_it_and_a_click_at_zero_stays() {
+        // Any other point is kept as answered, including the two that
+        // carry only one zero.
+        let cases = [
+            (
+                json!(0),
+                json!(500),
+                NormPoint::from_thousandths(0.0, 500.0),
+            ),
+            (
+                json!(500),
+                json!(0),
+                NormPoint::from_thousandths(500.0, 0.0),
+            ),
+            (
+                json!(300),
+                json!(700),
+                NormPoint::from_thousandths(300.0, 700.0),
+            ),
+        ];
+        for (x, y, expected) in cases {
+            let (at, _) = scroll_at(&response_at("scroll_down", x.clone(), y.clone()));
+            assert_eq!(at, expected, "point ({x}, {y}) moved");
+            let (at, _) = scroll_at(&response_at("scroll_up", x, y));
+            assert_eq!(at, expected);
+        }
+        // A click at 0,0 keeps 0,0: the rule is only for scrolls.
+        match parse_step(&response("click", "")) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Click { at, .. } => assert_eq!(at, NormPoint::new(0.0, 0.0)),
+                _ => panic!("not a click"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+        // A click that misses x and y keeps the old failure: the schema
+        // requires both, and only a scroll reads a missing point.
+        let mut no_point = response("click", "");
+        let object = no_point.json.as_mut().unwrap();
+        object.as_object_mut().unwrap().remove("x");
+        object.as_object_mut().unwrap().remove("y");
+        assert!(parse_step(&no_point).is_err());
     }
 }

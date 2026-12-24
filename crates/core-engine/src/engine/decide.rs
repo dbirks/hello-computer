@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use agent_types::{Effort, ModelError, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent};
+use agent_types::{ModelError, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent};
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
@@ -111,8 +111,10 @@ impl Engine {
                     result = model.as_mut() => {
                         match result {
                             Ok(step) => {
-                                // High effort is a one-step escalation, not a new default.
-                                state.effort = Effort::Low;
+                                // A raised effort is a one-step escalation, not a new
+                                // default: the request goes back to the run's normal
+                                // effort.
+                                state.effort = self.config.effort;
                                 return PolicyOutcome::Step(step);
                             }
                             Err(error) => {

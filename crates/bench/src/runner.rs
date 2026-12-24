@@ -101,6 +101,8 @@ async fn attempt(
     if let Some(max_ticks) = scenario.max_ticks {
         engine_config.max_ticks = max_ticks;
     }
+    // The engine reads its planner effort from the config's normal effort.
+    engine_config.effort = config.planner.effort;
     let gate = RecorderGate {
         inner: Arc::clone(&recorder),
         save_frames,

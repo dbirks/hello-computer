@@ -41,7 +41,10 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     let run_dir = recorder.run_dir().to_path_buf();
     eprintln!("recording to {}", run_dir.display());
 
-    let mut engine = Engine::new(backend, policy, recorder.clone(), config.engine.clone());
+    // The engine reads its planner effort from the config's normal effort.
+    let mut engine_config = config.engine.clone();
+    engine_config.effort = config.planner.effort;
+    let mut engine = Engine::new(backend, policy, recorder.clone(), engine_config);
     let (command_tx, mut command_rx) = mpsc::channel(16);
     let events = broadcast::channel(64).0;
     let mut statuses = events.subscribe();

@@ -20,8 +20,8 @@ use std::{fmt, sync::Arc, time::Instant as StdInstant};
 
 pub use agent_types::config::EngineConfig;
 use agent_types::{
-    DesktopBackend, Effort, Frame, Recorder, SessionCommand, SessionEvent, SessionStatus,
-    TakeoverEvent, TraceEvent,
+    DesktopBackend, Frame, Recorder, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent,
+    TraceEvent,
 };
 use tokio::sync::{broadcast, mpsc};
 
@@ -138,7 +138,7 @@ impl Engine {
             // reset makes it for a normal call.
             let (step, mut frame) = match early_decision.take() {
                 Some((step, frame)) => {
-                    state.effort = Effort::Low;
+                    state.effort = self.config.effort;
                     (step, frame)
                 }
                 None => {

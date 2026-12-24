@@ -103,6 +103,8 @@ pub(super) struct RunState {
     pub(super) user_text: Vec<String>,
     pub(super) tick: u32,
     pub(super) last: Option<LastAction>,
+    /// The effort the next planner request uses: the run's normal effort
+    /// from the config, raised to High for one step after an escalation.
     pub(super) effort: Effort,
     pub(super) no_progress: u32,
     pub(super) escalations: u32,
@@ -138,7 +140,9 @@ impl RunState {
             user_text: Vec::new(),
             tick: 0,
             last: None,
-            effort: Effort::Low,
+            // The run starts at the config's normal effort; an escalation
+            // raises it for one step and the decide step brings it back.
+            effort: config.effort,
             no_progress: 0,
             escalations: 0,
             last_note: None,

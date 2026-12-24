@@ -241,6 +241,11 @@ pub struct EngineConfig {
     /// checks it with the decision model before ending the run. Part B is
     /// off without a decision model. Only the ahead policy uses it.
     pub ahead_end: bool,
+    /// The effort every planner request starts with, and the effort the run
+    /// returns to after a one-step escalation. The hosts set it from
+    /// `[planner] effort`; the engine's own default is Low, so a default
+    /// config sends the same requests as before.
+    pub effort: Effort,
 }
 
 impl Default for EngineConfig {
@@ -262,6 +267,7 @@ impl Default for EngineConfig {
             look_again: false,
             ahead_steps: true,
             ahead_end: true,
+            effort: Effort::Low,
         }
     }
 }
