@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const KNOWN_APPS: &[&str] = &["mail", "music", "news", "shop"];
+pub const KNOWN_APPS: &[&str] = &["mail", "music", "news", "shop", "desktop"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

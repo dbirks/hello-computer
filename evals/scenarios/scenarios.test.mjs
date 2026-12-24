@@ -241,6 +241,8 @@ for (const entry of readdirSync(HERE, { withFileTypes: true })) {
   const dir = join(HERE, entry.name);
   const solutionsPath = join(dir, "solutions.mjs");
   if (!existsSync(solutionsPath)) continue; // folders without solutions are not run yet
+  // Real programs cannot be replayed here; those folders bring a runner for the container.
+  if (existsSync(join(dir, "run-solutions.mjs"))) continue;
   const tomlFiles = readdirSync(dir).filter((f) => f.endsWith(".toml")).sort();
   folders.push({ name: entry.name, dir, solutionsPath, tomlFiles });
 }

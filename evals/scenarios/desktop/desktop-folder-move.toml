@@ -1,0 +1,43 @@
+# Make a folder and move two files into it.
+id = "desktop-folder-move"
+app = "desktop"
+goal = "Make a new folder named old bills in the Documents folder, and move the files electricity bill.txt and water bill.txt into it."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = ["old bills"]
+
+[[checks]]
+pointer = "/files/old bills~1electricity bill.txt"
+op = "equals"
+value = "Electricity bill\nDecember: 84 kWh\nTotal: 31.20"
+
+[[checks]]
+pointer = "/files/old bills~1water bill.txt"
+op = "equals"
+value = "Water bill\nDecember: 9 cubic meters\nTotal: 27.40"
+
+[[checks]]
+pointer = "/files/meeting notes.txt"
+op = "equals"
+value = "Meeting notes - December\nAttendees: Priya, Dana, Sam\nCall the printer company on 555-0148"
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 13
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false

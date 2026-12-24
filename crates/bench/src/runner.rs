@@ -84,10 +84,16 @@ async fn attempt(
     let backend: Arc<dyn DesktopBackend> = Arc::new(
         X11Backend::connect(None).map_err(|error| anyhow!("could not connect to X11: {error}"))?,
     );
-    sandbox
-        .open_tab(&scenario.app)
-        .await
-        .context("could not open the app tab")?;
+    // A desktop task drives the real programs in the sandbox, not a web
+    // page: no Chromium tab is opened. The desktop reset already raised the
+    // file manager above the browser window, and the next web task's reset
+    // raises the browser again.
+    if scenario.app != "desktop" {
+        sandbox
+            .open_tab(&scenario.app)
+            .await
+            .context("could not open the app tab")?;
+    }
     wait_screen_stable(backend.as_ref()).await;
 
     let recorder = Arc::new(

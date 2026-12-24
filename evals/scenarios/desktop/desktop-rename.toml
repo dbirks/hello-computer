@@ -1,0 +1,37 @@
+# Rename a file and keep everything else.
+id = "desktop-rename"
+app = "desktop"
+goal = "Rename the file todo list.txt to todo list 2026.txt."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/files/todo list 2026.txt"
+op = "equals"
+value = "Todo\n- fix the bike light\n- water the plants"
+
+[[checks]]
+pointer = "/files/todo list.txt"
+op = "absent"
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 13
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false
