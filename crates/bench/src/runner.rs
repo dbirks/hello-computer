@@ -16,8 +16,8 @@ use agent_types::{
 use anyhow::{Context, Result, anyhow, bail};
 use core_engine::replay::Recipe;
 use core_engine::{
-    AheadConfig, AheadPolicy, DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy,
-    LoopsConfig, LoopsPolicy, Policy, ReplayPolicy, SplitConfig, SplitPolicy,
+    DirectPolicy, Engine, GrowingPolicy, LoopsConfig, LoopsPolicy, Policy, ReplayPolicy,
+    SplitConfig, SplitPolicy,
 };
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
@@ -292,11 +292,10 @@ async fn attempt(
             ticks: summary.ticks,
             planner_calls: summary.planner_calls,
             // The aim records (`aim_moved`, `aim_kept`) trace where the
-            // point of an action came from; the recipe hint and the
-            // done-check records ask the planner once more about its own
-            // answers; the recipient look records ask the decider about
-            // one screen. None of them are escalations to the planner,
-            // so the score keeps them out (see `counts_towards_score`).
+            // point of an action came from; the recipient look records ask
+            // the decider about one screen. None of them are escalations
+            // to the planner, so the score keeps them out (see
+            // `counts_towards_score`).
             escalations: summary
                 .escalations
                 .iter()
@@ -356,17 +355,10 @@ fn build_policy_for_scenario(
             // leaves the policy without one, and the planner drives every
             // turn.
             let senior = senior_model(config)?;
-            // The recipe hint is optional: `[engine] recipe_hint` off, or no
-            // recipe file for this scenario, leaves the policy plain
-            // growing. A file that exists but cannot be read is an error,
-            // the same way as for replay.
-            let recipe_hint = growing_recipe_hint(config, recipes_dir, scenario_id)?;
             Ok(Box::new(
                 GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
                     .with_one_step_typing(config.engine.one_step_typing)
-                    .with_recipe_hint(recipe_hint)
-                    .with_check_done(config.engine.check_done)
                     .with_valen_aim(aim, config.engine.valen_aim)
                     .with_senior(senior),
             ))
@@ -390,15 +382,6 @@ fn build_policy_for_scenario(
                     .with_look_ahead(config.engine.replay_look_ahead),
             ))
         }
-        EnginePolicy::Delegate => {
-            let decider = decider_from_config(config, Arc::clone(planner))
-                .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
-            Ok(Box::new(DelegatePolicy::new(
-                Arc::clone(planner),
-                decider,
-                DelegateConfig::default(),
-            )))
-        }
         EnginePolicy::Loops => {
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
@@ -408,31 +391,7 @@ fn build_policy_for_scenario(
                 LoopsConfig::default(),
             )))
         }
-        EnginePolicy::Ahead => {
-            // Part B only: the decider is optional for the ahead policy,
-            // so a config without one still builds, with part B off.
-            let decider = ahead_decider(config, Arc::clone(planner))?;
-            Ok(Box::new(AheadPolicy::new(
-                Arc::clone(planner),
-                decider,
-                AheadConfig {
-                    steps: config.engine.ahead_steps,
-                    end: config.engine.ahead_end,
-                },
-            )))
-        }
     }
-}
-
-/// The decider the ahead policy asks for when part B is on and the config
-/// gives it one; `None` otherwise, which turns part B off.
-fn ahead_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Arc<dyn Decider>>> {
-    if config.decider.kind == DeciderKind::Off {
-        return Ok(None);
-    }
-    Ok(Some(decider_from_config(config, planner).map_err(
-        |error| anyhow!("could not build the decider client: {error}"),
-    )?))
 }
 
 /// The decider the direct and growing policies aim with when
@@ -478,16 +437,12 @@ fn recipient_look_decider(
 }
 
 /// Whether an escalation reason counts towards the score. The aim
-/// records trace where the point of an action came from; the recipe hint
-/// and done-check records ask the planner once more about its own
-/// answers; the recipient look records ask the decider about one screen.
-/// None of them are escalations to the planner, so the score keeps them
-/// out; a real refusal, like `bare_recipient`, counts.
+/// records trace where the point of an action came from; the recipient
+/// look records ask the decider about one screen. None of them are
+/// escalations to the planner, so the score keeps them out; a real
+/// refusal, like `bare_recipient`, counts.
 fn counts_towards_score(reason: &str) -> bool {
-    !core_engine::is_aim_reason(reason)
-        && !core_engine::recipe_hint::is_recipe_hint_reason(reason)
-        && !core_engine::check_done::is_done_checked_reason(reason)
-        && !core_engine::recipient::is_recipient_look_reason(reason)
+    !core_engine::is_aim_reason(reason) && !core_engine::recipient::is_recipient_look_reason(reason)
 }
 
 fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<Recipe>> {
@@ -505,22 +460,6 @@ fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<R
     let recipe = serde_json::from_str(&text)
         .with_context(|| format!("could not parse recipe {}", path.display()))?;
     Ok(Some(recipe))
-}
-
-/// The recipe the growing policy hints with for one scenario: `None` when
-/// `[engine] recipe_hint` is off or the directory holds no recipe for the
-/// scenario, and an error when a file exists but cannot be read. The file
-/// lookup is the one `replay` uses, so a sibling task is found by its own
-/// id, the way the recipes directory names them.
-fn growing_recipe_hint(
-    config: &Config,
-    recipes_dir: Option<&Path>,
-    scenario_id: Option<&str>,
-) -> Result<Option<Recipe>> {
-    if !config.engine.recipe_hint {
-        return Ok(None);
-    }
-    load_recipe(recipes_dir, scenario_id)
 }
 
 /// Wraps the recorder so holdout runs can skip saving frames.
@@ -894,22 +833,11 @@ fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
 }
 
 /// Whether a policy asks the decision model, so that it must be healthy.
-/// The ahead policy is not listed: its part B works without a decider and
-/// only needs one when `[engine] ahead_end` is on with a decider set; the
-/// run command checks that case itself.
 pub(crate) fn needs_decider(policy: EnginePolicy) -> bool {
     matches!(
         policy,
-        EnginePolicy::Split | EnginePolicy::Replay | EnginePolicy::Delegate | EnginePolicy::Loops
+        EnginePolicy::Split | EnginePolicy::Replay | EnginePolicy::Loops
     )
-}
-
-/// Whether an ahead run asks the decision model: part B on, and a decider
-/// configured to answer it.
-pub(crate) fn ahead_needs_decider(policy: EnginePolicy, config: &Config) -> bool {
-    policy == EnginePolicy::Ahead
-        && config.engine.ahead_end
-        && config.decider.kind != DeciderKind::Off
 }
 
 /// The policy a run uses: the `--policy` flag when given, else the config.
@@ -920,14 +848,9 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         Some("split") => Ok(EnginePolicy::Split),
         Some("growing") => Ok(EnginePolicy::Growing),
         Some("replay") => Ok(EnginePolicy::Replay),
-        Some("delegate") => Ok(EnginePolicy::Delegate),
         Some("loops") => Ok(EnginePolicy::Loops),
-        Some("ahead") => Ok(EnginePolicy::Ahead),
         Some(other) => {
-            bail!(
-                "unknown policy {other:?}; expected direct, split, growing, replay, delegate, \
-                 loops or ahead"
-            )
+            bail!("unknown policy {other:?}; expected direct, split, growing, replay or loops")
         }
     }
 }
@@ -971,11 +894,10 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     card.hide_details = options.hide_details;
 
     // A split run first asks the decision model one small question: a decider
-    // that is down must stop the run before any scenario does. An ahead run
-    // with part B on is checked the same way. The probe details name the
-    // failing rows; keys and URLs are redacted by the model clients before
-    // they ever get here.
-    let decider_run = needs_decider(policy) || ahead_needs_decider(policy, &config);
+    // that is down must stop the run before any scenario does. The probe
+    // details name the failing rows; keys and URLs are redacted by the model
+    // clients before they ever get here.
+    let decider_run = needs_decider(policy);
     if decider_run {
         crate::health::ensure_decider(&config).await?;
     }
@@ -1095,11 +1017,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         EnginePolicy::Direct | EnginePolicy::Growing => core_engine::direct::SYSTEM_PROMPT,
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
         EnginePolicy::Replay => core_engine::replay::REPLAY_SYSTEM_PROMPT,
-        EnginePolicy::Delegate => core_engine::delegate::SYSTEM_PROMPT,
         EnginePolicy::Loops => core_engine::loops::LOOPS_SYSTEM_PROMPT,
-        // The full ahead prompt, both parts; a run with one part off uses
-        // a shorter one, and the estimate stays close.
-        EnginePolicy::Ahead => core_engine::ahead::SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {

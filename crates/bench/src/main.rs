@@ -49,11 +49,11 @@ enum Command {
         /// Config file to build the engine from.
         #[arg(long)]
         config: Option<std::path::PathBuf>,
-        /// Policy to run: direct, split, growing, replay or delegate. Overrides engine.policy.
-        #[arg(long, value_name = "direct|split|growing|replay|delegate")]
+        /// Policy to run: direct, split, growing, replay or loops. Overrides engine.policy.
+        #[arg(long, value_name = "direct|split|growing|replay|loops")]
         policy: Option<String>,
-        /// Directory containing <scenario id>.json recipes, for replay and
-        /// for growing when [engine] recipe_hint is on.
+        /// Directory containing <scenario id>.json recipes, for the replay
+        /// policy.
         #[arg(long)]
         recipes: Option<std::path::PathBuf>,
         /// Store and print totals only, for the holdout set.

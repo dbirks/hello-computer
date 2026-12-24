@@ -16,16 +16,14 @@
 //! the policy sends when it starts its conversation again: system prompt,
 //! goal zone, history and one picture — and never the growing conversation:
 //! the senior has none of it in its cache, so a request without it is a
-//! fast call. The done check asks the senior on the fresh request too,
-//! when the senior's answer is the one that stands. A failed senior call
+//! fast call. A failed senior call
 //! traces `Error` in addition, and the planner's answer stands when there
 //! is one; the run fails only when both fail. In an instead-of turn the
 //! planner is then asked with its normal request.
 //!
 //! Every reason the senior traces starts with `senior (`, and the bench
-//! counts all of them towards the escalation score: unlike the aim,
-//! recipe hint and done-check records, each one is an escalation to
-//! another model.
+//! counts all of them towards the escalation score: unlike the aim
+//! records, each one is an escalation to another model.
 
 use agent_types::Action;
 

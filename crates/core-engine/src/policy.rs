@@ -72,16 +72,6 @@ pub trait Policy: Send {
     fn name(&self) -> &str;
     fn system_prompt(&self) -> &str;
 
-    /// Whether this policy takes part in head start: with `[engine]
-    /// head_start = true` the engine may start this policy's call for the
-    /// next turn on an early picture, while the screen is still settling,
-    /// and keep the answer when the settled screen agrees with it. The
-    /// default is `false`: a policy that keeps state between calls or
-    /// streams its answer must opt in.
-    fn allows_head_start(&self) -> bool {
-        false
-    }
-
     async fn next_step(
         &mut self,
         ctx: StepContext<'_>,

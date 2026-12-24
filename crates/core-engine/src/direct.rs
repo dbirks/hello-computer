@@ -346,12 +346,6 @@ impl Policy for DirectPolicy {
         &self.system_prompt
     }
 
-    /// One self-contained planner call per step: its answer can be made on
-    /// an early picture while the screen settles, so head start takes part.
-    fn allows_head_start(&self) -> bool {
-        true
-    }
-
     async fn next_step(
         &mut self,
         ctx: StepContext<'_>,
@@ -416,37 +410,16 @@ pub(crate) fn planner_request(
     system_prompt: &str,
     aim: bool,
 ) -> (ChatRequest, String) {
-    planner_request_with_hint(ctx, goal_now, None, system_prompt, aim)
-}
-
-/// [`planner_request`] with one extra paragraph between the goal zone and
-/// the volatile part: the recipe hint of the growing policy. `None` gives
-/// the request of `planner_request`, byte for byte. The hint rides in the
-/// first user message only, so every later request of the conversation
-/// keeps the same prefix.
-pub(crate) fn planner_request_with_hint(
-    ctx: &StepContext<'_>,
-    goal_now: Option<&str>,
-    hint: Option<&str>,
-    system_prompt: &str,
-    aim: bool,
-) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
     let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
     let mut prompt = format!("{system_prompt}\n\n{text_a}");
-    if let Some(hint) = hint {
-        prompt.push_str("\n\n");
-        prompt.push_str(hint);
-    }
     prompt.push_str("\n\n");
     prompt.push_str(&text_b);
-    let mut parts = Vec::with_capacity(4);
-    parts.push(ChatPart::Text(text_a));
-    if let Some(hint) = hint {
-        parts.push(ChatPart::Text(hint.to_owned()));
-    }
-    parts.push(ChatPart::Text(text_b));
-    parts.push(ChatPart::Image(Arc::clone(&ctx.frame.image)));
+    let parts = vec![
+        ChatPart::Text(text_a),
+        ChatPart::Text(text_b),
+        ChatPart::Image(Arc::clone(&ctx.frame.image)),
+    ];
     let turns = vec![
         ChatTurn::text(ChatRole::System, system_prompt),
         ChatTurn {
@@ -655,8 +628,8 @@ pub const AIM_TARGET_DESCRIPTION: &str =
 /// the check can find the name on the screen. The description is put into
 /// the one [`next_action_schema`] at call time, never copied from it, so
 /// the two schemas cannot drift apart. With `aim` false the result is
-/// [`next_action_schema`] byte for byte, and the other policies — split,
-/// ahead and loops — keep using the one schema untouched.
+/// [`next_action_schema`] byte for byte, and the other policies — split
+/// and loops — keep using the one schema untouched.
 pub(crate) fn next_action_schema_with_aim(aim: bool) -> Value {
     let mut schema = next_action_schema();
     if !aim {

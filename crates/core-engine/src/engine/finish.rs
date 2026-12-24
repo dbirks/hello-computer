@@ -1,8 +1,5 @@
 //! The bookkeeping one action's result goes through, as a value. The loop
-//! applies it once through `finish_action`; head start computes the plan of
-//! the early picture and the plan of the settled picture and keeps the early
-//! answer only when the two are equal, so the plan has to be a value it can
-//! compare.
+//! applies it once through `finish_action`.
 
 use agent_types::{Action, Effort};
 
@@ -15,11 +12,8 @@ use crate::policy::{LastAction, action_label, action_phrase};
 
 /// What one action's progress does to the run, computed without tracing or
 /// mutating: the ledger lines in push order, the escalation to trace between
-/// them, and every counter the run keeps. Head start computes the plan of
-/// the early picture and the plan of the settled picture and keeps the early
-/// answer only when the two are equal, so the plan is a value and
+/// them, and every counter the run keeps. The plan is a value and
 /// `finish_action` applies it once, for real.
-#[derive(PartialEq)]
 pub(super) struct FinishPlan {
     /// `MISTAKE: repeated ...`, pushed when the same action failed the same
     /// way before; it comes first.

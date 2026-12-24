@@ -14,35 +14,29 @@ use super::{
     action::ActionOutcome,
     control::{push_ledger, settle},
     finish::{FinishPlan, finish_plan},
-    head_start::HeadStartEnd,
     progress::{ActionProgress, action_progress},
-    settle_wait,
     state::{RunIo, RunState, duration_millis, failed},
 };
-use crate::policy::Step;
 
 impl Engine {
     /// Records what one action left behind: the text it typed, the ledger
     /// lines an interrupted action leaves, and how much the screen changed.
-    /// `Ok` carries the decision of the next turn when head start kept an
-    /// early call for it, and `None` when the next turn must look and decide
-    /// as usual; `Err` is the status that ends the run.
+    /// `Ok` means the turn is over and the next one begins; `Err` is the
+    /// status that ends the run.
     #[allow(clippy::too_many_arguments)] // one argument per piece of the turn's result, plus the run plumbing
     pub(super) async fn record_turn(
         &mut self,
-        goal: &str,
         action: Action,
         target: String,
         note: Option<String>,
         frame: &Frame,
         outcome: ActionOutcome,
         started: StdInstant,
-        decision_revision: u64,
         commands: &mut mpsc::Receiver<SessionCommand>,
         io: &mut RunIo<'_>,
         takeover: &mut broadcast::Receiver<TakeoverEvent>,
         state: &mut RunState,
-    ) -> Result<Option<(Step, Frame)>, SessionStatus> {
+    ) -> Result<(), SessionStatus> {
         // The typed text of this run is what the confirmation checks
         // against the user's words. An interrupted typing leaves the
         // part that did land on screen, and so does a fill that stopped
@@ -72,7 +66,7 @@ impl Engine {
             let line = format!("Typing interrupted after {typed} of {total} characters.");
             push_ledger(state, line, io);
             state.tick = state.tick.saturating_add(1);
-            return Ok(None);
+            return Ok(());
         }
         if let ActionOutcome::FillInterrupted {
             replaced,
@@ -96,7 +90,7 @@ impl Engine {
             };
             push_ledger(state, line, io);
             state.tick = state.tick.saturating_add(1);
-            return Ok(None);
+            return Ok(());
         }
         // The recipient check is fed every action that really ran. The
         // interrupted actions above stopped part way and never get here.
@@ -104,59 +98,16 @@ impl Engine {
             state.recipient.observe(&action, &target);
         }
 
-        // With head start on, the settle loop and the planner call for the
-        // next turn share this stretch: the early call is made on the first
-        // picture and kept only when the settled screen agrees with it. The
-        // revision the decision was made on tells the head start which
-        // corrections, pauses and takeovers landed after that decision.
-        // The short settle wait is a property of the action: a wait, an
-        // Enter and a submit fill can load a page, and those always take
-        // today's full loop.
-        let short_wait = self.config.short_wait && !settle_wait::full_wait_action(&action);
-        let (after, changed, kept) = if self.config.head_start && self.policy.allows_head_start() {
-            match super::head_start::run(
-                &self.backend,
-                &mut *self.policy,
-                std::sync::Arc::clone(&self.recorder),
-                goal,
-                &action,
-                &target,
-                note.as_ref(),
-                frame,
-                self.config.settle_ms,
-                short_wait,
-                self.config.head_start_ms,
-                self.config.max_ticks,
-                self.config.no_progress_limit,
-                decision_revision,
-                commands,
-                io,
-                takeover,
-                state,
-            )
-            .await?
-            {
-                HeadStartEnd::Kept {
-                    step,
-                    frame,
-                    changed,
-                } => (frame.clone(), changed, Some((step, frame))),
-                HeadStartEnd::Dropped { frame, changed } => (frame, changed, None),
-            }
-        } else {
-            let (after, changed) = settle(
-                &self.backend,
-                frame,
-                self.config.settle_ms,
-                short_wait,
-                commands,
-                io,
-                takeover,
-                state,
-            )
-            .await?;
-            (after, changed, None)
-        };
+        let (after, changed) = settle(
+            &self.backend,
+            frame,
+            self.config.settle_ms,
+            commands,
+            io,
+            takeover,
+            state,
+        )
+        .await?;
         io.trace(TraceEvent::ScreenDiff {
             tick: state.tick,
             changed,
@@ -167,7 +118,7 @@ impl Engine {
         }
         state.last_stale_target = None;
         state.tick = state.tick.saturating_add(1);
-        Ok(kept)
+        Ok(())
     }
 
     pub(super) fn finish_action(

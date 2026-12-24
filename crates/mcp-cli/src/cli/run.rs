@@ -12,8 +12,7 @@ use agent_types::{
 };
 use anyhow::{Result, anyhow};
 use core_engine::{
-    AheadConfig, AheadPolicy, DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy,
-    LoopsConfig, LoopsPolicy, Policy, SplitConfig, SplitPolicy,
+    DirectPolicy, Engine, GrowingPolicy, LoopsConfig, LoopsPolicy, Policy, SplitConfig, SplitPolicy,
 };
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
@@ -90,8 +89,8 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     Ok(code)
 }
 
-/// Builds the policy the config asks for: `direct`, `growing`, `ahead`, or
-/// `split` with the decider the config names. Fails with a sentence that names the setting to
+/// Builds the policy the config asks for: `direct`, `growing`, or `split`
+/// with the decider the config names. Fails with a sentence that names the setting to
 /// fix when the config cannot produce one. The service factory uses the same
 /// function, so both entry points decide the same way.
 pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
@@ -127,7 +126,6 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                 GrowingPolicy::new(planner, config.engine.max_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
                     .with_one_step_typing(config.engine.one_step_typing)
-                    .with_check_done(config.engine.check_done)
                     .with_valen_aim(aim, config.engine.valen_aim)
                     .with_senior(senior),
             ))
@@ -147,18 +145,6 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
         EnginePolicy::Replay => {
             anyhow::bail!("policy \"replay\" is only available in bench for now")
         }
-        EnginePolicy::Delegate => {
-            let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
-                anyhow!(
-                    "could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again."
-                )
-            })?;
-            Ok(Box::new(DelegatePolicy::new(
-                planner,
-                decider,
-                DelegateConfig::default(),
-            )))
-        }
         EnginePolicy::Loops => {
             let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
                 anyhow!(
@@ -169,23 +155,6 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                 planner,
                 decider,
                 LoopsConfig::default(),
-            )))
-        }
-        EnginePolicy::Ahead => {
-            // Part B is optional: without a decider the policy builds, off.
-            let decider = (config.decider.kind != DeciderKind::Off)
-                .then(|| decider_from_config(config, Arc::clone(&planner)))
-                .transpose()
-                .map_err(|error| {
-                    anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
-                })?;
-            Ok(Box::new(AheadPolicy::new(
-                planner,
-                decider,
-                AheadConfig {
-                    steps: config.engine.ahead_steps,
-                    end: config.engine.ahead_end,
-                },
             )))
         }
     }

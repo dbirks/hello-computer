@@ -163,13 +163,8 @@ pub enum EnginePolicy {
     Growing,
     /// Saved steps checked by a fast decider, with planner fallback.
     Replay,
-    /// A planner contract that a fast decider executes in short stretches.
-    Delegate,
     /// Small planner-selected loops checked one action at a time.
     Loops,
-    /// Direct's answer plus queued steps for the same screen and an
-    /// announced end checked by the decision model.
-    Ahead,
 }
 
 impl EnginePolicy {
@@ -181,9 +176,7 @@ impl EnginePolicy {
             Self::Split => "split",
             Self::Growing => "growing",
             Self::Replay => "replay",
-            Self::Delegate => "delegate",
             Self::Loops => "loops",
-            Self::Ahead => "ahead",
         }
     }
 }
@@ -191,8 +184,8 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct", "split", "growing", "replay", "delegate",
-    /// "loops" or "ahead".
+    /// Which policy runs: "direct", "split", "growing", "replay" or
+    /// "loops".
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
     pub max_images: usize,
@@ -205,21 +198,6 @@ pub struct EngineConfig {
     pub no_progress_limit: u32,
     /// How long to let the screen settle after an action.
     pub settle_ms: u64,
-    /// When true, the settle wait after an action takes its first picture
-    /// 80 ms after the action and one every 70 ms, and ends early once the
-    /// screen has changed and three pictures in a row agree. A `wait`, an
-    /// Enter press and a fill that submits always take the full loop, since
-    /// a page load often stands still first. Off by default; with the option
-    /// off the captures happen exactly as they do without it.
-    pub short_wait: bool,
-    /// When true, the engine takes a first picture `head_start_ms` after an
-    /// action and starts the planner call for the next turn on it, while
-    /// the screen keeps settling. The answer is kept only when the settled
-    /// screen agrees with the early one; anything else drops the call. Off
-    /// by default; only the direct policy takes part.
-    pub head_start: bool,
-    /// How long after an action the early picture is taken, in milliseconds.
-    pub head_start_ms: u64,
     /// When true, the direct policy refuses to run an action the planner
     /// proposes for the third time from a screen that looks like the screen
     /// an earlier copy of the action ran on. Off by default.
@@ -244,14 +222,6 @@ pub struct EngineConfig {
     /// action that did not go through the confirmation step, and skips the
     /// action when the screen moved in the meantime. Off by default.
     pub look_again: bool,
-    /// When true, the ahead policy runs up to three further steps queued in
-    /// one planner answer without a planner call between them, after code
-    /// checks each step against the screen. Only the ahead policy uses it.
-    pub ahead_steps: bool,
-    /// When true, the ahead policy announces the end in its answer and
-    /// checks it with the decision model before ending the run. Part B is
-    /// off without a decision model. Only the ahead policy uses it.
-    pub ahead_end: bool,
     /// When true, the direct and growing policies ask the decision model
     /// where a named target of a click, fill or hover is on the screen,
     /// and use that point when the target is clearly visible and well
@@ -274,22 +244,6 @@ pub struct EngineConfig {
     /// just to type in it. ENGINE_ONE_STEP_TYPING sets this too. Off by
     /// default; with it off every request is byte-for-byte as before.
     pub one_step_typing: bool,
-    /// When true, the growing policy can carry a recorded recipe as a hint:
-    /// the first message of the conversation gets one paragraph with the
-    /// steps an earlier run of the task used, and the planner still decides
-    /// every step. The bench wires it from `--recipes DIR`; a scenario
-    /// without a recipe runs as plain growing. Off by default; with it off
-    /// every request is byte-for-byte as before. Only the growing policy
-    /// uses it.
-    pub recipe_hint: bool,
-    /// When true, the growing policy asks once more before a run ends as
-    /// done on a goal with several parts: the done answer is not returned
-    /// yet, and the policy appends the planner's answer and one user
-    /// message to the conversation and asks again, up to two times per run.
-    /// The second answer counts: a done ends the run, any other step
-    /// carries on. Off by default; with it off every request is
-    /// byte-for-byte as before. Only the growing policy uses it.
-    pub check_done: bool,
     /// The model name the senior takes the decisive turns with: a second
     /// client built from the same `[planner]` config with only the model
     /// name replaced. Empty — the default — turns the senior off, and the
@@ -309,25 +263,18 @@ impl Default for EngineConfig {
             policy: EnginePolicy::Direct,
             max_images: 8,
             max_ticks: 40,
-            max_run_secs: 300,
+            max_run_secs: 900,
             ledger_compact_threshold: 1500,
             no_progress_limit: 2,
             settle_ms: 350,
-            short_wait: false,
-            head_start: false,
-            head_start_ms: 120,
             refuse_repeats: false,
             check_recipient: false,
             replay_fast_fit: false,
             replay_look_ahead: false,
             look_again: false,
-            ahead_steps: true,
-            ahead_end: true,
             valen_aim: false,
             type_at_cursor: false,
             one_step_typing: false,
-            recipe_hint: false,
-            check_done: false,
             senior_model: String::new(),
             effort: Effort::Low,
         }
@@ -413,9 +360,7 @@ impl Config {
                 "split" => EnginePolicy::Split,
                 "growing" => EnginePolicy::Growing,
                 "replay" => EnginePolicy::Replay,
-                "delegate" => EnginePolicy::Delegate,
                 "loops" => EnginePolicy::Loops,
-                "ahead" => EnginePolicy::Ahead,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -423,18 +368,6 @@ impl Config {
                     });
                 }
             };
-        }
-        if let Some(value) = get("ENGINE_AHEAD_STEPS") {
-            self.engine.ahead_steps = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_AHEAD_STEPS",
-                value,
-            })?;
-        }
-        if let Some(value) = get("ENGINE_AHEAD_END") {
-            self.engine.ahead_end = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_AHEAD_END",
-                value,
-            })?;
         }
         if let Some(value) = get("ENGINE_VALEN_AIM") {
             self.engine.valen_aim = value.parse().map_err(|_| ConfigError::Env {
@@ -454,31 +387,7 @@ impl Config {
                 value,
             })?;
         }
-        if let Some(value) = get("ENGINE_RECIPE_HINT") {
-            self.engine.recipe_hint = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_RECIPE_HINT",
-                value,
-            })?;
-        }
-        if let Some(value) = get("ENGINE_CHECK_DONE") {
-            self.engine.check_done = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_CHECK_DONE",
-                value,
-            })?;
-        }
         set("ENGINE_SENIOR_MODEL", &mut self.engine.senior_model);
-        if let Some(value) = get("ENGINE_HEAD_START") {
-            self.engine.head_start = match value.as_str() {
-                "true" => true,
-                "false" => false,
-                _ => {
-                    return Err(ConfigError::Env {
-                        name: "ENGINE_HEAD_START",
-                        value,
-                    });
-                }
-            };
-        }
         if let Some(value) = get("ENGINE_REFUSE_REPEATS") {
             self.engine.refuse_repeats = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_REFUSE_REPEATS",
@@ -512,12 +421,6 @@ impl Config {
         if let Some(value) = get("ENGINE_LOOK_AGAIN") {
             self.engine.look_again = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_LOOK_AGAIN",
-                value,
-            })?;
-        }
-        if let Some(value) = get("ENGINE_SHORT_WAIT") {
-            self.engine.short_wait = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_SHORT_WAIT",
                 value,
             })?;
         }
@@ -617,41 +520,6 @@ mod tests {
     }
 
     #[test]
-    fn the_ahead_switches_default_to_on_and_parse() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(default.ahead_steps);
-        assert!(default.ahead_end);
-        let off: EngineConfig = toml::from_str("ahead_steps = false\nahead_end = false").unwrap();
-        assert!(!off.ahead_steps);
-        assert!(!off.ahead_end);
-    }
-
-    #[test]
-    fn the_ahead_switch_envs_override_and_reject_other_values() {
-        let mut config = Config::default();
-        config
-            .apply_env(|name| match name {
-                "ENGINE_AHEAD_STEPS" => Some("false".into()),
-                "ENGINE_AHEAD_END" => Some("false".into()),
-                _ => None,
-            })
-            .unwrap();
-        assert!(!config.engine.ahead_steps);
-        assert!(!config.engine.ahead_end);
-        let result = Config::default()
-            .apply_env(|n| (n == "ENGINE_AHEAD_STEPS").then(|| "maybe".to_owned()));
-        assert!(result.is_err());
-        let result =
-            Config::default().apply_env(|n| (n == "ENGINE_AHEAD_END").then(|| "1".to_owned()));
-        assert!(result.is_err());
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_POLICY").then(|| "ahead".to_owned()))
-            .unwrap();
-        assert_eq!(config.engine.policy, EnginePolicy::Ahead);
-    }
-
-    #[test]
     fn valen_aim_defaults_to_off_and_parses() {
         let default: EngineConfig = toml::from_str("").unwrap();
         assert!(!default.valen_aim);
@@ -721,48 +589,6 @@ mod tests {
     }
 
     #[test]
-    fn recipe_hint_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.recipe_hint);
-        let on: EngineConfig = toml::from_str("recipe_hint = true").unwrap();
-        assert!(on.recipe_hint);
-    }
-
-    #[test]
-    fn recipe_hint_env_overrides_and_rejects_other_values() {
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_RECIPE_HINT").then(|| "true".to_owned()))
-            .unwrap();
-        assert!(config.engine.recipe_hint);
-        let error = Config::default()
-            .apply_env(|name| (name == "ENGINE_RECIPE_HINT").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(format!("{error}").contains("ENGINE_RECIPE_HINT"), "{error}");
-    }
-
-    #[test]
-    fn check_done_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.check_done);
-        let on: EngineConfig = toml::from_str("check_done = true").unwrap();
-        assert!(on.check_done);
-    }
-
-    #[test]
-    fn check_done_env_overrides_and_rejects_other_values() {
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_CHECK_DONE").then(|| "true".to_owned()))
-            .unwrap();
-        assert!(config.engine.check_done);
-        let error = Config::default()
-            .apply_env(|name| (name == "ENGINE_CHECK_DONE").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(format!("{error}").contains("ENGINE_CHECK_DONE"), "{error}");
-    }
-
-    #[test]
     fn senior_model_defaults_to_empty_and_parses() {
         let default: EngineConfig = toml::from_str("").unwrap();
         assert!(default.senior_model.is_empty());
@@ -829,60 +655,11 @@ mod tests {
     }
 
     #[test]
-    fn head_start_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.head_start);
-        assert_eq!(default.head_start_ms, 120);
-        let on: EngineConfig = toml::from_str("head_start = true\nhead_start_ms = 200").unwrap();
-        assert!(on.head_start);
-        assert_eq!(on.head_start_ms, 200);
-    }
-
-    #[test]
-    fn head_start_env_reads_the_way_engine_policy_does() {
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_HEAD_START").then(|| "true".to_owned()))
-            .unwrap();
-        assert!(config.engine.head_start);
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_HEAD_START").then(|| "false".to_owned()))
-            .unwrap();
-        assert!(!config.engine.head_start);
-        let error = Config::default()
-            .apply_env(|name| (name == "ENGINE_HEAD_START").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(format!("{error}").contains("ENGINE_HEAD_START"), "{error}");
-    }
-
-    #[test]
     fn look_again_defaults_to_off_and_parses() {
         let default: EngineConfig = toml::from_str("").unwrap();
         assert!(!default.look_again);
         let on: EngineConfig = toml::from_str("look_again = true").unwrap();
         assert!(on.look_again);
-    }
-
-    #[test]
-    fn short_wait_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.short_wait);
-        let on: EngineConfig = toml::from_str("short_wait = true").unwrap();
-        assert!(on.short_wait);
-    }
-
-    #[test]
-    fn short_wait_env_overrides_and_rejects_other_values() {
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_SHORT_WAIT").then(|| "true".to_owned()))
-            .unwrap();
-        assert!(config.engine.short_wait);
-        let error = Config::default()
-            .apply_env(|name| (name == "ENGINE_SHORT_WAIT").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(format!("{error}").contains("ENGINE_SHORT_WAIT"), "{error}");
     }
 
     #[test]
@@ -901,9 +678,6 @@ mod tests {
         assert_eq!(EnginePolicy::Growing.as_str(), "growing");
         assert_eq!(EnginePolicy::Replay.as_str(), "replay");
         assert_eq!(EnginePolicy::Loops.as_str(), "loops");
-        assert_eq!(EnginePolicy::Ahead.as_str(), "ahead");
-        let ahead: EngineConfig = toml::from_str("policy = 'ahead'").unwrap();
-        assert_eq!(ahead.policy, EnginePolicy::Ahead);
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
         let growing: EngineConfig = toml::from_str("policy = 'growing'").unwrap();

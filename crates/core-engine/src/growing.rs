@@ -4,8 +4,8 @@
 //! retain every earlier message and add only the previous raw answer and the
 //! new turn. A fresh `DirectPolicy` request is used whenever the conversation
 //! cannot grow safely: the image limit, ledger compaction, or a corrected
-//! goal. The senior never reads the conversation: every senior call, and the
-//! done check over a senior answer, carries a fresh request with one picture.
+//! goal. The senior never reads the conversation: every senior call carries
+//! a fresh request with one picture.
 
 use std::{fmt, sync::Arc};
 
@@ -15,12 +15,10 @@ use agent_types::{
 };
 
 use crate::{
-    aim, check_done, direct,
-    engine::goal_now::{GoalState, user_updates},
+    aim, direct,
+    engine::goal_now::GoalState,
     ledger::Ledger,
     policy::{Policy, Step, StepContext},
-    recipe_hint,
-    replay::Recipe,
     senior,
 };
 
@@ -50,22 +48,6 @@ pub struct GrowingPolicy {
     /// base instructions, or the variant the two options build together.
     /// Later requests keep it by retaining the conversation.
     system_prompt: String,
-    /// The recorded recipe the hint paragraph is built from, when the host
-    /// found one for this run. Its paragraph rides in the first user
-    /// message of every fresh request and in no later message, so the
-    /// prompt prefix stays the same from turn to turn.
-    recipe_hint: Option<recipe_hint::RecipeHint>,
-    /// Whether the first turn already recorded the hint escalation; the
-    /// record happens once per run, on the first request that carries the
-    /// paragraph.
-    hint_traced: bool,
-    /// Whether the done check is on. With it on, a done answer on a goal
-    /// with several parts asks once more before the run ends; see the
-    /// [`check_done`] module.
-    check_done: bool,
-    /// How many done checks this run has made, so the cap in
-    /// [`check_done::MAX_CHECKS`] holds across turns.
-    done_checks: usize,
     /// The Valen aim check; off unless `[engine] valen_aim` is on and a
     /// decision model is configured. See the `aim` module.
     aim: aim::Aim,
@@ -85,9 +67,6 @@ impl fmt::Debug for GrowingPolicy {
             .field("model", &self.model.name())
             .field("max_images", &self.max_images)
             .field("conversation_turns", &self.conversation.len())
-            .field("recipe_hint", &self.recipe_hint.is_some())
-            .field("check_done", &self.check_done)
-            .field("done_checks", &self.done_checks)
             .field("senior", &self.senior.as_ref().map(|senior| senior.name()))
             .finish()
     }
@@ -109,10 +88,6 @@ impl GrowingPolicy {
             type_at_cursor: false,
             one_step_typing: false,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
-            recipe_hint: None,
-            hint_traced: false,
-            check_done: false,
-            done_checks: 0,
             aim: aim::Aim::default(),
             senior: None,
             recent_steps: Vec::new(),
@@ -149,35 +124,6 @@ impl GrowingPolicy {
     /// asks for.
     fn refresh_system_prompt(&mut self) {
         self.system_prompt = direct::system_prompt(self.type_at_cursor, self.one_step_typing);
-    }
-
-    /// Sets the recorded recipe the hint paragraph is built from, or `None`
-    /// for plain growing. The engine reads `[engine] recipe_hint` for this;
-    /// the hosts wire it where they build the policy. With a recipe, the
-    /// first user message of a conversation carries one paragraph with the
-    /// steps an earlier run used; no later message repeats it, so the
-    /// prompt prefix stays the same from turn to turn. The planner still
-    /// decides every step. Off, every request stays byte-for-byte as
-    /// before.
-    #[must_use]
-    pub fn with_recipe_hint(mut self, recipe: Option<Recipe>) -> Self {
-        // A recipe with no step the planner can read has nothing to say.
-        self.recipe_hint = recipe
-            .map(|recipe| recipe_hint::RecipeHint::new(&recipe))
-            .filter(|hint| hint.steps() > 0);
-        self
-    }
-
-    /// Turns the done check on or off. The engine reads `[engine]
-    /// check_done` for this; the hosts wire it where they build the policy.
-    /// With it on, a done answer on a goal with several parts asks once more
-    /// before the run ends, up to [`check_done::MAX_CHECKS`] times per run;
-    /// the second answer counts. Off, every request stays byte-for-byte as
-    /// before.
-    #[must_use]
-    pub fn with_check_done(mut self, enabled: bool) -> Self {
-        self.check_done = enabled;
-        self
     }
 
     /// Turns the Valen aim check on or off, the same way
@@ -252,20 +198,6 @@ impl Policy for GrowingPolicy {
         {
             restart = true;
         }
-        // The hint rides in the first message of the conversation and in no
-        // later one; the record of it happens once, on the first request
-        // that carries the paragraph. The bench keeps this reason out of
-        // the escalation score: the planner decides every step anyway.
-        if let Some(hint) = &self.recipe_hint
-            && !self.hint_traced
-        {
-            recorder.record(&TraceEvent::Escalation {
-                tick: ctx.tick,
-                reason: recipe_hint::escalation_reason(hint.steps()),
-            });
-            self.hint_traced = true;
-        }
-
         let (request, prompt) = if restart {
             self.fresh_request(&ctx)
         } else {
@@ -306,10 +238,6 @@ impl Policy for GrowingPolicy {
         // the planner's stands while the senior fails.
         let mut used = response;
         let mut from_planner = true;
-        // The turns of the fresh request the senior was asked with, when
-        // the senior took the turn: the done check asks the senior on the
-        // fresh request too, never on the growing conversation.
-        let mut senior_ask: Option<Vec<ChatTurn>> = None;
         if let Some(senior_model) = self.senior.as_deref()
             && let Some(reason) = senior::after_planner(&step, &self.recent_steps)
         {
@@ -336,7 +264,6 @@ impl Policy for GrowingPolicy {
                     used = senior_response;
                     step = senior_step;
                     from_planner = false;
-                    senior_ask = Some(senior_request.0.turns);
                 }
                 Err(error) => {
                     // The senior failed: the planner's answer stands when
@@ -349,41 +276,9 @@ impl Policy for GrowingPolicy {
                 }
             }
         }
-        let conversation = if self.check_done
-            && matches!(step, Step::Done { .. })
-            && self.done_checks < check_done::MAX_CHECKS
-            && check_done::has_parts(ctx.goal, !user_updates(ctx.ledger).is_empty())
-        {
-            self.done_checks += 1;
-            // The check asks the model whose answer stands: the senior when
-            // its answer is the one kept, the planner otherwise.
-            let checker: &dyn ChatModel = match &self.senior {
-                Some(senior) if !from_planner => &**senior,
-                _ => &*self.model,
-            };
-            // The commit grows from the planner's own conversation; the
-            // question is asked on the fresh request when the senior's
-            // answer stands, and on the conversation itself otherwise.
-            let ask_base = senior_ask.unwrap_or_else(|| request.turns.clone());
-            let (checked_step, kept) = check_done::confirm(
-                checker,
-                &ctx,
-                request.turns,
-                ask_base,
-                self.aim.enabled(),
-                &used,
-                step,
-                self.type_at_cursor,
-                recorder,
-            )
-            .await;
-            step = checked_step;
-            kept
-        } else {
-            // used.text is the server's answer that was kept, not a
-            // re-serialized JSON value.
-            conversation_with(request.turns, &used)
-        };
+        // used.text is the server's answer that was kept, not a
+        // re-serialized JSON value.
+        let conversation = conversation_with(request.turns, &used);
 
         // The planner decided; the decision model aims the point of a
         // click, fill or hover when it can, and keeps the planner's point
@@ -413,19 +308,15 @@ impl Policy for GrowingPolicy {
 
 impl GrowingPolicy {
     /// The request the policy sends when it starts its conversation again:
-    /// the fresh request with the system prompt, the goal zone, the recipe
-    /// hint of the run and one picture of this turn, built from the one
-    /// [`direct::planner_request_with_hint`]. Both the restart branch of
-    /// `next_step` and every senior call build from it, so the senior
-    /// always sees exactly what a fresh conversation would see, and the
-    /// planner's own requests keep their shape.
+    /// the fresh request with the system prompt, the goal zone and one
+    /// picture of this turn, built from the one [`direct::planner_request`].
+    /// Both the restart branch of `next_step` and every senior call build
+    /// from it, so the senior always sees exactly what a fresh conversation
+    /// would see, and the planner's own requests keep their shape.
     fn fresh_request(&self, ctx: &StepContext<'_>) -> (ChatRequest, String) {
-        direct::planner_request_with_hint(
+        direct::planner_request(
             ctx,
             self.goal_state.goal_now(),
-            self.recipe_hint
-                .as_ref()
-                .map(recipe_hint::RecipeHint::paragraph),
             &self.system_prompt,
             self.aim.enabled(),
         )

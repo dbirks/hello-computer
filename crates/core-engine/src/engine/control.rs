@@ -7,8 +7,7 @@ use agent_types::{
 };
 use tokio::sync::{broadcast, mpsc};
 
-use super::state::{CommandEffect, RunIo, RunState, duration_millis, failed};
-use super::{settle_wait, settle_wait::Settling};
+use super::state::{CommandEffect, RunIo, RunState, failed};
 use crate::screen_diff::changed_fraction;
 
 #[derive(Clone, Copy)]
@@ -415,20 +414,15 @@ pub(crate) async fn capture_with_controls(
     }
 }
 
-#[allow(clippy::too_many_arguments)] // the settle wait's own plumbing, plus the short-wait switch
 pub(crate) async fn settle(
     backend: &Arc<dyn DesktopBackend>,
     before: &Frame,
     settle_ms: u64,
-    short_wait: bool,
     commands: &mut mpsc::Receiver<SessionCommand>,
     io: &mut RunIo<'_>,
     takeover: &mut broadcast::Receiver<TakeoverEvent>,
     state: &mut RunState,
 ) -> Result<(Frame, f64), SessionStatus> {
-    if short_wait {
-        return settle_short(backend, before, settle_ms, commands, io, takeover, state).await;
-    }
     wait_for_duration(
         Duration::from_millis(settle_ms),
         commands,
@@ -455,44 +449,4 @@ pub(crate) async fn settle(
     }
     let changed = changed_fraction(&before.image, &previous.image);
     Ok((previous, changed))
-}
-
-/// The short settle wait: the first picture [`settle_wait::FIRST_POLL_MS`]
-/// after the action, then one every [`settle_wait::POLL_MS`], ending when
-/// [`settle_wait::may_stop`] says the screen has settled or at today's
-/// limit. Commands, pauses, takeovers and the deadline land in every wait
-/// and capture exactly as they do in the full loop.
-async fn settle_short(
-    backend: &Arc<dyn DesktopBackend>,
-    before: &Frame,
-    settle_ms: u64,
-    commands: &mut mpsc::Receiver<SessionCommand>,
-    io: &mut RunIo<'_>,
-    takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    state: &mut RunState,
-) -> Result<(Frame, f64), SessionStatus> {
-    let started = tokio::time::Instant::now();
-    let limit = started + Duration::from_millis(settle_ms + settle_wait::WAIT_LIMIT_MS);
-    let mut settling = Settling::new();
-    let mut delay = Duration::from_millis(settle_wait::FIRST_POLL_MS);
-    loop {
-        wait_for_duration(delay, commands, io, takeover, state).await?;
-        let current = capture_with_controls(backend, commands, io, takeover, state).await?;
-        settling.push(current);
-        delay = Duration::from_millis(settle_wait::POLL_MS);
-        let since_action =
-            duration_millis(tokio::time::Instant::now().saturating_duration_since(started));
-        if settling.may_stop(since_action, settle_ms, before)
-            || tokio::time::Instant::now() >= limit
-        {
-            break;
-        }
-    }
-    // The loop captures before it can break, so there is always a picture.
-    let settled = settling
-        .newest()
-        .cloned()
-        .ok_or_else(|| failed(io, "the screen produced no picture".into()))?;
-    let changed = changed_fraction(&before.image, &settled.image);
-    Ok((settled, changed))
 }
