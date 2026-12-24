@@ -13,7 +13,9 @@ use agent_types::{
     config::{Config, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
+use core_engine::{
+    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy,
+};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use os_backend::x11::X11Backend;
@@ -290,6 +292,15 @@ fn build_policy(
                 Arc::clone(planner),
                 decider,
                 SplitConfig::default(),
+            )))
+        }
+        EnginePolicy::Delegate => {
+            let decider = decider_from_config(config, Arc::clone(planner))
+                .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
+            Ok(Box::new(DelegatePolicy::new(
+                Arc::clone(planner),
+                decider,
+                DelegateConfig::default(),
             )))
         }
     }
@@ -671,7 +682,10 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         None => Ok(from_config),
         Some("direct") => Ok(EnginePolicy::Direct),
         Some("split") => Ok(EnginePolicy::Split),
-        Some(other) => bail!("unknown policy {other:?}; expected \"direct\" or \"split\""),
+        Some("delegate") => Ok(EnginePolicy::Delegate),
+        Some(other) => {
+            bail!("unknown policy {other:?}; expected \"direct\", \"split\" or \"delegate\"")
+        }
     }
 }
 
@@ -717,7 +731,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // that is down must stop the run before any scenario does. The probe
     // details name the failing rows; keys and URLs are redacted by the model
     // clients before they ever get here.
-    if policy == EnginePolicy::Split {
+    if policy != EnginePolicy::Direct {
         crate::health::ensure_decider(&config).await?;
     }
 
@@ -761,7 +775,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // the checker talks to the live planner (and the decider on split).
     let model_health = crate::health::ModelHealth {
         config: config.clone(),
-        split: policy == EnginePolicy::Split,
+        split: policy != EnginePolicy::Direct,
     };
     let mut breaker = crate::health::InfraBreaker::new(
         crate::health::HealthGate::default(),
@@ -832,6 +846,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     let system_prompt = match policy {
         EnginePolicy::Direct => core_engine::direct::SYSTEM_PROMPT,
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
+        EnginePolicy::Delegate => core_engine::delegate::SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {

@@ -318,13 +318,14 @@ impl Scorecard {
             &config.planner.model,
         );
         card.engine = Some(EngineSettings::from_config(config));
-        if policy == EnginePolicy::Split {
+        if policy != EnginePolicy::Direct {
             let (kind, model) = match config.decider.kind {
                 DeciderKind::Chat => ("chat", config.planner.model.as_str()),
                 DeciderKind::Valen => ("valen", config.decider.model.as_str()),
                 DeciderKind::Off => bail!(
-                    "policy \"split\" needs a decider: set [decider] kind to \"chat\" \
-                     or \"valen\" (or set DECIDER_KIND)"
+                    "policy \"{}\" needs a decider: set [decider] kind to \"chat\" \
+                     or \"valen\" (or set DECIDER_KIND)",
+                    policy.as_str()
                 ),
             };
             card.decider_kind = Some(kind.to_owned());

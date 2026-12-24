@@ -159,6 +159,8 @@ pub enum EnginePolicy {
     Direct,
     /// A planner that lays out waypoints, plus a fast decider for questions.
     Split,
+    /// A planner contract that a fast decider executes in short stretches.
+    Delegate,
 }
 
 impl EnginePolicy {
@@ -168,6 +170,7 @@ impl EnginePolicy {
         match self {
             Self::Direct => "direct",
             Self::Split => "split",
+            Self::Delegate => "delegate",
         }
     }
 }
@@ -175,7 +178,7 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct" or "split".
+    /// Which policy runs: "direct", "split" or "delegate".
     pub policy: EnginePolicy,
     /// Hard limit on actions in one run.
     pub max_ticks: u32,
@@ -278,6 +281,7 @@ impl Config {
             self.engine.policy = match value.as_str() {
                 "direct" => EnginePolicy::Direct,
                 "split" => EnginePolicy::Split,
+                "delegate" => EnginePolicy::Delegate,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",

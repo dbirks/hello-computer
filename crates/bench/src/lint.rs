@@ -1,7 +1,7 @@
 //! The spec's hard limits, checked before every run (handoff.md 7.4).
 
 use agent_types::config::Config;
-use core_engine::direct::SYSTEM_PROMPT;
+use core_engine::{delegate, direct};
 
 /// Hard ceiling on the system prompt, in estimated tokens (characters / 4).
 pub const MAX_SYSTEM_PROMPT_TOKENS: usize = 900;
@@ -84,7 +84,10 @@ fn find_css_selector(prompt: &str) -> Option<String> {
 /// Lints every system prompt the binary can build, plus the compiled-in policy.
 #[must_use]
 pub fn lint_built_in(config: &Config) -> Vec<String> {
-    let prompts = [("direct", SYSTEM_PROMPT)];
+    let prompts = [
+        ("direct", direct::SYSTEM_PROMPT),
+        ("delegate", delegate::SYSTEM_PROMPT),
+    ];
     lint(config, &prompts)
 }
 

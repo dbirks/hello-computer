@@ -74,6 +74,34 @@ impl DirectPolicy {
             goal_state: GoalState::default(),
         }
     }
+
+    /// Whether the ledger contains a correction not seen by this policy.
+    pub(crate) fn correction_arrived(&self, ledger: &Ledger) -> bool {
+        self.goal_state.corrected(ledger)
+    }
+
+    /// Restates a newly arrived correction without producing an action.
+    pub(crate) async fn restate_correction(
+        &mut self,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) {
+        if self.goal_state.corrected(ctx.ledger) {
+            self.goal_state
+                .restatement(&*self.model, ctx, recorder)
+                .await;
+        }
+    }
+
+    /// The restated goal currently shown in planner prompts.
+    pub(crate) fn goal_now(&self) -> Option<&str> {
+        self.goal_state.goal_now()
+    }
+
+    /// Marks corrections seen after this policy has used them in a prompt.
+    pub(crate) fn decided(&mut self, ledger: &Ledger) {
+        self.goal_state.decided(ledger);
+    }
 }
 
 #[async_trait::async_trait]
@@ -94,11 +122,7 @@ impl Policy for DirectPolicy {
         // A correction since the last decision: restate the whole goal once,
         // before the planner call, so the prompt carries every part of it.
         // A failed restatement leaves the run on the goal and the updates.
-        if self.goal_state.corrected(ctx.ledger) {
-            self.goal_state
-                .restatement(&*self.model, &ctx, recorder)
-                .await;
-        }
+        self.restate_correction(&ctx, recorder).await;
         let text_a = goal_and_ledger(ctx.goal, ctx.ledger, self.goal_state.goal_now());
         let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
         let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
@@ -127,7 +151,7 @@ impl Policy for DirectPolicy {
         let response = self.model.complete(request).await?;
         // The decision is made: these corrections will not trigger another
         // restatement until a new correction arrives.
-        self.goal_state.decided(ctx.ledger);
+        self.decided(ctx.ledger);
         recorder.record(&TraceEvent::PlannerResponse {
             tick: ctx.tick,
             text: response.text.clone(),
