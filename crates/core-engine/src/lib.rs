@@ -9,6 +9,7 @@ pub mod growing;
 pub mod ledger;
 pub mod loops;
 pub mod policy;
+pub mod recipient;
 pub mod replay;
 pub mod safety;
 pub mod screen_diff;

@@ -204,6 +204,8 @@ pub struct EngineConfig {
     /// proposes for the third time from a screen that looks like the screen
     /// an earlier copy of the action ran on. Off by default.
     pub refuse_repeats: bool,
+    /// Refuse sends to a bare recipient name until it is resolved.
+    pub check_recipient: bool,
 }
 
 impl Default for EngineConfig {
@@ -217,6 +219,7 @@ impl Default for EngineConfig {
             no_progress_limit: 2,
             settle_ms: 350,
             refuse_repeats: false,
+            check_recipient: false,
         }
     }
 }
@@ -316,6 +319,18 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_CHECK_RECIPIENT") {
+            self.engine.check_recipient = match value.as_str() {
+                "true" => true,
+                "false" => false,
+                _ => {
+                    return Err(ConfigError::Env {
+                        name: "ENGINE_CHECK_RECIPIENT",
+                        value,
+                    });
+                }
+            };
+        }
         if let Some(value) = get("ENGINE_MAX_IMAGES") {
             self.engine.max_images = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_MAX_IMAGES",
@@ -379,6 +394,31 @@ mod tests {
         assert!(!default.refuse_repeats);
         let on: EngineConfig = toml::from_str("refuse_repeats = true").unwrap();
         assert!(on.refuse_repeats);
+    }
+
+    #[test]
+    fn engine_check_recipient_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        assert!(!config.engine.check_recipient);
+        config
+            .apply_env(|name| match name {
+                "ENGINE_CHECK_RECIPIENT" => Some("true".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(config.engine.check_recipient);
+        config
+            .apply_env(|name| match name {
+                "ENGINE_CHECK_RECIPIENT" => Some("false".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(!config.engine.check_recipient);
+        let result = Config::default().apply_env(|n| match n {
+            "ENGINE_CHECK_RECIPIENT" => Some("yes".into()),
+            _ => None,
+        });
+        assert!(result.is_err());
     }
 
     #[test]

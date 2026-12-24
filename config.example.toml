@@ -42,6 +42,7 @@ settle_ms = 350
 # for the third time from a screen that looks like the screen an earlier copy
 # of the action ran on. ENGINE_REFUSE_REPEATS sets this too.
 refuse_repeats = false
+check_recipient = false
 
 [recorder]
 dir = "runs"
