@@ -895,3 +895,18 @@ One of the six runs also lost its text twice beside the field (section 56), a se
 **E10c, offline.** 60 pictures of the mail app with a typed name, 32 with a list of suggestions and 28 without. Valen was asked whether a list is open: **0 of 60 wrong** (at most 3 were allowed), lowest "yes" 0.98, highest "no" 0.07, 0.39 s. Goes ahead as an addition to E10b.
 
 **Rule for E10c, before the first run:** the same four mail tasks as in section 59, 12 runs each, `growing` with and without. Kept when no mail goes out to a bare name with it on, every refusal was right, and it passes no more than 2 fewer of 48. If it steps in fewer than 3 times, the result is "unknown".
+
+## 61. No click before typing (E37): why, and the rule (24 December 2026, 12:44, before the first run)
+
+Where do calls to Mistral go that a better step would have saved? Counted over 169 runs of `growing` with 1,531 calls (`evals/offline/wasted_calls.py`):
+
+| | Share of calls | Share of Mistral's time |
+|---|---:|---:|
+| Click a text field, then type into it as a step of its own | 3.9% | 4.3% |
+| Type in one field, then in the next | 3.1% | 3.0% |
+| Scroll, then scroll again | 1.9% | 2.0% |
+| Wait | 0.4% | 0.5% |
+
+The first line is a fault of ours. Typing clicks the field by itself, but the instructions never say so. E37 adds one sentence. It also says something about the main question: together these four are only about 10%. The other nine in ten calls are decisions that somebody has to make.
+
+**Rule.** `growing` with and without the sentence, siblings and regression with 3 repeats, 72 runs a side, at the same time. **Kept** when the first clicks at least halve, it passes no more than 2 fewer, and typed text gets lost in no more runs than without (section 56). The time is reported but does not decide: 4% is less than 72 runs can show.
