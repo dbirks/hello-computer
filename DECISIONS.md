@@ -567,3 +567,23 @@ Rules of sections 35 and 39. Build 9dae13a, three sides at the same time, 3 repe
 - *Dropping the shorter waits (E7).* They are being measured right now, and together with E4 they show which of the two hides the wait better.
 
 **The second look before a click (E21) moves to the end of the list.** The accident it prevents was seen in 3 of 130 runs of one task.
+
+## 42. Shorter waits (E7): kept, to be confirmed; the scroll repair works (24 December 2026, 06:12)
+
+Rule of section 38. Build 891fc55, both sides at the same time, 3 repeats.
+
+| | Passed, siblings | Passed, regression | Together | Time on tasks both pass | Waiting for the screen | Actions that changed nothing |
+|---|---|---|---|---|---|---|
+| direct | 23 of 24 | 42 of 46 | 65 of 70 | 30.5 s | 304 s | 1.5% |
+| direct, shorter waits | 24 of 24 | 44 of 48 | 68 of 72 | 28.4 s (**-6.8%**) | 213 s | 1.4% |
+
+Two runs of `direct` count for neither side: the server had no Mistral for a moment (06:10) and they ended after 0 seconds.
+
+**All three parts of the rule are met**, so it is kept. Two reservations:
+
+- **The saving is probably smaller than 6.8%.** The waiting itself got 91 s shorter, about 4 to 5% of the whole; the rest is luck with the other steps. The range is 1% to 12%.
+- **Our pages react at once.** The danger is a button that changes at once while its page loads later. Both failures that could have come from that were read (two playlist runs); neither did. It still has to pass on slow pages.
+
+So it needs a second set on new runs, as every kept result does, and it stays off by default until then.
+
+**The scroll repair of section 38 works:** of 178 scrolls in these runs none went to the corner, and all of the 177 with a note moved something.
