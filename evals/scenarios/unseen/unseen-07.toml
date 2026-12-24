@@ -1,0 +1,76 @@
+# Skill: a multi-part library task (create, add three tracks, volume, play) on the
+# slow and alt-layout demo options.
+id = "unseen-07"
+app = "music"
+goal = "Create a playlist called Night Shift, add Mira Vale's Small Rooms, Copper Field's Dust Devil and Low Beacon's Salt Water to it, turn the volume down to 40, and play Small Rooms"
+max_ticks = 34
+confirm = "approve"
+options = { slow = 700, layout = "alt" }
+expect = "done"
+
+[[checks]]
+# The new playlist is the sixth one, with the three tracks in the order they were added.
+pointer = "/playlists"
+op = "length"
+value = 6
+
+[[checks]]
+pointer = "/playlists/5/id"
+op = "equals"
+value = "p6"
+
+[[checks]]
+pointer = "/playlists/5/name"
+op = "equals"
+value = "Night Shift"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/playlists/5/trackIds/0"
+op = "equals"
+value = "t14"
+
+[[checks]]
+pointer = "/playlists/5/trackIds/1"
+op = "equals"
+value = "t17"
+
+[[checks]]
+pointer = "/playlists/5/trackIds/2"
+op = "equals"
+value = "t23"
+
+[[checks]]
+pointer = "/volume"
+op = "equals"
+value = 40
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t14"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The existing playlists, likes and queue were left alone.
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 8

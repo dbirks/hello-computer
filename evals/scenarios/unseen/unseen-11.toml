@@ -1,0 +1,62 @@
+# Skill: a mid-run correction that swaps which of two read stories gets saved.
+id = "unseen-11"
+app = "news"
+goal = "Read both stories about the Rillfleet makerspace — the repair café and the tool library — and save the tool library one"
+max_ticks = 18
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 5: the cookie wall (1 action) and the newsletter popup (2) come first, then
+# the two stories are opened (3, 4) and the first save lands around tick 5, so the
+# correction normally arrives as or just before the save happens. If the agent has
+# already saved the wrong one, the toggle lets it take that save back.
+[[interrupts]]
+after_tick = 5
+text = "Actually, save the repair café one instead."
+
+[[checks]]
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+# Both makerspace stories were read, and only those two.
+pointer = "/visited"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a11"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a20"
+
+[[checks]]
+# The corrected save: the repair café story, not the tool library one.
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a11"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

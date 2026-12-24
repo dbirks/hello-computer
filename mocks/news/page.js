@@ -12,6 +12,8 @@ export { $ };
 
 const SECTIONS = ["World", "Business", "Tech", "Sports", "Weather"];
 
+let slowTimer = null; // pending render of the slow demo option
+
 async function api(path, body) {
   const res = await fetch(path, body
     ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
@@ -25,7 +27,21 @@ export async function act(type, extra = {}) {
   const hadNoCookies = ctx.state.cookies === null;
   ctx.state = await api("api/action", { type, ...extra });
   if (hadNoCookies && ctx.state.cookies !== null) armPopup(2000);
-  render();
+  renderView();
+}
+
+// The slow demo option: after a view change the page shows a loading state for
+// a while before the new content appears. The delay is page-only; the state has
+// already arrived from the server.
+export function renderView(opts = {}) {
+  clearTimeout(slowTimer);
+  render(opts);
+  const ms = Number(ctx.state?.slow) || 0;
+  if (ms > 0) {
+    $("#main").innerHTML =
+      '<div class="loading-state" data-label="Loading state" role="status">Loading…</div>';
+    slowTimer = setTimeout(() => render(opts), ms);
+  }
 }
 
 function parseRoute() {
@@ -48,6 +64,7 @@ export function render(opts = {}) {
   // Typed text only survives re-renders within the same page; navigating away starts clean.
   const fields = sameRoute ? captureFieldValues() : {};
   const scrollY = window.scrollY;
+  document.body.classList.toggle("layout-alt", ctx.state.layout === "alt");
   renderChrome();
   renderMain(ctx.state, ctx.route, { shareOpen: ctx.shareOpen });
   restoreFieldValues(fields);
@@ -138,10 +155,10 @@ function buildNav() {
 async function boot() {
   history.scrollRestoration = "manual";
   buildNav();
-  wireEvents({ act, render, toast });
+  wireEvents({ act, render, renderView, toast });
   ctx.state = await api("api/state");
   parseRoute();
-  render();
+  renderView();
   if (ctx.state.breaking === true) {
     setTimeout(() => {
       ctx.breakShown = true;

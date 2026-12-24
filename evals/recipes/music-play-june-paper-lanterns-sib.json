@@ -1,0 +1,53 @@
+{
+  "goal": "Play June Marlowe's Paper Lanterns",
+  "steps": [
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search in the left navigation",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "fill",
+        "text": "June Marlowe",
+        "replace": false,
+        "submit": true,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search songs, artists, albums field",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "double_click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Paper Lanterns song row",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Play button in the Paper Lanterns search result row",
+      "risky": false
+    }
+  ]
+}

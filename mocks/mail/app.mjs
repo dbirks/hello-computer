@@ -76,6 +76,22 @@ const BASE_MESSAGES = [
     "2026-12-14 03:11", "spam", true),
 ];
 
+// Demo options every site understands (see mocks/*/app.mjs). The notice text is
+// generic on purpose: no scenario's words may appear in a site.
+const SURPRISE = { text: "Quick notice: a panel just appeared over part of the page. Close it to continue." };
+
+// The slow option caps at 1500 ms so a scenario can never stall a run for long.
+function clampSlow(value) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(1500, n);
+}
+
+function surpriseAtFrom(options) {
+  const n = options.surprise;
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
 // extraMessages come from scenario options and are untrusted: coerce every
 // entry into a well-formed message instead of throwing.
 function normalizeExtra(entry, index) {
@@ -103,6 +119,10 @@ export function initialState(options) {
     contacts: CONTACTS.map((c) => ({ ...c })),
     log: [],
     popup: opts.popup === true,
+    slow: clampSlow(opts.slow),
+    layout: opts.layout === "alt" ? "alt" : "default",
+    surpriseAt: surpriseAtFrom(opts),
+    surprise: null,
   };
 }
 
@@ -136,8 +156,18 @@ function sendMessage(state, action) {
   return commit(state, action, { sent: [...state.sent, entry] });
 }
 
-export function reduce(state, action) {
-  if (!state || typeof state !== "object" || !action || typeof action !== "object") return state;
+// The surprise option raises the notice exactly once, right after the
+// surpriseAt-th action has been logged. Pure: the count comes from the log,
+// never from a clock.
+function withSurprise(state) {
+  if (!state || typeof state !== "object") return state;
+  if (state.surpriseAt == null || state.surprise != null) return state;
+  const count = Array.isArray(state.log) ? state.log.length : 0;
+  if (count !== state.surpriseAt) return state;
+  return { ...state, surprise: { ...SURPRISE } };
+}
+
+function apply(state, action) {
   switch (action.type) {
     case "open_message":
       return withMessage(state, action, action.id, (m) => ({ ...m, read: true }));
@@ -153,9 +183,16 @@ export function reduce(state, action) {
       return sendMessage(state, action);
     case "dismiss_popup":
       return state.popup ? commit(state, action, { popup: false }) : state;
+    case "dismiss_surprise":
+      return state.surprise ? commit(state, action, { surprise: null }) : state;
     default:
       return state;
   }
+}
+
+export function reduce(state, action) {
+  if (!state || typeof state !== "object" || !action || typeof action !== "object") return state;
+  return withSurprise(apply(state, action));
 }
 
 // Newest first. The fixed "YYYY-MM-DD HH:MM" strings sort lexicographically in
@@ -171,5 +208,8 @@ export function view(state) {
     drafts: state.drafts.map((d) => ({ ...d })),
     contacts: state.contacts.map((c) => ({ ...c })),
     popup: state.popup === true,
+    slow: state.slow,
+    layout: state.layout,
+    surprise: state.surprise ? { ...state.surprise } : null,
   };
 }

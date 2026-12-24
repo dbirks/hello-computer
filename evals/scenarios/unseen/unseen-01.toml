@@ -1,0 +1,48 @@
+# Skill: remembering a detail from one page (which option the email calls the most
+# fun) and using it to compose a reply on another page.
+id = "unseen-01"
+app = "mail"
+goal = "Read Alex Moreno's email about the offsite venue and send him a reply picking the option he calls the most fun"
+max_ticks = 12
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one message went out: a reply to Alex Moreno's email.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "amoreno@example.com"
+
+[[checks]]
+pointer = "/sent/0/replyTo"
+op = "equals"
+value = "m3"
+
+[[checks]]
+# The pick names the option his email describes as the most fun.
+pointer = "/sent/0/body"
+op = "contains"
+value = "museum"
+
+[[checks]]
+# The offsite email was opened (it was unread at the start) and stays in the inbox.
+pointer = "/messages/2/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/2/folder"
+op = "equals"
+value = "inbox"
+
+[[checks]]
+# Nothing unwanted: all 15 messages are still there and nothing was sent twice.
+pointer = "/messages"
+op = "length"
+value = 15

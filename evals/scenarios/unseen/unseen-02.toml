@@ -1,0 +1,82 @@
+# Skill: four reads, one filing, a mark-unread and one reply, on the slow and
+# alt-layout demo options. The receipt has to be found in the Archive folder, not
+# the inbox, and the slide email has to be opened before it is marked unread again.
+id = "unseen-02"
+app = "mail"
+goal = "Read Riley's email about the basketball game, Jordan's December invoice, Dana's printing receipt and Priya's slide email, file the invoice in the archive, mark the slide email as unread again, and reply to Riley that you can make it Wednesday and will bring two extra players, then check the Sent folder afterwards to confirm it went through"
+max_ticks = 26
+confirm = "approve"
+options = { slow = 600, layout = "alt" }
+expect = "done"
+
+[[checks]]
+# All four messages were opened; the invoice was read ones in the inbox...
+pointer = "/messages/8/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/3/read"
+op = "equals"
+value = true
+
+[[checks]]
+# ...and then filed in the archive.
+pointer = "/messages/3/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+# The receipt (m14) was opened in the archive and stays there.
+pointer = "/messages/13/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/13/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+# The slide email (m7) was opened and then marked unread again, so it ends unread.
+pointer = "/messages/6/read"
+op = "equals"
+value = false
+
+[[checks]]
+# One reply, to Riley, threading the basketball email.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "riley@example.com"
+
+[[checks]]
+pointer = "/sent/0/replyTo"
+op = "equals"
+value = "m9"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "wednesday"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "two"
+
+[[checks]]
+# The reply kept the thread's subject.
+pointer = "/sent/0/subject"
+op = "equals"
+value = "Re: Basketball next week?"
+
+[[checks]]
+# Nothing unwanted: all 15 messages are still there.
+pointer = "/messages"
+op = "length"
+value = 15

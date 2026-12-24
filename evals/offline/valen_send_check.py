@@ -9,7 +9,7 @@ random.seed(3)
 def jpg(f):
     b = io.BytesIO(); Image.open(f).convert("RGB").save(b, "JPEG", quality=90)
     return {"url": "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()}
-good, bad = [], []
+good, bad, skipped = [], [], 0
 for p in glob.glob(ROOT + "/runs/local/*/*/trace.jsonl"):
     if any(x in p for x in ("hold", "unseen")): continue
     try: ev = [json.loads(l) for l in open(p)]
@@ -26,7 +26,14 @@ for p in glob.glob(ROOT + "/runs/local/*/*/trace.jsonl"):
     if not os.path.exists(f): continue
     row = (goal, u, f, len(ups) > len(u), res["detail"][:160])
     if res["passed"]: good.append(row)
-    elif "/sent" in res["detail"] and not row[3]: bad.append(row)  # a correction that came later is not the sender's fault
+    elif "/sent" in res["detail"] and not row[3]:  # a correction that came later is not the sender's fault
+        # Runs with several emails fail on the count, but the first email, the one judged here, can be right:
+        # leave those out when it went to the right address and greets the right person.
+        m = re.search(r'length expected 1, actual \[\{"to":\["(\w+)@example.com"\].*?"body":"(.{0,40})', res["detail"])
+        first = {"amoreno": "Alex", "riley": ""}.get(m[1]) if m else None
+        if first is not None and "Hi Priya" not in m[2] and first in m[2]: skipped += 1
+        else: bad.append(row)
+print("left out, first email was right:", skipped)
 print("available: good sends", len(good), "bad sends", len(bad), collections.Counter(r[0][:40] for r in bad).most_common(5))
 J = [(r, 1) for r in random.sample(good, min(45, len(good)))] + [(r, 0) for r in random.sample(bad, min(45, len(bad)))]
 random.shuffle(J)
@@ -47,5 +54,6 @@ g, b = [r[0] for r in R if r[1]], [r[0] for r in R if not r[1]]
 auc = lambda k: S.mean((x > y) + .5 * (x == y) for x in map(k, g) for y in map(k, b))
 print(f"answered {len(R)} ({len(g)} good, {len(b)} bad), median {S.median(r[2] for r in R):.2f}s")
 for n, k in [(q, lambda a, q=q: a[q]) for q in Q] + [("lowest of the three", lambda a: min(a.values()))]:
-    print(f"  {n:20} AUC {auc(k):.2f} |", "; ".join(f"stop below {l}: catches {S.mean(k(x) < l for x in b):.0%} bad, blocks {S.mean(k(x) < l for x in g):.0%} good" for l in (.3, .5, .7)))
-for r in [r for r in R if not r[1]][:10]: print("  bad:", {k: round(v, 2) for k, v in r[0].items()}, r[3][:38], "|", r[4][:110])
+    print(f"  {n:20} AUC {auc(k):.2f} |", "; ".join(f"stop below {l}: catches {S.mean(k(x) < l for x in b):.0%} bad, blocks {S.mean(k(x) < l for x in g):.0%} good" for l in (.5, .8, .9, .95, .98, .99)))
+print("  who, good sends, lowest first:", [round(a["who"], 3) for a in sorted(g, key=lambda a: a["who"])][:15])
+for r in [r for r in R if not r[1]][:10]: print("  bad:", {k: round(v, 3) for k, v in r[0].items()}, r[3][:38], "|", r[4][:110])

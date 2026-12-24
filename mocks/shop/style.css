@@ -1041,3 +1041,53 @@ textarea.text-input {
   .checkout-side { position: static; }
   .delivery-cards { grid-template-columns: 1fr; }
 }
+
+/* ---------------------------------------------------------------------------
+   Demo options (off by default): slow loading states, the alt layout and the
+   surprise notice. Nothing here changes behaviour when the options are off.
+   --------------------------------------------------------------------------- */
+
+.loading-state {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--ink-soft);
+}
+
+.surprise-notice {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 90;
+  width: min(360px, calc(100vw - 48px));
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow), 0 8px 24px rgb(38 49 42 / 0.18);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.surprise-text { margin: 0; font-size: 14px; }
+
+.surprise-notice button {
+  border: 1px solid var(--line);
+  background: var(--brand-wash);
+  color: var(--brand-dark);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.surprise-notice button:hover { border-color: var(--brand); }
+
+/* Alt layout: the cart button moves to the left of the header and the toolbar
+   controls change order. Every label stays the same. */
+body.layout-alt .site-header { flex-direction: row-reverse; }
+body.layout-alt .toolbar { flex-direction: row-reverse; }

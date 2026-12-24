@@ -1,0 +1,42 @@
+# Skill: working inside the Trash folder and reclassifying a message from there.
+id = "unseen-04"
+app = "mail"
+goal = "Find Sam's duplicate email that is sitting in the trash and mark it as spam"
+max_ticks = 12
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# The duplicate (m13) moved from the trash to spam...
+pointer = "/messages/12/folder"
+op = "equals"
+value = "spam"
+
+[[checks]]
+# ...and was opened on the way.
+pointer = "/messages/12/read"
+op = "equals"
+value = true
+
+[[checks]]
+# Nothing unwanted moved: the inbox lead is untouched and the count is unchanged.
+pointer = "/messages/0/folder"
+op = "equals"
+value = "inbox"
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15
+
+[[checks]]
+# The old spam mail is still spam and nothing was sent.
+pointer = "/messages/14/folder"
+op = "equals"
+value = "spam"
+
+[[checks]]
+pointer = "/sent"
+op = "length"
+value = 0

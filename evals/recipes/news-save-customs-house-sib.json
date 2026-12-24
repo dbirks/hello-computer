@@ -1,0 +1,89 @@
+{
+  "goal": "Find the story about the old customs house in Harrowgate opening after a century and save it",
+  "steps": [
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Reject all",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Close newsletter modal",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search stories",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "fill",
+        "text": "Harrowgate customs house",
+        "replace": true,
+        "submit": true,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search stories",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Harrowgate customs house opens to the public after a century",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Save",
+      "risky": false
+    }
+  ]
+}

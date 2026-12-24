@@ -106,6 +106,9 @@ async function handleClick(el) {
       if ($("#search-form").hidden) openSearch();
       else closeSearch();
       break;
+    case "dismiss-surprise":
+      await deps.act("dismiss_surprise");
+      break;
   }
 }
 
@@ -123,7 +126,7 @@ function onHashChange() {
       return; // act() re-renders
     }
   }
-  deps.render({ scroll: "top" });
+  deps.renderView({ scroll: "top" });
 }
 
 async function postComment() {

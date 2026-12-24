@@ -195,3 +195,56 @@
   margin: 0 0 10px;
 }
 
+
+/* ---------------------------------------------------------------------------
+   Demo options (off by default): slow loading states, the alt layout and the
+   surprise notice. Nothing here changes behaviour when the options are off.
+   --------------------------------------------------------------------------- */
+
+.loading-state {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.surprise-notice {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 80;
+  width: min(360px, calc(100vw - 48px));
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.surprise-text { margin: 0; font-size: 14px; }
+
+.surprise-notice button {
+  border: 1px solid rgb(255 255 255 / 0.24);
+  background: rgb(255 255 255 / 0.08);
+  color: inherit;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.surprise-notice button:hover { background: rgb(255 255 255 / 0.16); }
+
+/* Alt layout: the sidebar moves to the right (the grid columns are set from
+   state in page.js; the placement below maps the DOM order onto them) and the
+   nav order flips. Every label stays the same. */
+body.layout-alt #main { grid-column: 1; grid-row: 1; }
+body.layout-alt #sidebar { grid-column: 2; grid-row: 1; }
+body.layout-alt #queue { grid-column: 3; grid-row: 1; }
+body.layout-alt .nav { flex-direction: column-reverse; }

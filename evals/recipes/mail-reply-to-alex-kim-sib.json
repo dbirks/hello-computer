@@ -1,0 +1,53 @@
+{
+  "goal": "Reply to Alex's lunch email and say noon works and you'll be at the noodle place",
+  "steps": [
+    {
+      "action": {
+        "kind": "double_click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Alex Kim lunch email row",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Reply button",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "fill",
+        "text": "Noon works for me—I'll be at the noodle place.",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "reply message body",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Send button",
+      "risky": true
+    }
+  ]
+}

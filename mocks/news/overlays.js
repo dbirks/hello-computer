@@ -24,6 +24,25 @@ export function renderOverlays() {
   root.innerHTML = "";
   if (ctx.state.cookies === null) root.append(cookieBanner());
   else if (ctx.popupOpen) root.append(newsletterPopup());
+  // The surprise demo option raises a dismissible notice over part of the page.
+  // It is pure state, so it rides along with every render until dismissed.
+  if (ctx.state.surprise) root.append(surpriseNotice());
+}
+
+function surpriseNotice() {
+  const wrap = document.createElement("div");
+  wrap.className = "surprise-notice";
+  wrap.setAttribute("role", "alert");
+  const text = document.createElement("p");
+  text.className = "surprise-text";
+  text.textContent = ctx.state.surprise.text;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.act = "dismiss-surprise";
+  button.dataset.label = "Dismiss notice button";
+  button.textContent = "Close";
+  wrap.append(text, button);
+  return wrap;
 }
 
 function cookieBanner() {

@@ -312,7 +312,8 @@ test("view leaves out the log and describes everything the page needs", () => {
   assert.equal("log" in v, false, "view must not expose the log");
   assert.equal(JSON.stringify(v).includes('"log"'), false);
   assert.deepEqual(Object.keys(v).sort(), [
-    "cart", "cartSummary", "categories", "deliveries", "orders", "products", "promo", "promoError",
+    "cart", "cartSummary", "categories", "deliveries", "layout", "orders", "products", "promo",
+    "promoError", "slow", "surprise",
   ]);
   // Cart lines arrive enriched with name and money so the page never does maths.
   assert.equal(v.cart.length, 0, "the order emptied the cart");
@@ -363,4 +364,63 @@ test("delivery rates are unique, ordered and cost in integer cents", () => {
 test("the app module contains no clock and no randomness", () => {
   const source = readFileSync(fileURLToPath(new URL("./app.mjs", import.meta.url)), "utf8");
   assert.equal(/Date\.now|new Date|Math\.random|performance\.now/.test(source), false);
+});
+
+// --- demo options: slow, layout, surprise (off by default) --------------------------------
+
+const DEMO_MUG = { productId: "camp-mug", color: "Forest", size: "300 ml", qty: 1 };
+
+test("demo options are off by default", () => {
+  const state = initialState({});
+  assert.equal(state.slow, 0);
+  assert.equal(state.layout, "default");
+  assert.equal(state.surpriseAt, null);
+  assert.equal(state.surprise, null);
+});
+
+test("demo options validate: slow clamps to 0..1500, layout only accepts alt, surprise a positive integer", () => {
+  assert.equal(initialState({ slow: 900 }).slow, 900);
+  assert.equal(initialState({ slow: 5000 }).slow, 1500, "slow caps at 1500");
+  assert.equal(initialState({ slow: -10 }).slow, 0);
+  assert.equal(initialState({ slow: "soon" }).slow, 0);
+  assert.equal(initialState({ layout: "alt" }).layout, "alt");
+  assert.equal(initialState({ layout: "wide" }).layout, "default");
+  assert.equal(initialState({ surprise: 3 }).surpriseAt, 3);
+  assert.equal(initialState({ surprise: 0 }).surpriseAt, null);
+  assert.equal(initialState({ surprise: 2.5 }).surpriseAt, null);
+  assert.equal(initialState({ surprise: "3" }).surpriseAt, null);
+});
+
+test("the surprise notice appears right after the n-th action, once, and stays gone after dismissal", () => {
+  let state = initialState({ surprise: 2 });
+  state = reduce(state, { type: "addToCart", ...DEMO_MUG });
+  assert.equal(state.surprise, null, "not after one action");
+  state = reduce(state, { type: "applyPromo", code: "FERN10" });
+  assert.ok(state.surprise, "the notice is up after the second action");
+  assert.equal(typeof state.surprise.text, "string");
+  assert.ok(state.surprise.text.length > 0);
+  state = reduce(state, { type: "dismissSurprise" });
+  assert.equal(state.surprise, null, "dismissal clears it");
+  state = reduce(state, { type: "addToCart", ...DEMO_MUG });
+  assert.equal(state.surprise, null, "it never comes back");
+  // Dismissing without a notice leaves the cart and the promo alone.
+  const before = state;
+  const after = reduce(state, { type: "dismissSurprise" });
+  assert.equal(after.surprise, null);
+  assert.deepEqual(after.cart, before.cart);
+  assert.equal(after.promo, before.promo);
+});
+
+test("the view carries slow, layout and the surprise notice, and reduce stays pure", () => {
+  const seed = initialState({ slow: 400, layout: "alt", surprise: 1 });
+  const frozenSeed = JSON.stringify(seed);
+  const v0 = view(seed);
+  assert.equal(v0.slow, 400);
+  assert.equal(v0.layout, "alt");
+  assert.equal(v0.surprise, null);
+  const state = reduce(seed, { type: "addToCart", ...DEMO_MUG });
+  assert.equal(JSON.stringify(seed), frozenSeed, "the input state was not touched");
+  const v1 = view(state);
+  assert.ok(v1.surprise);
+  assert.equal(v1.surprise.text, state.surprise.text);
 });

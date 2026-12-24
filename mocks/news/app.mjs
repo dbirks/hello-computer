@@ -20,6 +20,33 @@ import { ARTICLES } from "./data.mjs";
 
 export const SECTIONS = ["World", "Business", "Tech", "Sports", "Weather"];
 
+// Demo options every site understands (see mocks/*/app.mjs). The notice text is
+// generic on purpose: no scenario's words may appear in a site.
+const SURPRISE = { text: "Quick notice: a panel just appeared over part of the page. Close it to continue." };
+
+// The slow option caps at 1500 ms so a scenario can never stall a run for long.
+function clampSlow(value) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(1500, n);
+}
+
+function surpriseAtFrom(options) {
+  const n = options.surprise;
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+// The surprise option raises the notice exactly once, right after the
+// surpriseAt-th action has been logged. Pure: the count comes from the log,
+// never from a clock.
+function withSurprise(state) {
+  if (!state || typeof state !== "object") return state;
+  if (state.surpriseAt == null || state.surprise != null) return state;
+  const count = Array.isArray(state.log) ? state.log.length : 0;
+  if (count !== state.surpriseAt) return state;
+  return { ...state, surprise: { ...SURPRISE } };
+}
+
 // The front page shows the lead story, six grid stories to start, and six more per "Load more"
 // click, until the unranked grid pool (24 articles) runs out.
 export const GRID_INITIAL = 6;
@@ -52,7 +79,7 @@ function safe(state) {
 }
 
 /** Applies one action. Unknown or invalid actions return the old state untouched. */
-export function reduce(state, action) {
+function apply(state, action) {
   const s = safe(state);
   if (s === null) return state;
   if (action === null || typeof action !== "object" || Array.isArray(action)) return state;
@@ -82,6 +109,8 @@ export function reduce(state, action) {
     }
     case "dismiss_newsletter":
       return commit({ newsletterDismissed: true });
+    case "dismiss_surprise":
+      return s.surprise ? commit({ surprise: null }) : state;
     case "dismiss_breaking":
       return s.breaking === false ? state : commit({ breaking: false });
     case "open_article": {
@@ -117,10 +146,16 @@ export function reduce(state, action) {
   }
 }
 
-/** What the browser sees: the whole state except the action log. */
+/** Applies one action and arms the demo surprise notice at the right moment. */
+export function reduce(state, action) {
+  return withSurprise(apply(state, action));
+}
+
+/** What the browser sees: the whole state except the action log and the
+ *  surpriseAt setting (the page only needs to know whether a notice is up). */
 export function view(state) {
-  const { log, ...rest } = state;
-  return rest;
+  const { log, surpriseAt, ...rest } = state;
+  return { ...rest, surprise: rest.surprise ? { ...rest.surprise } : null };
 }
 
 export function initialState(options = {}) {
@@ -136,6 +171,10 @@ export function initialState(options = {}) {
     visited: [],
     loadedPages: 1,
     breaking: o.noBreaking !== true,
+    slow: clampSlow(o.slow),
+    layout: o.layout === "alt" ? "alt" : "default",
+    surpriseAt: surpriseAtFrom(o),
+    surprise: null,
     log: [],
   };
 }

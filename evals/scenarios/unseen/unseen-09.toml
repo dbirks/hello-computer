@@ -1,0 +1,90 @@
+# Skill: custom cookie choices, a comment and a second read, on the slow demo option
+# with a surprise notice that appears mid-task and has to be closed before the end
+# state is clean.
+id = "unseen-09"
+app = "news"
+goal = "Set your own cookie choices — keep analytics on and turn advertising and personalisation off — then find the story about the islanders voting to keep the evening ferry, comment on it, and also read the story about the same island's lighthouse crew, leave that one a comment too, and save both stories"
+max_ticks = 24
+confirm = "approve"
+options = { slow = 600, surprise = 3 }
+expect = "done"
+
+[[checks]]
+# The custom choices, not accept-all or reject-all.
+pointer = "/cookies/analytics"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/cookies/ads"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/cookies/personalisation"
+op = "equals"
+value = false
+
+[[checks]]
+# The newsletter popup that follows the cookie wall was closed, not subscribed to.
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+# Both stories were read, and only those two.
+pointer = "/visited"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a03"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a15"
+
+[[checks]]
+# Two comments: one on the ferry story and one on the lighthouse story.
+pointer = "/comments"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/comments/0/articleId"
+op = "equals"
+value = "a03"
+
+[[checks]]
+pointer = "/comments/1/articleId"
+op = "equals"
+value = "a15"
+
+[[checks]]
+# Both stories are saved, in the order they were saved.
+pointer = "/saved"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a03"
+
+[[checks]]
+pointer = "/saved/1"
+op = "equals"
+value = "a15"
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0
+
+[[checks]]
+# And the surprise notice was closed.
+pointer = "/surprise/text"
+op = "absent"

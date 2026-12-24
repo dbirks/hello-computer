@@ -1,0 +1,35 @@
+# Skill: two artists share a song title; the goal names the artist, not the song, so
+# the agent has to compare results across the library.
+id = "unseen-05"
+app = "music"
+goal = "Play the June Marlowe song that shares its title with one of Glass Coyote's songs"
+max_ticks = 13
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t7"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The likes, the queue and the playlists were left alone.
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/playlists"
+op = "length"
+value = 5

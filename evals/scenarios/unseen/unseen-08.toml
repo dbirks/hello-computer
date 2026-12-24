@@ -1,0 +1,57 @@
+# Skill: remembering a detail from one page (the lead story's town) and using it to
+# find a different story in another section.
+id = "unseen-08"
+app = "news"
+goal = "Read the top story on the front page, then go to the Business section and save the story about freight prices on the crossing from that same town"
+max_ticks = 22
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# The cookie wall was answered and the newsletter popup that follows it was closed,
+# not subscribed to.
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+# The lead story (a01) and the cargo story (a14) were read, and only those two.
+pointer = "/visited"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a01"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a14"
+
+[[checks]]
+# Exactly one story is saved, and it is the cargo one.
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a14"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

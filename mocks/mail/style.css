@@ -440,3 +440,55 @@ button { font-family: inherit; }
   font-size: 14px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
+/* ---------------------------------------------------------------------------
+   Demo options (off by default): slow loading states, the alt layout and the
+   surprise notice. Nothing here changes behaviour when the options are off.
+   --------------------------------------------------------------------------- */
+
+.loading-state {
+  padding: 48px 16px;
+  text-align: center;
+  color: #5f6368;
+}
+
+.surprise-notice {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 90;
+  width: min(360px, calc(100vw - 48px));
+  background: #fff;
+  border: 1px solid #dadce0;
+  border-left: 4px solid #fbbc04;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.surprise-text {
+  margin: 0;
+  font-size: 14px;
+  color: #202124;
+}
+
+.surprise-notice button {
+  border: 1px solid #dadce0;
+  background: #f8f9fa;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.surprise-notice button:hover { background: #f1f3f4; }
+
+/* Alt layout: the folder sidebar moves to the right and the message action
+   buttons change order. Every label stays the same. */
+body.layout-alt #app { flex-direction: row-reverse; }
+body.layout-alt #sidebar { border-right: none; border-left: 1px solid #e3e5e8; }
+body.layout-alt .msg-actions { flex-direction: row-reverse; }
