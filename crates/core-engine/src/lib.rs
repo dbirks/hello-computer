@@ -4,6 +4,7 @@
 /// the module for the rules.
 pub mod ahead;
 mod aim;
+pub mod check_done;
 /// The repeat memory of `DirectPolicy`; see the module for the rules.
 pub(crate) mod circles;
 pub mod delegate;

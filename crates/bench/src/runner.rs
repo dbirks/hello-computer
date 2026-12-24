@@ -291,12 +291,15 @@ async fn attempt(
             // point of an action came from; they are not escalations to
             // the planner, so the score keeps them out. The recipe hint
             // record is not one either: the planner decides every step.
+            // The done-check records are not either: they ask the planner
+            // once more about its own done answer.
             escalations: summary
                 .escalations
                 .iter()
                 .filter(|(reason, _)| {
                     !core_engine::is_aim_reason(reason)
                         && !core_engine::recipe_hint::is_recipe_hint_reason(reason)
+                        && !core_engine::check_done::is_done_checked_reason(reason)
                 })
                 .map(|(_, count)| *count)
                 .sum(),
@@ -354,7 +357,8 @@ fn build_policy_for_scenario(
             Ok(Box::new(
                 GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
-                    .with_recipe_hint(recipe_hint),
+                    .with_recipe_hint(recipe_hint)
+                    .with_check_done(config.engine.check_done),
             ))
         }
         EnginePolicy::Split => {

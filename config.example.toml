@@ -104,6 +104,14 @@ type_at_cursor = false
 # ENGINE_RECIPE_HINT sets this too. With the option off every request is byte
 # for byte as before.
 recipe_hint = false
+# When true, the growing policy asks once more before a run ends as done on
+# a goal with several parts: the done answer is not returned yet, and one
+# user message asks the planner to go through the goal part by part, with no
+# new picture. At most two checks per run; the second answer counts. The
+# bench keeps these checks out of the escalation score. ENGINE_CHECK_DONE
+# sets this too. With the option off every request is byte for byte as
+# before.
+check_done = false
 
 [recorder]
 dir = "runs"

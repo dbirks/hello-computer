@@ -12,8 +12,8 @@ use agent_types::{
 };
 
 use crate::{
-    direct,
-    engine::goal_now::GoalState,
+    check_done, direct,
+    engine::goal_now::{GoalState, user_updates},
     ledger::Ledger,
     policy::{Policy, Step, StepContext},
     recipe_hint,
@@ -51,6 +51,13 @@ pub struct GrowingPolicy {
     /// record happens once per run, on the first request that carries the
     /// paragraph.
     hint_traced: bool,
+    /// Whether the done check is on. With it on, a done answer on a goal
+    /// with several parts asks once more before the run ends; see the
+    /// [`check_done`] module.
+    check_done: bool,
+    /// How many done checks this run has made, so the cap in
+    /// [`check_done::MAX_CHECKS`] holds across turns.
+    done_checks: usize,
 }
 
 impl fmt::Debug for GrowingPolicy {
@@ -60,6 +67,8 @@ impl fmt::Debug for GrowingPolicy {
             .field("max_images", &self.max_images)
             .field("conversation_turns", &self.conversation.len())
             .field("recipe_hint", &self.recipe_hint.is_some())
+            .field("check_done", &self.check_done)
+            .field("done_checks", &self.done_checks)
             .finish()
     }
 }
@@ -81,6 +90,8 @@ impl GrowingPolicy {
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
             recipe_hint: None,
             hint_traced: false,
+            check_done: false,
+            done_checks: 0,
         }
     }
 
@@ -114,6 +125,18 @@ impl GrowingPolicy {
         self.recipe_hint = recipe
             .map(|recipe| recipe_hint::RecipeHint::new(&recipe))
             .filter(|hint| hint.steps() > 0);
+        self
+    }
+
+    /// Turns the done check on or off. The engine reads `[engine]
+    /// check_done` for this; the hosts wire it where they build the policy.
+    /// With it on, a done answer on a goal with several parts asks once more
+    /// before the run ends, up to [`check_done::MAX_CHECKS`] times per run;
+    /// the second answer counts. Off, every request stays byte-for-byte as
+    /// before.
+    #[must_use]
+    pub fn with_check_done(mut self, enabled: bool) -> Self {
+        self.check_done = enabled;
         self
     }
 }
@@ -201,12 +224,34 @@ impl Policy for GrowingPolicy {
             action_ready_ms: None,
             waited_ms: None,
         });
-        let step = direct::parse_step_with(&response, self.type_at_cursor)?;
+        let mut step = direct::parse_step_with(&response, self.type_at_cursor)?;
+        let conversation = if self.check_done
+            && matches!(step, Step::Done { .. })
+            && self.done_checks < check_done::MAX_CHECKS
+            && check_done::has_parts(ctx.goal, !user_updates(ctx.ledger).is_empty())
+        {
+            self.done_checks += 1;
+            let (checked_step, kept) = check_done::confirm(
+                &*self.model,
+                &ctx,
+                request.turns,
+                &response,
+                step,
+                self.type_at_cursor,
+                recorder,
+            )
+            .await;
+            step = checked_step;
+            kept
+        } else {
+            // response.text is the server's answer, not a re-serialized JSON
+            // value.
+            let mut turns = request.turns;
+            turns.push(ChatTurn::text(ChatRole::Assistant, response.text.clone()));
+            turns
+        };
 
-        self.conversation = request.turns;
-        // response.text is the server's answer, not a re-serialized JSON value.
-        self.conversation
-            .push(ChatTurn::text(ChatRole::Assistant, response.text.clone()));
+        self.conversation = conversation;
         self.ledger_lines = ctx.ledger.lines().to_vec();
         self.restart = false;
         Ok(step)
@@ -265,7 +310,7 @@ impl GrowingPolicy {
 /// Trace prompts contain every text part, including earlier answers, but no
 /// image payloads. This is the same flattening DirectPolicy uses for its two
 /// user text zones.
-fn prompt_from_turns(turns: &[ChatTurn]) -> String {
+pub(crate) fn prompt_from_turns(turns: &[ChatTurn]) -> String {
     turns
         .iter()
         .flat_map(|turn| turn.parts.iter())

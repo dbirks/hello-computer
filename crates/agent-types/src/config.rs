@@ -269,6 +269,14 @@ pub struct EngineConfig {
     /// every request is byte-for-byte as before. Only the growing policy
     /// uses it.
     pub recipe_hint: bool,
+    /// When true, the growing policy asks once more before a run ends as
+    /// done on a goal with several parts: the done answer is not returned
+    /// yet, and the policy appends the planner's answer and one user
+    /// message to the conversation and asks again, up to two times per run.
+    /// The second answer counts: a done ends the run, any other step
+    /// carries on. Off by default; with it off every request is
+    /// byte-for-byte as before. Only the growing policy uses it.
+    pub check_done: bool,
     /// The effort every planner request starts with, and the effort the run
     /// returns to after a one-step escalation. The hosts set it from
     /// `[planner] effort`; the engine's own default is Low, so a default
@@ -299,6 +307,7 @@ impl Default for EngineConfig {
             valen_aim: false,
             type_at_cursor: false,
             recipe_hint: false,
+            check_done: false,
             effort: Effort::Low,
         }
     }
@@ -421,6 +430,12 @@ impl Config {
         if let Some(value) = get("ENGINE_RECIPE_HINT") {
             self.engine.recipe_hint = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_RECIPE_HINT",
+                value,
+            })?;
+        }
+        if let Some(value) = get("ENGINE_CHECK_DONE") {
+            self.engine.check_done = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_CHECK_DONE",
                 value,
             })?;
         }
@@ -670,6 +685,27 @@ mod tests {
             .apply_env(|name| (name == "ENGINE_RECIPE_HINT").then(|| "maybe".to_owned()))
             .unwrap_err();
         assert!(format!("{error}").contains("ENGINE_RECIPE_HINT"), "{error}");
+    }
+
+    #[test]
+    fn check_done_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.check_done);
+        let on: EngineConfig = toml::from_str("check_done = true").unwrap();
+        assert!(on.check_done);
+    }
+
+    #[test]
+    fn check_done_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_CHECK_DONE").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.check_done);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_CHECK_DONE").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_CHECK_DONE"), "{error}");
     }
 
     #[test]

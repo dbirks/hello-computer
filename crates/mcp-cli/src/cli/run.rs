@@ -118,7 +118,8 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
         }
         EnginePolicy::Growing => Ok(Box::new(
             GrowingPolicy::new(planner, config.engine.max_images)
-                .with_type_at_cursor(config.engine.type_at_cursor),
+                .with_type_at_cursor(config.engine.type_at_cursor)
+                .with_check_done(config.engine.check_done),
         )),
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
