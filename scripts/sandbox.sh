@@ -5,8 +5,18 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 COMPOSE=(docker compose -f "$ROOT/sandbox/docker-compose.yml")
 
 usage() {
-  echo "usage: $0 build|up|down|run <cmd...>|shot <file.png>" >&2
+  echo "usage: $0 build|up|down|do <cmd...>|run <cmd...>|shot <file.png>" >&2
   exit 2
+}
+
+# The model settings of this shell, passed by name so no value is printed.
+model_settings() {
+  local name
+  while IFS= read -r name; do
+    case "$name" in
+      PLANNER_*|VALEN_*|VOICE_*|DECIDER_KIND) printf -- '-e\n%s\n' "$name" ;;
+    esac
+  done < <(compgen -e)
 }
 
 [[ $# -gt 0 ]] || usage
@@ -39,18 +49,19 @@ case "$action" in
     [[ $# -eq 0 ]] || usage
     "${COMPOSE[@]}" down
     ;;
+  do)
+    # Runs a command in the desktop that `up` started, the one noVNC shows.
+    [[ $# -gt 0 ]] || usage
+    mapfile -t settings < <(model_settings)
+    "${COMPOSE[@]}" exec "${settings[@]}" desktop "$@"
+    ;;
   run)
+    # Runs a command in a fresh desktop of its own, then removes it.
     [[ $# -gt 0 ]] || usage
     mkdir -p "$ROOT/runs"
-    run_args=(run --rm -v "$ROOT/runs:/runs" -e RUNS_DIR=/runs)
-    while IFS= read -r name; do
-      case "$name" in
-        PLANNER_*|VALEN_*|VOICE_*|DECIDER_KIND)
-          run_args+=(-e "$name")
-          ;;
-      esac
-    done < <(compgen -e)
-    "${COMPOSE[@]}" "${run_args[@]}" desktop "$@"
+    mapfile -t settings < <(model_settings)
+    "${COMPOSE[@]}" run --rm -v "$ROOT/runs:/runs" -e RUNS_DIR=/runs \
+      "${settings[@]}" desktop "$@"
     ;;
   shot)
     [[ $# -eq 1 ]] || usage
