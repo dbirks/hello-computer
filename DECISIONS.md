@@ -331,3 +331,11 @@ The old traces also show what most of these failures are: a typed name that was 
 **Step 3, speed.** What is left runs one at a time, alternating with `direct`, on the sibling tasks. The time saving must hold there.
 
 **Recipes.** Each comes from the shortest passed `direct` run of that regression task in the first round. That is the best case: a user would have whatever run came first. The invoice recipe holds 11 steps of searching without a result, and stays in as the recipe that does not fit. A sibling task gets the recipe of its original, with the old goal and the old texts in it.
+
+## 25. After the first trial (24 December 2026, 02:10)
+
+The trial of section 24 found four faults in replay and seven in delegate, all in our code; they are fixed (list in the journal). A second trial checks the fixes. After that the code of the four designs stays as it is until the screen is finished, so that every pair runs on the same build.
+
+**Rule for loops (E2), written before its first run:** it goes on when its passes are no more than 2 below `direct` on 72 runs, and the runs in which a loop really ran are at least 15% shorter than `direct` on the same tasks. Tasks without a form or a long list should show no difference; if they do, the longer prompt costs something and that counts against it.
+
+**Shared build folder.** For about 20 minutes four side checkouts shared one build folder, and Cargo mixed up their compiled code. All checks of that time were repeated on a clean build. The trial ran on an image built by CI, which was never affected.
