@@ -16,6 +16,7 @@ use super::{
     finish::{FinishPlan, finish_plan},
     head_start::HeadStartEnd,
     progress::{ActionProgress, action_progress},
+    settle_wait,
     state::{RunIo, RunState, duration_millis, failed},
 };
 use crate::policy::Step;
@@ -108,6 +109,10 @@ impl Engine {
         // picture and kept only when the settled screen agrees with it. The
         // revision the decision was made on tells the head start which
         // corrections, pauses and takeovers landed after that decision.
+        // The short settle wait is a property of the action: a wait, an
+        // Enter and a submit fill can load a page, and those always take
+        // today's full loop.
+        let short_wait = self.config.short_wait && !settle_wait::full_wait_action(&action);
         let (after, changed, kept) = if self.config.head_start && self.policy.allows_head_start() {
             match super::head_start::run(
                 &self.backend,
@@ -119,6 +124,7 @@ impl Engine {
                 note.as_ref(),
                 frame,
                 self.config.settle_ms,
+                short_wait,
                 self.config.head_start_ms,
                 self.config.max_ticks,
                 self.config.no_progress_limit,
@@ -142,6 +148,7 @@ impl Engine {
                 &self.backend,
                 frame,
                 self.config.settle_ms,
+                short_wait,
                 commands,
                 io,
                 takeover,

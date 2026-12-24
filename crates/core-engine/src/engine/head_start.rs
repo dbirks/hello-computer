@@ -68,6 +68,7 @@ pub(super) async fn run(
     note: Option<&String>,
     before: &Frame,
     settle_ms: u64,
+    short_wait: bool,
     head_start_ms: u64,
     turn_limit: u32,
     no_progress_limit: u32,
@@ -105,8 +106,8 @@ pub(super) async fn run(
     };
     if state.paused || state.revision != revision {
         let (frame, changed) = settle_loop(
-            backend, before, &mut None, &mut None, &mut None, started, settle_ms, commands, io,
-            takeover, state,
+            backend, before, &mut None, &mut None, &mut None, started, settle_ms, short_wait,
+            commands, io, takeover, state,
         )
         .await?;
         return Ok(HeadStartEnd::Dropped { frame, changed });
@@ -162,6 +163,7 @@ pub(super) async fn run(
         &mut answer_at,
         started,
         settle_ms,
+        short_wait,
         commands,
         io,
         takeover,

@@ -14,7 +14,8 @@ use super::EarlyCall;
 use crate::{
     engine::{
         control::{apply_command, apply_takeover, capture_with_controls, wait_until_resumed},
-        state::{CommandEffect, RunIo, RunState, failed},
+        settle_wait::{self, Settling},
+        state::{CommandEffect, RunIo, RunState, duration_millis, failed},
     },
     policy::Step,
     screen_diff::changed_fraction,
@@ -23,7 +24,10 @@ use crate::{
 /// The settle loop of `control::settle`, with the early call polled by every
 /// wait: the first wait has the same duration, measured from the end of the
 /// action, and the polls are the same 100 ms pictures until two agree, under
-/// the same 0.002 limit and the same 1500 ms deadline.
+/// the same 0.002 limit and the same 1500 ms deadline. With `short_wait` the
+/// first wait is [`settle_wait::FIRST_POLL_MS`], the polls
+/// [`settle_wait::POLL_MS`] apart, and [`settle_wait::may_stop`] decides
+/// when the loop ends, exactly as in `control::settle_short`.
 #[allow(clippy::too_many_arguments)] // the settle loop's own plumbing, plus the early call
 pub(super) async fn settle_loop(
     backend: &Arc<dyn DesktopBackend>,
@@ -33,17 +37,30 @@ pub(super) async fn settle_loop(
     answer_at: &mut Option<tokio::time::Instant>,
     started: tokio::time::Instant,
     settle_ms: u64,
+    short_wait: bool,
     commands: &mut mpsc::Receiver<SessionCommand>,
     io: &mut RunIo<'_>,
     takeover: &mut broadcast::Receiver<TakeoverEvent>,
     state: &mut RunState,
 ) -> Result<(Frame, f64), SessionStatus> {
     let elapsed = tokio::time::Instant::now().saturating_duration_since(started);
-    let remaining = Duration::from_millis(settle_ms).saturating_sub(elapsed);
+    let first_wait_ms = if short_wait {
+        settle_wait::FIRST_POLL_MS
+    } else {
+        settle_ms
+    };
+    let remaining = Duration::from_millis(first_wait_ms).saturating_sub(elapsed);
     wait_with_model(
         remaining, model, answer, answer_at, commands, io, takeover, state,
     )
     .await?;
+    if short_wait {
+        return settle_loop_short(
+            backend, before, model, answer, answer_at, started, settle_ms, commands, io, takeover,
+            state,
+        )
+        .await;
+    }
     let mut previous = capture_with_controls(backend, commands, io, takeover, state).await?;
     let poll_deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
     loop {
@@ -65,6 +82,52 @@ pub(super) async fn settle_loop(
     }
     let changed = changed_fraction(&before.image, &previous.image);
     Ok((previous, changed))
+}
+
+/// The short settle wait of the head start: the same rule and the same
+/// limit as `control::settle_short`, with the early call polled by every
+/// wait instead of plain command waits. The first wait already ran in
+/// [`settle_loop`], so the first delay here is zero.
+#[allow(clippy::too_many_arguments)] // the short loop's own plumbing, plus the early call
+async fn settle_loop_short(
+    backend: &Arc<dyn DesktopBackend>,
+    before: &Frame,
+    model: &mut Option<EarlyCall<'_>>,
+    answer: &mut Option<Result<Step, ModelError>>,
+    answer_at: &mut Option<tokio::time::Instant>,
+    started: tokio::time::Instant,
+    settle_ms: u64,
+    commands: &mut mpsc::Receiver<SessionCommand>,
+    io: &mut RunIo<'_>,
+    takeover: &mut broadcast::Receiver<TakeoverEvent>,
+    state: &mut RunState,
+) -> Result<(Frame, f64), SessionStatus> {
+    let limit = started + Duration::from_millis(settle_ms + settle_wait::WAIT_LIMIT_MS);
+    let mut settling = Settling::new();
+    let mut delay = Duration::ZERO;
+    loop {
+        wait_with_model(
+            delay, model, answer, answer_at, commands, io, takeover, state,
+        )
+        .await?;
+        let current = capture_with_controls(backend, commands, io, takeover, state).await?;
+        settling.push(current);
+        delay = Duration::from_millis(settle_wait::POLL_MS);
+        let since_action =
+            duration_millis(tokio::time::Instant::now().saturating_duration_since(started));
+        if settling.may_stop(since_action, settle_ms, before)
+            || tokio::time::Instant::now() >= limit
+        {
+            break;
+        }
+    }
+    // The loop captures before it can break, so there is always a picture.
+    let settled = settling
+        .newest()
+        .cloned()
+        .ok_or_else(|| failed(io, "the screen produced no picture".into()))?;
+    let changed = changed_fraction(&before.image, &settled.image);
+    Ok((settled, changed))
 }
 
 /// One wait of the settle loop: commands, takeovers and the deadline land
