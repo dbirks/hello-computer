@@ -14,18 +14,21 @@ use super::{
 };
 
 impl Engine {
+    /// Summarizes the ledger when it grows past the threshold, and reports
+    /// whether the ledger changed: a kept head-start decision was built on
+    /// the ledger as it was, so a compaction invalidates it.
     pub(super) async fn maybe_compact(
         &mut self,
         state: &mut RunState,
         io: &mut RunIo<'_>,
         commands: &mut mpsc::Receiver<SessionCommand>,
         takeover: &mut broadcast::Receiver<TakeoverEvent>,
-    ) -> Result<(), SessionStatus> {
+    ) -> Result<bool, SessionStatus> {
         if !state
             .ledger
             .needs_compaction(self.config.ledger_compact_threshold)
         {
-            return Ok(());
+            return Ok(false);
         }
         loop {
             let before = state.ledger.tokens();
@@ -82,9 +85,12 @@ impl Engine {
                     // Compaction is an optimization; a failed summary must not
                     // stop the run or discard the existing ledger.
                     tracing::warn!("ledger summarization failed");
+                    // The ledger is as it was, so a kept head-start decision
+                    // still matches the prompt.
+                    return Ok(false);
                 }
             }
-            return Ok(());
+            return Ok(true);
         }
     }
 }

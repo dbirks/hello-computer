@@ -13,6 +13,7 @@ fn planner(tick: u32, risky: bool) -> TraceEvent {
         latency_ms: 1,
         usage: Usage::default(),
         action_ready_ms: None,
+        waited_ms: None,
     }
 }
 
@@ -131,6 +132,7 @@ fn followup_risk_comes_from_an_earlier_planner_answer() {
         latency_ms: 1,
         usage: Usage::default(),
         action_ready_ms: None,
+        waited_ms: None,
     };
     events.remove(4);
     let (_dir, path) = write_trace(&events);

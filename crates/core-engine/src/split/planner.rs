@@ -228,6 +228,7 @@ fn record_response(
         latency_ms: direct::duration_millis(response.latency),
         usage: response.usage,
         action_ready_ms: action_ready.map(direct::duration_millis),
+        waited_ms: None,
     });
 }
 

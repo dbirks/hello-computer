@@ -151,6 +151,7 @@ impl RunState {
     }
 }
 
+#[derive(Clone, PartialEq)]
 pub(super) struct Mistake {
     pub(super) action: Action,
 }

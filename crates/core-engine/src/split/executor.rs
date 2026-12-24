@@ -262,6 +262,7 @@ async fn resolve_pending(policy: &mut SplitPolicy, tick: u32, recorder: &dyn Rec
         latency_ms: duration_millis(response.latency),
         usage: response.usage,
         action_ready_ms: Some(duration_millis(pending.action_ready)),
+        waited_ms: None,
     });
     match parse_response(&response) {
         // The main action already ran; the tail only fills the plan. A
