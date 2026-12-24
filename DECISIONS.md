@@ -355,3 +355,11 @@ The rule from before the first run: drop it when it needs Mistral on more than h
 **What is unknown.** The paper behind it (ScopeAct) also uses a trained planner, and a list of the elements that are really on the page. We have neither. E3b (elements from the accessibility tree) could change the picture, and stays open.
 
 These rounds are small and direct was not run at the same time in rounds 1 and 2, so the times are rough. The share of steps does not depend on that.
+
+## 27. Rules for two small checks in code (24 December 2026, 02:49, before their first live run)
+
+Both are options of the engine and work with every design. Each is tested with `direct`, option on and option off side by side on the same build, after the comparison of section 24. Only tasks are used in which the case is known to happen; the rest of the regression set checks for harm.
+
+**E12, no third identical action on the same screen.** Tasks: `news-read-most-read-save-first`, `news-read-lead-save-then-second`, `news-read-two-stories-drop-the-save`, `shop-add-travel-tin`; 12 runs each, 48 per side. Kept when it passes at least 5 more of the 48 than without, and in the other regression tasks (3 runs each) no more than 2 fewer. Offline it would also have fired in 30 of 650 runs that passed, so every run in which it fires and that then fails is read.
+
+**E10b, no send to a bare name.** Tasks: `mail-send-q4-then-redirect`, `mail-hike-note-redirect-and-offsite`, `mail-reply-to-alex-kim`, `mail-forward-invoice-needs-user`; 12 runs each, 48 per side. The case is rare (15 sends in all recorded runs), so the number of passes alone cannot decide. Kept when no mail goes out to a bare name with the option on, every run in which it fires was right to be stopped, and it passes no more than 2 fewer of the 48. If it fires in fewer than 3 runs, the tasks are run once more; if it is still fewer than 3, the result is "unknown" and the option stays off.
