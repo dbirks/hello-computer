@@ -314,3 +314,18 @@ One run per task says nothing about which is better. It did show four faults in 
 - One closed browser window took a whole test container down, and 38 runs with it. The browser now comes back.
 
 **What keeps coming back:** Valen sees well and does not know where things are going. In E3, E20, E25 and now E32 it failed each time it had to judge by the goal. It helped each time it only had to look: finding a button, or checking that a page has not moved.
+
+## 24 December, late morning: many small savings that do not add up, and a first chain that helps (08:55 to 11:30)
+
+**Who did what.** Qwen4 wrote the tasks with a late bar, the check before "done" (E33) and Valen's aim for the growing conversation (E36). The orchestrator reviewed, scored six comparisons, repaired two small faults and asked Gemini for a fourth review. An agent that had not seen our numbers counted replay and loops again from the raw files and got the same.
+
+**What we learned.** Waiting less, asking earlier and knowing the way each saved 1 to 4%, never what the rule asked for. Mistral takes over 80% of the time, so only leaving out its calls helps. The one new thing that worked is Valen's aim: Qwen4 went from 55 to 67 of 72.
+
+**Reading failed runs found another fault of ours.** A reply went out empty. The click had landed one pixel beside the text field, the text went nowhere, and our history only said "Small change". It now says that the text did not appear.
+
+**How Qwen4 did as a worker**
+
+- **E36 was the quickest yet:** 5 minutes, nothing to change in the review. The task was small and there was a pattern to follow.
+- **E33 had a test that passed for the wrong reason:** a curly quote that never closed. Only reading the diff showed it.
+
+**Orchestrator mistakes.** My first attempt to reproduce the lost text failed 24 times out of 24. That was suspicious, and a picture showed why: my script clicked one pixel beside the field. By luck that was the very fault I was looking for. The recount also showed that I had written 476 runs where it was 478.
