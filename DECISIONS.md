@@ -727,3 +727,21 @@ Six experiments decided since the last review: E7, E8, E8c, E21, E26, E27. Still
 **Dropped.** The sample is small, but the distance is large. This is the same wall as in E3: Valen recognises what is on the screen, not where the goal is going.
 
 **E14, dropped without a run of its own.** It needs two things that have both been measured. Mistral writes more per answer: one extra step cost 53 tokens and made runs 1.4% longer (E24), three would cost more. And Valen has to pick by the goal, which it does not do well enough (E32: right in 57% of all cases).
+
+## 50. Somebody else does the sums: replay and small loops (24 December 2026, 09:01)
+
+A fresh agent recomputed three comparisons from the raw run files with its own script. It did not know our numbers and was not allowed to open our notes or scripts. 476 counted runs.
+
+| Comparison | Passed, ours | Passed, recount | Time, ours | Time, recount |
+|---|---|---|---|---|
+| Replay, first test (section 29) | 68 and 68 of 72 | the same | -5% siblings, -21% regression | -5.2%, -21.4% |
+| Replay, last test (section 43) | 85 of 94, 91 of 96 | the same | -17.1%, -28.5% | -17.1%, -28.5% |
+| Small loops (section 32) | 68 and 64 of 72 | the same | +6%, -6% | +6.1%, -6.5% |
+
+**Everything agrees.** Three things it pointed out:
+
+- *Valen's share of the steps on siblings.* Ours is about 60%. The recount says 52%, because it also counts the first step, for which Mistral adapts the saved recipe. Both are right; the lower number is the fairer one for "how much runs without Mistral".
+- *A run at the step limit that still counts as passed.* This is one task, on purpose: once the user refuses to pay, there is no single right ending (`expect = "any"`). 3 of all recorded runs, one per design. No verdict changes without them.
+- *With the median instead of the mean* the last replay test looks better on siblings (-23%), but it also stays below the 25% that was asked.
+
+The same check follows for the overall winner.
