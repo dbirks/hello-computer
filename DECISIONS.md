@@ -930,3 +930,14 @@ The agent stops every run after 300 seconds. In this afternoon's long tasks 3 of
 - **From now on every run gets 900 seconds**, so that no other set runs into it. For ordinary tasks this changes nothing. Tested on one run with a limit of 4 seconds, which stopped at 4 seconds.
 - The rules of sections 51, 52 and 53 stay as they are.
 - For the agent itself 300 seconds are too tight as a default when tasks are long. That goes onto the list for the final version.
+
+## 64. Two faults found in trial runs of E36 and E38, repaired before the comparison (24 December 2026, 13:58)
+
+E38 is built. A trial run of two tasks passed, but its trace showed that the comparison would have tested our build and not the idea:
+
+1. **Valen never aimed.** In 9 of 9 cases Qwen4 gave a position such as "500, 429" as the target instead of a name. In the growing conversation it then copies its own earlier answers for the whole run. With `direct`, where E8b was measured, this happened in 98 of 588 cases. E36 has the same fault, so its result would have been worthless. **Repair:** when aiming is on, the answer form says "Short name of the control, as on the screen. Never a position."
+2. **Mistral took 6 to 10 seconds when it stepped in**, because it had none of the long conversation in its cache. **Repair:** it gets a short request with one picture, as with `direct`.
+
+After the repair, on three tasks each: all 6 runs passed, Valen moved the point in 17 of 24 cases, and Mistral answered in 2.0 to 6.3 seconds.
+
+E36 and E38 run on the repaired build a580ced. Their rules (sections 58 and 62) stay as they are. The estimate in section 62 (2.0 s for the average turn) was too hopeful: in the trial run 11 of 24 turns went to Mistral, not 28%.
