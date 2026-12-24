@@ -421,3 +421,20 @@ Rule of section 25: passes no more than 2 below `direct` on 72 runs, and at leas
 **All 8 failed runs read.** Two were the news bar that slid under the pointer (section 30). Four sent a mail to a bare name such as "accounting" instead of an address; in one of them the loop itself had typed the name. One went in circles in the music menu, one ran out of turns. So most of the gap was not made by loops, but with 72 runs we cannot tell luck from a side effect of the longer prompt, and the rule decides.
 
 **What follows.** The gain on forms is real but narrow. E22 tries it again together with the rule against bare names (E10b), on tasks that have forms.
+
+## 33. Valen says when it is done (E20): dropped; fewer handovers (E23): rule (24 December 2026, 03:53)
+
+**E20.** [Script](evals/offline/valen_done_check.py), recorded screens of 28 known tasks. Three questions at once (is everything done, does the screen show the last thing, is something left), and the lowest answer counts.
+
+| Limit 0.98 | Finished screens recognised | One step before the end | Earlier screens | Screens where Mistral had wrongly said done |
+|---|---|---|---|---|
+| First sample (450 answers), limit chosen here | 52% | 1% | 0% | 33% |
+| Second sample (519 answers), new screens | **46%** | 0% | 1% | 36% |
+
+It hardly ever ends too early, but it recognises fewer than half of the finished screens, which was the limit of section 28. It would save about 5% of the time. Dropped, by a narrow margin.
+
+**E23, why.** After a handover in the middle of a run Mistral mostly chose a step that was in the recipe anyway: 87 times in 72 runs, 200 of 1398 seconds. In part of these Valen had the right spot and we did not trust it: with "visible" at 0.95 or more and a location confidence between 0.3 and 0.6, Mistral then clicked the same spot in 13 of 14 cases (regression) and 4 of 4 (siblings). [Script](evals/offline/replay_handover_check.py)
+
+**E23, what is built.** (a) Trust such a spot. (b) When the current step is not on the screen, Valen checks the next three steps in one call and goes on with the first one that is clearly there; steps that are skipped must not type anything or be risky. Risky steps still always go to Mistral and the user.
+
+**E23, rule before the first run:** beside replay with E19, siblings and regression, 3 repeats: kept when it passes no more than 2 fewer of 72, at least a third fewer handovers in the middle of a run, and the time is at least 5% shorter. After that, replay with everything kept is judged against `direct` by section 24.
