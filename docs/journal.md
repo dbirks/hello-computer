@@ -282,3 +282,13 @@ One run per task says nothing about which is better. It did show four faults in 
 **What reading failed runs gave us.** A news bar slides in between the picture and the click: a new experiment (E21). Most mails that failed went to a bare name: the rule against that (E10b) was already built. Replay fails after the handover, not before it.
 
 **Orchestrator mistakes.** I had put a number into the plan from memory ("3 of the 5 failures") before counting; the count said 3 of 130 runs. Caught before the commit. And the limit for "Valen says when it is done" looked good on the sample it was chosen on (52%) and missed on new screens (46%).
+
+## 24 December, early morning: replay just misses, and a fault in every design (04:17 to 05:00)
+
+**Who did what.** Qwen4 wrote "several visible steps in one answer" and "announced end" in one go (32 minutes, about 2,500 lines, 28 of its tests among them). The orchestrator reviewed it, scored `growing` and the second replay comparison, and read failed runs. Two Qwen4 workers then started on shorter waits and on two repairs.
+
+**The review of that piece found one thing.** When the user refuses the last step, or it is skipped, the check "did it work?" still ran, on a screen where nothing had happened. With an unlucky picture the run would have ended as done. Fixed by the orchestrator, with a test. The worker had said itself that its prompt was missing from the prompt check; that was added.
+
+**Replay came within a hair:** 24.8% shorter where the rule asks for 25%. It counts as a miss. It gets exactly one more test on new runs, and the rule for it was written first.
+
+**Reading the actions, not only the results, paid off again.** One line in a failed run said "click The Daily Ledger logo at 0, 0". Counting that over all recorded runs showed that 14% of all scrolls went to the corner of the screen and mostly did nothing. It has been there since the first day, in every design, in 2,831 runs, and no test and no score had shown it. The first impression (such runs fail three times as often) was wrong, though: within the same tasks there is no difference.
