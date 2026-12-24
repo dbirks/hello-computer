@@ -24,6 +24,10 @@ pub(crate) struct ReplayState {
     pub recipe: Recipe,
     /// Index of the first step not known to be finished.
     pub next: usize,
+    /// The position `next` had before the last `advance`, kept so the
+    /// policy can go back when the engine tells it the step did not run.
+    /// A normal next turn forgets it: the step was carried out.
+    pub last_advance_from: Option<usize>,
     pub fit_attempted: bool,
     pub planner_streak: u32,
     /// A planner action proposed as a saved step, awaiting engine confirmation.
@@ -50,6 +54,7 @@ impl ReplayPolicy {
         let state = recipe.map(|recipe| ReplayState {
             recipe,
             next: 0,
+            last_advance_from: None,
             fit_attempted: false,
             planner_streak: 0,
             pending: None,
@@ -100,5 +105,18 @@ impl Policy for ReplayPolicy {
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
         self.direct.summarize(lines).await
+    }
+
+    fn action_not_run(&mut self) {
+        // The engine returned a step but did not carry it out: a
+        // confirmation skip or a look-again skip. Go back to the position
+        // before the last advance so the next turn asks for the same step
+        // again. A normal next turn forgets this.
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        if let Some(previous) = state.last_advance_from.take() {
+            state.next = previous;
+        }
     }
 }

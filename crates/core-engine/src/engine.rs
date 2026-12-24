@@ -9,6 +9,7 @@ mod details;
 mod fill;
 /// Shared with both policies: see the module for what it carries.
 pub(crate) mod goal_now;
+mod look_again;
 mod progress;
 mod record;
 mod state;
@@ -29,6 +30,7 @@ use crate::{
 use action::perform_action;
 use confirm::{Confirmation, confirm_before_act};
 use control::{capture_with_controls, wait_until_resumed};
+use look_again::{Recheck, look_again_before_act, looks_again};
 use state::{
     PolicyOutcome, RunIo, RunState, StepInput, failed, outcome_name, record_frame, status_message,
 };
@@ -190,6 +192,7 @@ impl Engine {
             };
 
             // Confirm a risky action; a refusal or a changed screen skips it.
+            let mut confirmed = false;
             if risk || is_risky(&target, &action) {
                 match confirm_before_act(
                     &self.backend,
@@ -206,8 +209,14 @@ impl Engine {
                 )
                 .await
                 {
-                    Ok(Confirmation::Approved { frame: fresh }) => frame = fresh,
-                    Ok(Confirmation::Skipped) => continue,
+                    Ok(Confirmation::Approved { frame: fresh }) => {
+                        frame = fresh;
+                        confirmed = true;
+                    }
+                    Ok(Confirmation::Skipped) => {
+                        self.policy.action_not_run();
+                        continue;
+                    }
                     Err(status) => return status,
                 }
             }
@@ -219,8 +228,35 @@ impl Engine {
                 return status;
             }
 
+            // Look again: a point action that did not go through the
+            // confirmation step gets one fresh picture right before it
+            // acts; a screen that moved in the meantime skips the action.
+            if self.config.look_again && !confirmed && looks_again(&action) {
+                match look_again_before_act(
+                    &self.backend,
+                    &action,
+                    &target,
+                    &frame,
+                    commands,
+                    io,
+                    takeover,
+                    &mut state,
+                )
+                .await
+                {
+                    Ok(Recheck::Act { frame: fresh }) => frame = fresh,
+                    Ok(Recheck::Skip) => {
+                        self.policy.action_not_run();
+                        continue;
+                    }
+                    Err(status) => return status,
+                }
+            }
+
             // Act.
             state.last_stale_target = None;
+            state.look_again_target = None;
+            state.look_again_streak = 0;
             record_frame(
                 io,
                 state.tick,

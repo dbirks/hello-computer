@@ -109,6 +109,11 @@ pub(super) struct RunState {
     pub(super) previous_mistake: Option<Mistake>,
     pub(super) refusals: Vec<Refusal>,
     pub(super) last_stale_target: Option<String>,
+    /// The target of the most recent look-again skip, and how many stale
+    /// screens it has had in a row. After two for one target the engine
+    /// acts anyway, so a page that keeps moving cannot block the run.
+    pub(super) look_again_target: Option<String>,
+    pub(super) look_again_streak: u32,
     pub(super) revision: u64,
     pub(super) paused: bool,
     pub(super) commands_open: bool,
@@ -135,6 +140,8 @@ impl RunState {
             previous_mistake: None,
             refusals: Vec::new(),
             last_stale_target: None,
+            look_again_target: None,
+            look_again_streak: 0,
             revision: 0,
             paused: false,
             commands_open: true,

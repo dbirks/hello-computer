@@ -42,6 +42,11 @@ settle_ms = 350
 # for the third time from a screen that looks like the screen an earlier copy
 # of the action ran on. ENGINE_REFUSE_REPEATS sets this too.
 refuse_repeats = false
+# When true, the engine takes one fresh picture right before a click, fill
+# or hover that did not go through the confirmation step, and skips the
+# action when the screen moved in the meantime. ENGINE_LOOK_AGAIN sets
+# this too.
+look_again = false
 
 [recorder]
 dir = "runs"
