@@ -200,6 +200,10 @@ pub struct EngineConfig {
     pub no_progress_limit: u32,
     /// How long to let the screen settle after an action.
     pub settle_ms: u64,
+    /// When true, the direct policy refuses to run an action the planner
+    /// proposes for the third time from a screen that looks like the screen
+    /// an earlier copy of the action ran on. Off by default.
+    pub refuse_repeats: bool,
 }
 
 impl Default for EngineConfig {
@@ -212,6 +216,7 @@ impl Default for EngineConfig {
             ledger_compact_threshold: 1500,
             no_progress_limit: 2,
             settle_ms: 350,
+            refuse_repeats: false,
         }
     }
 }
@@ -305,6 +310,12 @@ impl Config {
                 }
             };
         }
+        if let Some(value) = get("ENGINE_REFUSE_REPEATS") {
+            self.engine.refuse_repeats = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_REFUSE_REPEATS",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_MAX_IMAGES") {
             self.engine.max_images = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_MAX_IMAGES",
@@ -340,12 +351,34 @@ mod tests {
                 "PLANNER_MODEL" => Some("from-env".into()),
                 "DECIDER_KIND" => Some("valen".into()),
                 "ENGINE_POLICY" => Some("split".into()),
+                "ENGINE_REFUSE_REPEATS" => Some("true".into()),
                 _ => None,
             })
             .unwrap();
         assert_eq!(config.planner.model, "from-env");
         assert_eq!(config.decider.kind, DeciderKind::Valen);
         assert_eq!(config.engine.policy, EnginePolicy::Split);
+        assert!(config.engine.refuse_repeats);
+    }
+
+    #[test]
+    fn a_bad_refuse_repeats_env_value_fails_with_the_name() {
+        let mut config = Config::default();
+        let error = config
+            .apply_env(|name| (name == "ENGINE_REFUSE_REPEATS").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(
+            format!("{error}").contains("ENGINE_REFUSE_REPEATS"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn refuse_repeats_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.refuse_repeats);
+        let on: EngineConfig = toml::from_str("refuse_repeats = true").unwrap();
+        assert!(on.refuse_repeats);
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! See docs/ARCHITECTURE.md.
 
+/// The repeat memory of `DirectPolicy`; see the module for the rules.
+pub(crate) mod circles;
 pub mod delegate;
 pub mod direct;
 pub mod engine;

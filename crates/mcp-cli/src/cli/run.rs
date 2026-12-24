@@ -98,7 +98,9 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
     })?;
     let planner: Arc<dyn ChatModel> = Arc::new(client);
     match config.engine.policy {
-        EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(planner))),
+        EnginePolicy::Direct => Ok(Box::new(
+            DirectPolicy::new(planner).with_refuse_repeats(config.engine.refuse_repeats),
+        )),
         EnginePolicy::Growing => Ok(Box::new(GrowingPolicy::new(
             planner,
             config.engine.max_images,

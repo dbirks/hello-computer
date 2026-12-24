@@ -38,6 +38,10 @@ max_run_secs = 300
 ledger_compact_threshold = 1500
 no_progress_limit = 2
 settle_ms = 350
+# When true, the direct policy refuses to run an action the planner proposes
+# for the third time from a screen that looks like the screen an earlier copy
+# of the action ran on. ENGINE_REFUSE_REPEATS sets this too.
+refuse_repeats = false
 
 [recorder]
 dir = "runs"
