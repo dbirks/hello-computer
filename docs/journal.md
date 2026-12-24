@@ -267,3 +267,18 @@ It took three rounds with one worker. Unit tests passed after the first, and eac
 One run per task says nothing about which is better. It did show four faults in replay and seven in delegate, all in our code. All tests with fake models had passed before.
 
 **Orchestrator mistakes.** I published a wrong reason for dropping the email check: two labels were wrong and I had tried only low limits. Corrected in DECISIONS.md, section 23. I also committed E3 to its branch on the worker's test report alone, and ran the tests only after the merge. And the first version of the scoring script gave Valen's steps to Mistral; that would have sunk E3 for the wrong reason.
+
+## 24 December, night: the first full comparison (02:43 to 04:00)
+
+**Who did what.** Mistral stood still, because it was being measured. Qwen4 wrote six pieces, one or two at a time: the rule against bare names, the head start, six long tasks, the cheaper start for replay, the second look before a click, and fewer handovers in replay (still running). The orchestrator reviewed, merged and scored.
+
+**How Qwen4 did**
+
+- **Good at engine code with clear rules.** The head start needed one round of fixes, for two real faults: it waited for an answer it was going to throw away, and a correction could slip through while a picture was being taken. Both came out of reading the diff. All of its tests were green.
+- **Once it wrote nothing at all.** It planned the whole faster fit in one answer and hit the output limit after 8 minutes. The status said "done". The same task in four small steps worked at once.
+- **Its tests cover the case it thought of.** The faster fit lost the call when a pause came in between, and would then have carried out the steps for the old goal. The second look lost a saved step in replay. Both times a test with a similar name existed and passed.
+- **Its long tasks were solvable and well proven**, but three checks were too strict for a sensible person's way of doing them.
+
+**What reading failed runs gave us.** A news bar slides in between the picture and the click: a new experiment (E21). Most mails that failed went to a bare name: the rule against that (E10b) was already built. Replay fails after the handover, not before it.
+
+**Orchestrator mistakes.** I had put a number into the plan from memory ("3 of the 5 failures") before counting; the count said 3 of 130 runs. Caught before the commit. And the limit for "Valen says when it is done" looked good on the sample it was chosen on (52%) and missed on new screens (46%).
