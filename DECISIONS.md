@@ -1044,3 +1044,22 @@ The 8 siblings one at a time, three rounds, 24 runs a side, build 664813a, 16:39
 **Also for E34b:** 20 or 40 pictures are only kept when they take at most 5% longer than 8 when running alone as well.
 
 **Built, build aab7351.** This is the branch `exp/r2-final`: the six rejected experiments are out of the code, the rest behaves the same with every option off. In a trial run the prompt shrank to 2,700 to 4,500 tokens at each removal, and both tasks passed. E30, E34b, E36, E38 and E40 all run on this build.
+
+## 70. Replay beside the growing conversation (E35), first half: missed. All failures came after the handover; new chain (E41): rule (24 December 2026, 18:29)
+
+Build 6526acb, siblings and regression, 72 runs a side, three sides at the same time.
+
+| | direct | growing | replay |
+|---|---:|---:|---:|
+| Passed of 72 | 68 | **72** | 66 |
+| Calls to Mistral | 666 | 641 | **354** |
+| Time on tasks both pass, against growing | 3.9% shorter | | **23.6% shorter** (range 14 to 32%) |
+
+**By its rule replay does not beat `growing`:** 6 fewer passes, 2 were allowed. Against `direct` it is 20.5% shorter with 2 fewer.
+
+**All 6 failed runs were read, and they have one thing in common.** The recipe was finished or the user had changed the task, and `direct` took over. Then came what `direct` is known for: going in circles until the turns are used up (4), saying "done" too early (1), a mail to a bare name (1). In none of them did Valen or the recipe do the damage.
+
+**E41: the same chain, but it hands over to the growing conversation.** That one passed 72 of 72 here, and it gets the steps of the recipe as text.
+
+**Rule before the run,** the same as for E35: beside `growing` and `direct` at the same time, siblings and regression with 3 repeats, 72 runs a side. The chain **beats asking Mistral at every step** when it passes no more than 2 of 72 fewer than `growing` and is at least 15% shorter on tasks both pass, and also shorter when running alone. On the robust set, where the recipe does not quite fit, no more than 2 of 36 fewer. `growing` runs with the memory setting that wins E34b and E40.
+**What would still be open even then:** it needs a recipe, so it only helps with tasks that were done before.
