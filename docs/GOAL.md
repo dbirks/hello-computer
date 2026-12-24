@@ -76,7 +76,7 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 | E10b | A plain rule in code: a bare name was typed as recipient, and neither Enter nor a suggestion followed. Then do not send yet | Offline this was the case in 15 sends, and all 15 went to a bare name and failed. 186 passed runs typed a name and did pick a suggestion or press Enter | It blocks a send that was right | built and off by default (branch `exp/e10b-bare-name`, 13 tests). Live test after the comparison, rule in DECISIONS.md, section 27 |
 | **D** | **Does it work anywhere else?** | | | |
 | E16 | Real desktop apps in the container, such as a text editor and a file manager, instead of our own web pages | Every score so far comes from four web pages we wrote ourselves | - (this is a check, not a change) | to do |
-| E17 | Long tasks of 30 to 60 steps | Every task so far ends within about 30 steps. Chains and the growing conversation should show their strengths and faults here | - (a check) | six tasks being written |
+| E17 | Long tasks of 30 to 60 steps | Every task so far ends within about 30 steps. Chains and the growing conversation should show their strengths and faults here | - (a check) | six tasks built (29 to 43 steps, `evals/scenarios/long/`), not scored |
 
 ## What we already know
 

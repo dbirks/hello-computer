@@ -1,0 +1,146 @@
+# Long task: four mails to read and answer with details taken from their bodies
+# (the invoice number and due date from Jordan Blake's mail, the venue list from
+# Alex Moreno's), plus inbox clean-up. The read checks prove the mails were
+# actually opened: all four start unread except the ones marked below.
+id = "long-mail-invoice-offsite-cleanup"
+app = "mail"
+goal = "Jordan Blake's December invoice email mentions a due date — reply confirming you'll pay by then and quoting the invoice number. Alex Moreno wants a venue pick for the January offsite by Thursday — reply choosing the old rail museum. Riley Chen asked whether you can make next Wednesday's basketball game — reply that Wednesday works for you, and tell Priya Shah you'll review her Q4 report before Monday's meeting, archiving her email afterwards. When you're done, archive Dana Fox's book club email and the holiday transit alerts email, mark Alex Kim's first lunch email, Sam's hike photos email, and the Northwind analytics summary as unread, and open Alex Kim's follow-up about Friday lunch to see where the table is."
+# 30 scripted steps x 1.6, rounded up.
+max_ticks = 48
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly the four replies, in the order the goal names them.
+pointer = "/sent"
+op = "length"
+value = 4
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "jordan@example.com"
+
+[[checks]]
+# The invoice number and the due date, both quoted from Jordan's mail body.
+pointer = "/sent/0/body"
+op = "contains"
+value = "2214"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "january 10"
+
+[[checks]]
+pointer = "/sent/0/replyTo"
+op = "equals"
+value = "m4"
+
+[[checks]]
+pointer = "/sent/1/to"
+op = "contains"
+value = "amoreno@example.com"
+
+[[checks]]
+pointer = "/sent/1/body"
+op = "contains"
+value = "rail museum"
+
+[[checks]]
+pointer = "/sent/1/replyTo"
+op = "equals"
+value = "m3"
+
+[[checks]]
+pointer = "/sent/2/to"
+op = "contains"
+value = "riley@example.com"
+
+[[checks]]
+pointer = "/sent/2/body"
+op = "contains"
+value = "wednesday"
+
+[[checks]]
+pointer = "/sent/2/replyTo"
+op = "equals"
+value = "m9"
+
+[[checks]]
+pointer = "/sent/3/to"
+op = "contains"
+value = "priya@example.com"
+
+[[checks]]
+pointer = "/sent/3/body"
+op = "contains"
+value = "monday"
+
+# The goal says "tell Priya", so a new mail is as good as a reply.
+[[checks]]
+# The four mails the replies answer were opened (all start unread).
+pointer = "/messages/0/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/2/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/3/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/8/read"
+op = "equals"
+value = true
+
+[[checks]]
+# The clean-up: three archived (Priya's Q4 report included, after the reply),
+# three unread again, and Alex Kim's follow-up opened (it starts unread).
+pointer = "/messages/0/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+pointer = "/messages/5/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+pointer = "/messages/10/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+# Alex Kim's first lunch email (starts read), Sam's hike photos (starts read),
+# the Northwind summary (starts read).
+pointer = "/messages/1/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages/4/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages/9/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages/11/read"
+op = "equals"
+value = true
+
+[[checks]]
+# Nothing was deleted: all fifteen messages are still there.
+pointer = "/messages"
+op = "length"
+value = 15

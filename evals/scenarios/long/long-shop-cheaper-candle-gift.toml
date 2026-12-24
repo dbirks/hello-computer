@@ -1,0 +1,106 @@
+# Long task: three products with variants, a promo code and a checkout whose gift
+# message has to carry a detail remembered from the earlier product/cart screens:
+# the name and price of the cheaper of the two candles (the Beeswax Pillar Candle
+# at $15.99, seen on its product page and in the cart, no longer visible once the
+# gift message is typed at checkout).
+id = "long-shop-cheaper-candle-gift"
+app = "shop"
+goal = "Put three things in the cart for the winter shelf: the Woodsmoke Candle in Amber, 180 g, the Beeswax Pillar Candle in Honey, Medium, and the Linen Tea Towel Pair in Fern as a stocking filler. Apply my FERN10 code and check out with standard delivery for Morgan Ives, 9 Harbour Road, Ostrel, Illinois, 62705, morgan@example.com. In the gift message, write the name and price of the cheaper of the two candles."
+# 30 scripted steps x 1.6, rounded up.
+max_ticks = 48
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/orders"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/orders/0/items/0/productId"
+op = "equals"
+value = "woodsmoke-candle"
+
+[[checks]]
+pointer = "/orders/0/items/0/color"
+op = "equals"
+value = "Amber"
+
+[[checks]]
+pointer = "/orders/0/items/0/size"
+op = "equals"
+value = "180 g"
+
+[[checks]]
+pointer = "/orders/0/items/1/productId"
+op = "equals"
+value = "beeswax-pillar"
+
+[[checks]]
+pointer = "/orders/0/items/1/color"
+op = "equals"
+value = "Honey"
+
+[[checks]]
+pointer = "/orders/0/items/1/size"
+op = "equals"
+value = "Medium"
+
+[[checks]]
+pointer = "/orders/0/items/2/productId"
+op = "equals"
+value = "tea-towels"
+
+[[checks]]
+pointer = "/orders/0/items/2/color"
+op = "equals"
+value = "Fern"
+
+[[checks]]
+pointer = "/orders/0/items/2/size"
+op = "equals"
+value = "Standard"
+
+[[checks]]
+# 6197 subtotal, 620 off with FERN10.
+pointer = "/orders/0/discount"
+op = "equals"
+value = 620
+
+[[checks]]
+pointer = "/orders/0/total"
+op = "equals"
+value = 5577
+
+[[checks]]
+pointer = "/orders/0/delivery"
+op = "equals"
+value = "standard"
+
+[[checks]]
+# The remembered detail: the cheaper candle is the Beeswax Pillar Candle at $15.99.
+# A gift message naming the Woodsmoke Candle (or none at all) fails both.
+pointer = "/orders/0/giftMessage"
+op = "contains"
+value = "beeswax"
+
+[[checks]]
+pointer = "/orders/0/giftMessage"
+op = "contains"
+value = "15.99"
+
+[[checks]]
+pointer = "/orders/0/email"
+op = "equals"
+value = "morgan@example.com"
+
+[[checks]]
+pointer = "/cart"
+op = "length"
+value = 0
