@@ -1,7 +1,7 @@
 //! The spec's hard limits, checked before every run (handoff.md 7.4).
 
 use agent_types::config::Config;
-use core_engine::{delegate, direct};
+use core_engine::{delegate, direct, loops, replay, split};
 
 /// Hard ceiling on the system prompt, in estimated tokens (characters / 4).
 pub const MAX_SYSTEM_PROMPT_TOKENS: usize = 900;
@@ -88,6 +88,9 @@ pub fn lint_built_in(config: &Config) -> Vec<String> {
         ("direct", direct::SYSTEM_PROMPT),
         ("growing", direct::SYSTEM_PROMPT),
         ("delegate", delegate::SYSTEM_PROMPT),
+        ("loops", loops::LOOPS_SYSTEM_PROMPT),
+        ("replay", replay::REPLAY_SYSTEM_PROMPT),
+        ("split", split::SYSTEM_PROMPT),
     ];
     lint(config, &prompts)
 }
