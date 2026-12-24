@@ -529,3 +529,41 @@ Times are on tasks that both sides pass.
 **E8, rule before the first run:** goes on to a full comparison when it passes at least 16 of 18 and the time on tasks both pass is no more than 10% longer. Every failed run is read, to tell "pointed at the wrong spot" from "decided wrongly".
 
 **E8b, only worth building when** at least a third of Qwen4's failures or wasted steps come from clicks that missed. Then Valen looks for the button that Qwen4 names. Same rule.
+
+## 40. Several visible steps (E24) and announced end (E25): not kept; Qwen4 goes on (24 December 2026, 05:38)
+
+Rules of sections 35 and 39. Build 9dae13a, three sides at the same time, 3 repeats, 72 runs a side.
+
+| | Passed, siblings | Passed, regression | Together | Time on tasks both pass |
+|---|---|---|---|---|
+| direct | 24 of 24 | 45 of 48 | 69 of 72 | 30.1 s |
+| E24, several visible steps | 23 of 24 | 45 of 48 | 68 of 72 | 30.5 s (+1.4%) |
+| E25, announced end | 24 of 24 | 40 of 48 | 64 of 72 | 30.8 s (+2.1%) |
+
+**E24 failed on time (8% shorter was asked).** It worked as planned: code carried out 64 steps without a model, and 61 of them changed the screen. But the list made every answer longer, 238 tokens instead of 185, and that cost 0.3 s on each of 628 calls. That is as much as the 64 saved calls brought in. The same reason sank the first chains (section 17): **what Mistral has to write in advance costs what the shortcut saves.** Replay does not have this problem, because its steps are already written.
+
+**E25 failed on both parts.** 25 ends were announced and checked, 4 were recognised, all 4 rightly. Mistral writes what it expects ("confirmation should appear") and not words that can be read on the screen. Six of its 8 failures were read: circles that began long before any end was announced, so an end that came too early is not the cause.
+
+**E8, Qwen4 as the planner: passed its screen.** 17 of 18, and Mistral 18 of 18 on the same tasks. It was 19% shorter, but Qwen4 had its server to itself while Mistral carried three runs at a time, so the time does not count yet. The one failure was aim: ten clicks around a narrow text field. 11 of 128 actions changed nothing (Mistral: 0 of 107 in an earlier comparison). So E8b is worth building.
+
+**E8 and E8b, full comparison, rule before the run:** `direct` with Mistral, with Qwen4, and with Qwen4 and Valen's aim, siblings and regression, 3 repeats, 72 runs a side. Qwen4 is kept as a planner when it passes no more than 2 fewer than Mistral and is at least 10% shorter. Because the two servers never carry the same load, that time must also hold when runs go one at a time. Valen's aim is kept when Qwen4 with it passes at least as many as without, and at least a third fewer actions change nothing.
+
+## 41. Review after E5, E19, E23, E24 and E25, with a second opinion (24 December 2026, 05:38)
+
+**Is this still the right approach?** Yes, with a change of weight. Of the chains, only replay is clearly faster. Everything that asks Mistral to write more in advance has failed four times now (chains of round one, E3, E2 outside forms, E24). So no more designs of that kind. What is left: a faster planner (Qwen4), hiding the wait (E4, E7), and fewer lost turns (E12).
+
+**Second opinion from Gemini 4 Neon. Taken:**
+
+- **Noise.** The same `direct` passed 64 to 69 of 72 and took 18.7 to 25.4 s on the siblings, depending on the hour. Only runs from the same time are compared, as before. New: every verdict on time also gets a range ([spread.py](evals/offline/spread.py)). For replay with both options that is 16% to 33% shorter on the siblings, 25% to 37% on regression. So 24.8% was neither a clear miss nor a clear hit, and E27 on new runs is the right answer.
+- **Shared load.** A design that calls Mistral less makes the server faster for the one beside it. That makes savings look smaller than they are. The winner is measured one run at a time anyway (E9).
+- **Order:** Qwen4 under fair conditions, then the head start (E4), then refusing circles (E12).
+- **Replay gets its recipe for free here.** The final report must say so: finding the right recipe is not tested.
+
+**Rejected:**
+
+- *Much shorter answers.* Tried twice in round one (experiments 10 and 10b): fewer passes, and no gain in real runs.
+- *Small loops such as "scroll until Valen sees it".* Only 127 of 3,810 actions were a scroll after a scroll, so 3% at most.
+- *Dropping the rule against bare names (E10b).* It is there to keep a mail from going to the wrong person, not to raise a score.
+- *Dropping the shorter waits (E7).* They are being measured right now, and together with E4 they show which of the two hides the wait better.
+
+**The second look before a click (E21) moves to the end of the list.** The accident it prevents was seen in 3 of 130 runs of one task.
