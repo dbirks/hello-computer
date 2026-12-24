@@ -124,6 +124,13 @@ recipe_hint = false
 # sets this too. With the option off every request is byte for byte as
 # before.
 check_done = false
+# The model name the senior takes the decisive turns with: a second client
+# built from the [planner] section above with only the model name replaced,
+# used by the growing policy on a correction, an unchanged screen, an end,
+# a risky step and a repeat of the last steps. Empty turns the senior off;
+# ENGINE_SENIOR_MODEL sets this too. With the option off every request is
+# byte for byte as before. Only the growing policy uses it.
+senior_model = ""
 
 [recorder]
 dir = "runs"

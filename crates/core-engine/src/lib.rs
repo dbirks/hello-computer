@@ -19,6 +19,8 @@ pub mod recipient;
 pub mod replay;
 pub mod safety;
 pub mod screen_diff;
+/// The rules of the senior turns; the growing policy calls them.
+pub(crate) mod senior;
 pub mod split;
 
 pub use ahead::{AheadConfig, AheadPolicy};

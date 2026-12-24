@@ -287,6 +287,12 @@ pub struct EngineConfig {
     /// carries on. Off by default; with it off every request is
     /// byte-for-byte as before. Only the growing policy uses it.
     pub check_done: bool,
+    /// The model name the senior takes the decisive turns with: a second
+    /// client built from the same `[planner]` config with only the model
+    /// name replaced. Empty — the default — turns the senior off, and the
+    /// planner drives every turn. ENGINE_SENIOR_MODEL sets this too. Only
+    /// the growing policy uses it.
+    pub senior_model: String,
     /// The effort every planner request starts with, and the effort the run
     /// returns to after a one-step escalation. The hosts set it from
     /// `[planner] effort`; the engine's own default is Low, so a default
@@ -319,6 +325,7 @@ impl Default for EngineConfig {
             one_step_typing: false,
             recipe_hint: false,
             check_done: false,
+            senior_model: String::new(),
             effort: Effort::Low,
         }
     }
@@ -456,6 +463,7 @@ impl Config {
                 value,
             })?;
         }
+        set("ENGINE_SENIOR_MODEL", &mut self.engine.senior_model);
         if let Some(value) = get("ENGINE_HEAD_START") {
             self.engine.head_start = match value.as_str() {
                 "true" => true,
@@ -749,6 +757,27 @@ mod tests {
             .apply_env(|name| (name == "ENGINE_CHECK_DONE").then(|| "maybe".to_owned()))
             .unwrap_err();
         assert!(format!("{error}").contains("ENGINE_CHECK_DONE"), "{error}");
+    }
+
+    #[test]
+    fn senior_model_defaults_to_empty_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(default.senior_model.is_empty());
+        let named: EngineConfig = toml::from_str("senior_model = 'big-slow-model'").unwrap();
+        assert_eq!(named.senior_model, "big-slow-model");
+    }
+
+    #[test]
+    fn senior_model_env_overrides_the_file() {
+        let mut config: Config = toml::from_str("[engine]\nsenior_model = 'from-file'").unwrap();
+        config
+            .apply_env(|name| (name == "ENGINE_SENIOR_MODEL").then(|| "from-env".to_owned()))
+            .unwrap();
+        assert_eq!(config.engine.senior_model, "from-env");
+        // Without the variable, the default stays: empty, senior off.
+        let mut plain = Config::default();
+        plain.apply_env(|_name| None).unwrap();
+        assert!(plain.engine.senior_model.is_empty());
     }
 
     #[test]

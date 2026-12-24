@@ -119,12 +119,17 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
         EnginePolicy::Growing => {
             // The aim check is optional: without a decider it builds, off.
             let aim = valen_aim_decider(config, &planner)?;
+            // The senior is optional: an empty `[engine] senior_model`
+            // leaves the policy without one, and the planner drives every
+            // turn.
+            let senior = senior_model(config)?;
             Ok(Box::new(
                 GrowingPolicy::new(planner, config.engine.max_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
                     .with_one_step_typing(config.engine.one_step_typing)
                     .with_check_done(config.engine.check_done)
-                    .with_valen_aim(aim, config.engine.valen_aim),
+                    .with_valen_aim(aim, config.engine.valen_aim)
+                    .with_senior(senior),
             ))
         }
         EnginePolicy::Split => {
@@ -201,6 +206,22 @@ fn valen_aim_decider(
         .map_err(|error| {
             anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
         })
+}
+
+/// The senior the growing policy takes the decisive turns with: a second
+/// client from the same `[planner]` config with only the model name
+/// replaced, when `[engine] senior_model` names one; `None` when the option
+/// is empty, which keeps the policy plain growing.
+fn senior_model(config: &Config) -> Result<Option<Arc<dyn ChatModel>>> {
+    if config.engine.senior_model.is_empty() {
+        return Ok(None);
+    }
+    let mut senior = config.planner.clone();
+    senior.model = config.engine.senior_model.clone();
+    let client = ChatClient::new(&senior).map_err(|error| {
+        anyhow!("could not set up the senior client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again.")
+    })?;
+    Ok(Some(Arc::new(client)))
 }
 
 /// The decider the recipient look asks when `[engine] check_recipient` is
@@ -387,6 +408,19 @@ mod tests {
         assert_eq!(build_policy(&config).unwrap().name(), "growing");
         config.decider.kind = DeciderKind::Valen;
         assert_eq!(build_policy(&config).unwrap().name(), "growing");
+    }
+
+    #[test]
+    fn growing_builds_the_senior_when_the_config_names_one() {
+        let mut config = growing_config();
+        // The option off: plain growing builds, as before.
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+        // The option on: the build sets up a second client from the same
+        // planner config with only the model name replaced, and the policy
+        // builds with it. Building makes no request.
+        config.engine.senior_model = "big-slow-senior".into();
+        let built = build_policy(&config).unwrap();
+        assert_eq!(built.name(), "growing");
     }
 
     #[test]

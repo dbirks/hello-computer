@@ -8,7 +8,8 @@
 use std::{fmt, sync::Arc};
 
 use agent_types::{
-    ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, Decider, ModelError, Recorder, TraceEvent,
+    ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider, ModelError,
+    Recorder, TraceEvent,
 };
 
 use crate::{
@@ -18,6 +19,7 @@ use crate::{
     policy::{Policy, Step, StepContext},
     recipe_hint,
     replay::Recipe,
+    senior,
 };
 
 pub struct GrowingPolicy {
@@ -65,6 +67,14 @@ pub struct GrowingPolicy {
     /// The Valen aim check; off unless `[engine] valen_aim` is on and a
     /// decision model is configured. See the `aim` module.
     aim: aim::Aim,
+    /// The senior model that takes the decisive turns, or `None` when the
+    /// option is off and the planner drives every turn. The hosts build it
+    /// from `[engine] senior_model`; see the `senior` module for the rules.
+    senior: Option<Arc<dyn ChatModel>>,
+    /// The last steps this policy returned, newest last and at most
+    /// [`senior::REPEAT_MEMORY`] of them: the history the repeat rule
+    /// looks back over. Only the senior reads it.
+    recent_steps: Vec<Step>,
 }
 
 impl fmt::Debug for GrowingPolicy {
@@ -76,6 +86,7 @@ impl fmt::Debug for GrowingPolicy {
             .field("recipe_hint", &self.recipe_hint.is_some())
             .field("check_done", &self.check_done)
             .field("done_checks", &self.done_checks)
+            .field("senior", &self.senior.as_ref().map(|senior| senior.name()))
             .finish()
     }
 }
@@ -101,6 +112,8 @@ impl GrowingPolicy {
             check_done: false,
             done_checks: 0,
             aim: aim::Aim::default(),
+            senior: None,
+            recent_steps: Vec::new(),
         }
     }
 
@@ -177,6 +190,19 @@ impl GrowingPolicy {
         self.aim = aim::Aim::new(decider, enabled);
         self
     }
+
+    /// Turns the senior on or off. The engine reads `[engine]
+    /// senior_model` for this; the hosts build the second client from the
+    /// planner config and wire it here. With a senior, the rules of the
+    /// [`senior`] module decide every turn: it takes the turns a new
+    /// correction, an unchanged screen, an end, a risky step and a repeat
+    /// mark, and the planner drives the rest. Off — `None` — every
+    /// request, event and action stays byte-for-byte as before.
+    #[must_use]
+    pub fn with_senior(mut self, senior: Option<Arc<dyn ChatModel>>) -> Self {
+        self.senior = senior;
+        self
+    }
 }
 
 #[async_trait::async_trait]
@@ -196,9 +222,15 @@ impl Policy for GrowingPolicy {
     ) -> Result<Step, ModelError> {
         let correction = self.goal_state.corrected(ctx.ledger);
         let had_goal_now = self.goal_state.goal_now().is_some();
+        // The restatement after a correction is asked from the senior too,
+        // when a senior is configured; from the planner as before otherwise.
+        let restatement: &dyn ChatModel = match &self.senior {
+            Some(senior) => &**senior,
+            None => &*self.model,
+        };
         if correction {
             self.goal_state
-                .restatement(&*self.model, &ctx, recorder)
+                .restatement(restatement, &ctx, recorder)
                 .await;
         }
         // A successful restatement needs a fresh goal zone. If an older
@@ -244,6 +276,17 @@ impl Policy for GrowingPolicy {
         } else {
             self.continuation_request(&ctx, new_lines.unwrap_or_default())
         };
+        // The senior takes the turn INSTEAD of the planner, before anyone
+        // else is asked, when a new user correction arrived with this turn
+        // or the last action left the screen unchanged. Without a senior
+        // the planner is asked as it is today.
+        if self.senior.is_some()
+            && let Some(reason) = senior::before_planner(correction, ctx.last)
+        {
+            return self
+                .senior_instead(&ctx, recorder, request, senior::escalation_reason(reason))
+                .await;
+        }
         recorder.record(&TraceEvent::PlannerRequest {
             tick: ctx.tick,
             effort: direct::effort_name(ctx.effort).into(),
@@ -263,17 +306,54 @@ impl Policy for GrowingPolicy {
             waited_ms: None,
         });
         let mut step = direct::parse_step_with(&response, self.type_at_cursor)?;
+        // The answer the conversation and the run keep. The senior's answer
+        // replaces the planner's when the senior takes a thrown-away answer;
+        // the planner's stands while the senior fails.
+        let mut used = response;
+        let mut from_planner = true;
+        if let Some(senior_model) = self.senior.as_deref()
+            && let Some(reason) = senior::after_planner(&step, &self.recent_steps)
+        {
+            recorder.record(&TraceEvent::Escalation {
+                tick: ctx.tick,
+                reason: senior::escalation_reason(reason),
+            });
+            match ask_senior(senior_model, &request, &ctx, recorder, self.type_at_cursor).await {
+                Ok((senior_response, senior_step)) => {
+                    // The senior's answer is final, also when it says the
+                    // same; the planner's answer is thrown away.
+                    used = senior_response;
+                    step = senior_step;
+                    from_planner = false;
+                }
+                Err(error) => {
+                    // The senior failed: the planner's answer stands when
+                    // there is one, and the run goes on with it.
+                    tracing::warn!("the senior failed: {error}");
+                    recorder.record(&TraceEvent::Escalation {
+                        tick: ctx.tick,
+                        reason: senior::error_reason(),
+                    });
+                }
+            }
+        }
         let conversation = if self.check_done
             && matches!(step, Step::Done { .. })
             && self.done_checks < check_done::MAX_CHECKS
             && check_done::has_parts(ctx.goal, !user_updates(ctx.ledger).is_empty())
         {
             self.done_checks += 1;
+            // The check asks the model whose answer stands: the senior when
+            // its answer is the one kept, the planner otherwise.
+            let checker: &dyn ChatModel = match &self.senior {
+                Some(senior) if !from_planner => &**senior,
+                _ => &*self.model,
+            };
             let (checked_step, kept) = check_done::confirm(
-                &*self.model,
+                checker,
                 &ctx,
                 request.turns,
-                &response,
+                &used,
                 step,
                 self.type_at_cursor,
                 recorder,
@@ -282,24 +362,25 @@ impl Policy for GrowingPolicy {
             step = checked_step;
             kept
         } else {
-            // response.text is the server's answer, not a re-serialized JSON
-            // value.
-            let mut turns = request.turns;
-            turns.push(ChatTurn::text(ChatRole::Assistant, response.text.clone()));
-            turns
+            // used.text is the server's answer that was kept, not a
+            // re-serialized JSON value.
+            conversation_with(request.turns, &used)
         };
 
         // The planner decided; the decision model aims the point of a
         // click, fill or hover when it can, and keeps the planner's point
-        // for every other answer. This runs after the final step of the
-        // turn is known, and the conversation above keeps the planner's
-        // own answer word for word: only the action that is carried out
-        // gets the aimed point.
-        let step = self.aim.refine(step, &ctx, recorder).await;
+        // for every other answer. Only steps that come from the planner are
+        // aimed, never the senior's: the senior chose the point itself. This
+        // runs after the final step of the turn is known, and the
+        // conversation above keeps the answer word for word: only the
+        // action that is carried out gets the aimed point.
+        let step = if from_planner {
+            self.aim.refine(step, &ctx, recorder).await
+        } else {
+            step
+        };
 
-        self.conversation = conversation;
-        self.ledger_lines = ctx.ledger.lines().to_vec();
-        self.restart = false;
+        self.finish_turn(&ctx, conversation, &step);
         Ok(step)
     }
 
@@ -309,6 +390,109 @@ impl Policy for GrowingPolicy {
         // not try to append a delta to a ledger whose old lines disappeared.
         self.restart = true;
         Ok(summary)
+    }
+}
+
+impl GrowingPolicy {
+    /// The senior takes the turn INSTEAD of the planner: it is asked with
+    /// the request the planner would get, and its answer is the turn's
+    /// decision, word for word. When the senior fails, there is no planner
+    /// answer to fall back to, so the planner is asked; the run fails only
+    /// when both fail.
+    async fn senior_instead(
+        &mut self,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+        request: ChatRequest,
+        reason: String,
+    ) -> Result<Step, ModelError> {
+        recorder.record(&TraceEvent::Escalation {
+            tick: ctx.tick,
+            reason,
+        });
+        match self.ask_the_senior(&request, ctx, recorder).await {
+            Ok((response, step)) => {
+                // The decision is made: these corrections will not trigger
+                // another restatement until a new correction arrives.
+                self.goal_state.decided(ctx.ledger);
+                let conversation = conversation_with(request.turns, &response);
+                self.finish_turn(ctx, conversation, &step);
+                Ok(step)
+            }
+            Err(error) => {
+                tracing::warn!("the senior failed: {error}");
+                recorder.record(&TraceEvent::Escalation {
+                    tick: ctx.tick,
+                    reason: senior::error_reason(),
+                });
+                self.planner_fallback(ctx, recorder, request).await
+            }
+        }
+    }
+
+    /// The senior call of an instead-of turn: the request the planner would
+    /// get, traced like any other call. The `Err` is the failed call or the
+    /// unreadable answer; the caller decides what stands.
+    async fn ask_the_senior(
+        &self,
+        request: &ChatRequest,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) -> Result<(ChatResponse, Step), ModelError> {
+        let Some(senior) = self.senior.as_deref() else {
+            // The caller filters on a senior being set; this cannot happen.
+            return Err(ModelError::BadResponse("no senior configured".into()));
+        };
+        ask_senior(senior, request, ctx, recorder, self.type_at_cursor).await
+    }
+
+    /// The planner call of the turn the senior failed to take: the request
+    /// is asked of the planner, traced like any other, and its answer is
+    /// the turn's decision. The run fails when this call fails, as it does
+    /// without the senior.
+    async fn planner_fallback(
+        &mut self,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+        request: ChatRequest,
+    ) -> Result<Step, ModelError> {
+        recorder.record(&TraceEvent::PlannerRequest {
+            tick: ctx.tick,
+            effort: direct::effort_name(ctx.effort).into(),
+            prompt: prompt_from_turns(&request.turns),
+        });
+        let response = self.model.complete(request.clone()).await?;
+        self.goal_state.decided(ctx.ledger);
+        recorder.record(&TraceEvent::PlannerResponse {
+            tick: ctx.tick,
+            text: response.text.clone(),
+            latency_ms: direct::duration_millis(response.latency),
+            usage: response.usage,
+            action_ready_ms: None,
+            waited_ms: None,
+        });
+        let step = direct::parse_step_with(&response, self.type_at_cursor)?;
+        // The step comes from the planner; the aim check refines it.
+        let step = self.aim.refine(step, ctx, recorder).await;
+        let conversation = conversation_with(request.turns, &response);
+        self.finish_turn(ctx, conversation, &step);
+        Ok(step)
+    }
+
+    /// Commit one finished turn: the conversation, the ledger lines and the
+    /// restart flag, plus the step in the repeat history the senior's rules
+    /// look back over. The history only fills with a senior configured; the
+    /// option-off policy keeps no state the option-on policy reads.
+    fn finish_turn(&mut self, ctx: &StepContext<'_>, conversation: Vec<ChatTurn>, step: &Step) {
+        self.conversation = conversation;
+        self.ledger_lines = ctx.ledger.lines().to_vec();
+        self.restart = false;
+        if self.senior.is_some() {
+            self.recent_steps.push(step.clone());
+            if self.recent_steps.len() > senior::REPEAT_MEMORY {
+                self.recent_steps.remove(0);
+            }
+        }
     }
 }
 
@@ -351,6 +535,43 @@ impl GrowingPolicy {
         let prompt = prompt_from_turns(&request.turns);
         (request, prompt)
     }
+}
+
+/// The conversation with one answer appended word for word: the server's
+/// answer text, not a re-serialized JSON value.
+fn conversation_with(request_turns: Vec<ChatTurn>, answer: &ChatResponse) -> Vec<ChatTurn> {
+    let mut turns = request_turns;
+    turns.push(ChatTurn::text(ChatRole::Assistant, answer.text.clone()));
+    turns
+}
+
+/// Ask the senior with exactly the request the planner got, traced like any
+/// other call: one `PlannerRequest` before the call and one
+/// `PlannerResponse` after it. The `Err` is the failed call or the
+/// unreadable answer; the caller decides which answer stands.
+async fn ask_senior(
+    senior: &dyn ChatModel,
+    request: &ChatRequest,
+    ctx: &StepContext<'_>,
+    recorder: &dyn Recorder,
+    type_at_cursor: bool,
+) -> Result<(ChatResponse, Step), ModelError> {
+    recorder.record(&TraceEvent::PlannerRequest {
+        tick: ctx.tick,
+        effort: direct::effort_name(ctx.effort).into(),
+        prompt: prompt_from_turns(&request.turns),
+    });
+    let response = senior.complete(request.clone()).await?;
+    recorder.record(&TraceEvent::PlannerResponse {
+        tick: ctx.tick,
+        text: response.text.clone(),
+        latency_ms: direct::duration_millis(response.latency),
+        usage: response.usage,
+        action_ready_ms: None,
+        waited_ms: None,
+    });
+    let step = direct::parse_step_with(&response, type_at_cursor)?;
+    Ok((response, step))
 }
 
 /// Trace prompts contain every text part, including earlier answers, but no
