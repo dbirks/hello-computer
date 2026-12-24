@@ -436,6 +436,7 @@ mod tests {
         assert!(config.engine.refuse_repeats);
         assert!(config.engine.replay_fast_fit);
         assert!(config.engine.replay_look_ahead);
+        assert!(config.engine.look_again);
     }
 
     #[test]
@@ -476,7 +477,6 @@ mod tests {
             format!("{error}").contains("ENGINE_REPLAY_LOOK_AHEAD"),
             "{error}"
         );
-        assert!(config.engine.look_again);
     }
 
     #[test]
