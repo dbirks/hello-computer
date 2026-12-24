@@ -143,6 +143,36 @@ fn growing_builds_the_aim_check_with_and_without_a_decider() {
     assert_eq!(policy.name(), "growing");
 }
 
+#[test]
+fn the_one_step_typing_option_wires_into_the_direct_and_growing_prompts() {
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    let mut config = Config::default();
+    // The option off: both policies keep the base instructions.
+    let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
+    assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
+    let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
+    // The option on: both policies carry the sentence at the end of the
+    // "type" line.
+    config.engine.one_step_typing = true;
+    let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
+    assert_eq!(
+        built.system_prompt(),
+        core_engine::direct::system_prompt(false, true)
+    );
+    let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(
+        built.system_prompt(),
+        core_engine::direct::system_prompt(false, true)
+    );
+    let line = built
+        .system_prompt()
+        .lines()
+        .find(|line| line.starts_with("- \"type\" fills a text field"))
+        .unwrap();
+    assert!(line.ends_with(core_engine::direct::ONE_STEP_TYPING_TEXT));
+}
+
 /// Builds each `ModelError` variant, formats it the way the engine does
 /// ("model failed after one retry: {error}"), and checks the class.
 #[test]

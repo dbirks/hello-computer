@@ -345,7 +345,8 @@ fn build_policy_for_scenario(
                 DirectPolicy::new(Arc::clone(planner))
                     .with_refuse_repeats(config.engine.refuse_repeats)
                     .with_valen_aim(aim, config.engine.valen_aim)
-                    .with_type_at_cursor(config.engine.type_at_cursor),
+                    .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_one_step_typing(config.engine.one_step_typing),
             ))
         }
         EnginePolicy::Growing => {
@@ -359,6 +360,7 @@ fn build_policy_for_scenario(
             Ok(Box::new(
                 GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_one_step_typing(config.engine.one_step_typing)
                     .with_recipe_hint(recipe_hint)
                     .with_check_done(config.engine.check_done)
                     .with_valen_aim(aim, config.engine.valen_aim),

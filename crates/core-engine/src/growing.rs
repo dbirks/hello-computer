@@ -38,9 +38,13 @@ pub struct GrowingPolicy {
     /// the type-at-cursor paragraph. Off, the parser and the prompt stay
     /// exactly as before.
     type_at_cursor: bool,
+    /// Whether the one-step-typing option is on. With it on, the planner
+    /// instructions carry the one-step-typing sentence at the end of the
+    /// "type" line. Off, the prompt stays exactly as before.
+    one_step_typing: bool,
     /// The system prompt the first request of a conversation carries: the
-    /// base instructions, or the type-at-cursor variant when the option is
-    /// on. Later requests keep it by retaining the conversation.
+    /// base instructions, or the variant the two options build together.
+    /// Later requests keep it by retaining the conversation.
     system_prompt: String,
     /// The recorded recipe the hint paragraph is built from, when the host
     /// found one for this run. Its paragraph rides in the first user
@@ -90,6 +94,7 @@ impl GrowingPolicy {
             goal_state: GoalState::default(),
             restart: false,
             type_at_cursor: false,
+            one_step_typing: false,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
             recipe_hint: None,
             hint_traced: false,
@@ -107,12 +112,28 @@ impl GrowingPolicy {
     #[must_use]
     pub fn with_type_at_cursor(mut self, enabled: bool) -> Self {
         self.type_at_cursor = enabled;
-        self.system_prompt = if enabled {
-            direct::type_at_cursor_system_prompt()
-        } else {
-            direct::SYSTEM_PROMPT.to_owned()
-        };
+        self.refresh_system_prompt();
         self
+    }
+
+    /// Turns the one-step-typing option on or off. The engine reads
+    /// `[engine] one_step_typing` for this; the hosts wire it where they
+    /// build the policy. With it on, the planner instructions gain the
+    /// one-step-typing sentence at the end of the "type" line, next to the
+    /// type-at-cursor paragraph when that option is on too. Off, the prompt
+    /// stays byte-for-byte as before.
+    #[must_use]
+    pub fn with_one_step_typing(mut self, enabled: bool) -> Self {
+        self.one_step_typing = enabled;
+        self.refresh_system_prompt();
+        self
+    }
+
+    /// Recomputes the system prompt from both options, so the two builders
+    /// can run in any order and every request carries the prompt the config
+    /// asks for.
+    fn refresh_system_prompt(&mut self) {
+        self.system_prompt = direct::system_prompt(self.type_at_cursor, self.one_step_typing);
     }
 
     /// Sets the recorded recipe the hint paragraph is built from, or `None`

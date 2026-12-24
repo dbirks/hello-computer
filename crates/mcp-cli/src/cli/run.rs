@@ -112,7 +112,8 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                 DirectPolicy::new(planner)
                     .with_refuse_repeats(config.engine.refuse_repeats)
                     .with_valen_aim(aim, config.engine.valen_aim)
-                    .with_type_at_cursor(config.engine.type_at_cursor),
+                    .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_one_step_typing(config.engine.one_step_typing),
             ))
         }
         EnginePolicy::Growing => {
@@ -121,6 +122,7 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
             Ok(Box::new(
                 GrowingPolicy::new(planner, config.engine.max_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_one_step_typing(config.engine.one_step_typing)
                     .with_check_done(config.engine.check_done)
                     .with_valen_aim(aim, config.engine.valen_aim),
             ))
@@ -385,5 +387,35 @@ mod tests {
         assert_eq!(build_policy(&config).unwrap().name(), "growing");
         config.decider.kind = DeciderKind::Valen;
         assert_eq!(build_policy(&config).unwrap().name(), "growing");
+    }
+
+    #[test]
+    fn the_one_step_typing_option_wires_into_the_prompts() {
+        let mut config = Config::default();
+        config.engine.policy = EnginePolicy::Direct;
+        // The option off: the base instructions.
+        let built = build_policy(&config).unwrap();
+        assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
+        // The option on: the direct policy carries the sentence at the end
+        // of the "type" line.
+        config.engine.one_step_typing = true;
+        let built = build_policy(&config).unwrap();
+        assert_eq!(
+            built.system_prompt(),
+            core_engine::direct::system_prompt(false, true)
+        );
+        let line = built
+            .system_prompt()
+            .lines()
+            .find(|line| line.starts_with("- \"type\" fills a text field"))
+            .unwrap();
+        assert!(line.ends_with(core_engine::direct::ONE_STEP_TYPING_TEXT));
+        // The growing policy builds the same prompt with the option on.
+        config.engine.policy = EnginePolicy::Growing;
+        let built = build_policy(&config).unwrap();
+        assert_eq!(
+            built.system_prompt(),
+            core_engine::direct::system_prompt(false, true)
+        );
     }
 }

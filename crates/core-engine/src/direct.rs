@@ -50,17 +50,30 @@ pub const SYSTEM_PROMPT: &str = planner_instructions!();
 /// two prompt variants cannot drift apart.
 pub const TYPE_AT_CURSOR_TEXT: &str = r#"To type at the cursor, or over text you have selected, use x 0 and y 0. In a document, "replace" deletes the whole document: to change one part, select only that part first (double-click a word, or click and use shift with home, end or the arrow keys), then type at 0, 0."#;
 
-/// The start of the "type" instruction line; the type-at-cursor paragraph is
-/// inserted directly after that line. The fixed instructions always carry it.
+/// The sentence the one-step-typing option adds, word for word, to the end
+/// of the "type" line of the instructions. It is the single source of that
+/// wording: [`system_prompt`] appends it to the "type" line, so the base
+/// instructions are never duplicated and the prompt variants cannot drift
+/// apart. The leading space keeps the sentence on the same line.
+pub const ONE_STEP_TYPING_TEXT: &str =
+    " It clicks the field itself, so never click a text field first just to type in it.";
+
+/// The start of the "type" instruction line; the one-step-typing sentence
+/// ends that line, and the type-at-cursor paragraph is inserted directly
+/// after it. The fixed instructions always carry the anchor.
 const TYPE_LINE_ANCHOR: &str = "- \"type\" fills a text field";
 
-/// The system prompt with the type-at-cursor paragraph: [`SYSTEM_PROMPT`] with
-/// [`TYPE_AT_CURSOR_TEXT`] inserted right after the "type" line. Built from
-/// those two single sources at call time, so the option-off prompt stays
-/// byte-identical to [`SYSTEM_PROMPT`] and the option-on prompt can never
-/// drift from the base text. A test pins the result to this exact wording.
+/// Builds the planner system prompt for the two engine options. With both
+/// off the result is [`SYSTEM_PROMPT`] byte for byte. With `one_step_typing`
+/// on, [`ONE_STEP_TYPING_TEXT`] is appended to the end of the "type" line.
+/// With `type_at_cursor` on, [`TYPE_AT_CURSOR_TEXT`] follows as its own
+/// paragraph right after that line, so the two options compose: the
+/// sentence stays at the end of the "type" line and the paragraph follows
+/// after it. Built from the single sources at call time, so the option-off
+/// prompt stays byte-identical to [`SYSTEM_PROMPT`] and the option-on
+/// prompts can never drift from the base text.
 #[must_use]
-pub fn type_at_cursor_system_prompt() -> String {
+pub fn system_prompt(type_at_cursor: bool, one_step_typing: bool) -> String {
     let base = SYSTEM_PROMPT;
     let Some(start) = base.find(TYPE_LINE_ANCHOR) else {
         // The anchor is part of the fixed instructions. If a future edit ever
@@ -70,12 +83,33 @@ pub fn type_at_cursor_system_prompt() -> String {
     let line_end = base[start..]
         .find('\n')
         .map_or(base.len(), |offset| start + offset);
-    let mut prompt = String::with_capacity(base.len() + 1 + TYPE_AT_CURSOR_TEXT.len());
+    let mut capacity = base.len();
+    if one_step_typing {
+        capacity += ONE_STEP_TYPING_TEXT.len();
+    }
+    if type_at_cursor {
+        capacity += 1 + TYPE_AT_CURSOR_TEXT.len();
+    }
+    let mut prompt = String::with_capacity(capacity);
     prompt.push_str(&base[..line_end]);
-    prompt.push('\n');
-    prompt.push_str(TYPE_AT_CURSOR_TEXT);
+    if one_step_typing {
+        prompt.push_str(ONE_STEP_TYPING_TEXT);
+    }
+    if type_at_cursor {
+        prompt.push('\n');
+        prompt.push_str(TYPE_AT_CURSOR_TEXT);
+    }
     prompt.push_str(&base[line_end..]);
     prompt
+}
+
+/// The system prompt with the type-at-cursor paragraph: [`SYSTEM_PROMPT`] with
+/// [`TYPE_AT_CURSOR_TEXT`] inserted right after the "type" line. Kept under
+/// its own name for the hosts and the linter; it is [`system_prompt`] with
+/// one_step_typing off. A test pins the result to this exact wording.
+#[must_use]
+pub fn type_at_cursor_system_prompt() -> String {
+    system_prompt(true, false)
 }
 
 /// Scroll notches a scroll action uses when the model gives no usable amount:
@@ -109,9 +143,16 @@ pub struct DirectPolicy {
     /// type_at_cursor` for this; the hosts wire it where they build the
     /// policy. Off, the parser and the prompt stay exactly as before.
     type_at_cursor: bool,
-    /// The system prompt this policy sends: [`SYSTEM_PROMPT`], or the
-    /// type-at-cursor variant when the option is on. Set where the option is
-    /// wired, so every request carries one prompt.
+    /// Whether the one-step-typing option is on. With it on, the planner
+    /// instructions carry the one-step-typing sentence at the end of the
+    /// "type" line, next to the type-at-cursor paragraph when that option
+    /// is on too. The engine reads `[engine] one_step_typing` for this; the
+    /// hosts wire it where they build the policy. Off, the prompt stays
+    /// exactly as before.
+    one_step_typing: bool,
+    /// The system prompt this policy sends: [`SYSTEM_PROMPT`], or the variant
+    /// the two options build together. Set where the options are wired, so
+    /// every request carries one prompt.
     system_prompt: String,
 }
 
@@ -133,6 +174,7 @@ impl DirectPolicy {
             circles: CircleMemory::new(),
             aim: aim::Aim::default(),
             type_at_cursor: false,
+            one_step_typing: false,
             system_prompt: SYSTEM_PROMPT.to_owned(),
         }
     }
@@ -165,12 +207,28 @@ impl DirectPolicy {
     #[must_use]
     pub fn with_type_at_cursor(mut self, enabled: bool) -> Self {
         self.type_at_cursor = enabled;
-        self.system_prompt = if enabled {
-            type_at_cursor_system_prompt()
-        } else {
-            SYSTEM_PROMPT.to_owned()
-        };
+        self.refresh_system_prompt();
         self
+    }
+
+    /// Turns the one-step-typing option on or off. The engine reads
+    /// `[engine] one_step_typing` for this; the hosts wire it where they
+    /// build the policy. With it on, the planner instructions gain the
+    /// one-step-typing sentence at the end of the "type" line, next to the
+    /// type-at-cursor paragraph when that option is on too. Off, the prompt
+    /// stays byte-for-byte as before.
+    #[must_use]
+    pub fn with_one_step_typing(mut self, enabled: bool) -> Self {
+        self.one_step_typing = enabled;
+        self.refresh_system_prompt();
+        self
+    }
+
+    /// Recomputes the system prompt from both options, so the two builders
+    /// can run in any order and every request carries the prompt the config
+    /// asks for.
+    fn refresh_system_prompt(&mut self) {
+        self.system_prompt = system_prompt(self.type_at_cursor, self.one_step_typing);
     }
 
     /// Whether the ledger contains a correction not seen by this policy.
@@ -1220,6 +1278,51 @@ mod tests {
         // the two prompts can never drift apart.
         assert_eq!(
             variant.replace(&format!("\n{TYPE_AT_CURSOR_TEXT}"), ""),
+            SYSTEM_PROMPT
+        );
+    }
+
+    #[test]
+    fn both_options_off_is_the_base_prompt_byte_for_byte() {
+        assert_eq!(system_prompt(false, false), SYSTEM_PROMPT);
+        // The old single-option name still builds the type-at-cursor variant.
+        assert_eq!(type_at_cursor_system_prompt(), system_prompt(true, false));
+    }
+
+    #[test]
+    fn the_one_step_typing_variant_is_the_base_plus_one_sentence() {
+        let variant = system_prompt(false, true);
+        assert!(variant.contains(ONE_STEP_TYPING_TEXT));
+        // Removing the sentence gives the base prompt back exactly, so the
+        // variant is the base and nothing else; the two prompts can never
+        // drift apart.
+        assert_eq!(variant.replace(ONE_STEP_TYPING_TEXT, ""), SYSTEM_PROMPT);
+        // The sentence stands once, at the end of the "type" line.
+        let line = variant
+            .lines()
+            .find(|line| line.starts_with(TYPE_LINE_ANCHOR))
+            .unwrap();
+        assert!(line.ends_with(ONE_STEP_TYPING_TEXT));
+        assert_eq!(line.matches(ONE_STEP_TYPING_TEXT).count(), 1);
+    }
+
+    #[test]
+    fn both_options_keep_the_sentence_on_the_type_line_and_the_paragraph_after() {
+        let prompt = system_prompt(true, true);
+        let line = prompt
+            .lines()
+            .find(|line| line.starts_with(TYPE_LINE_ANCHOR))
+            .unwrap();
+        // The sentence ends the "type" line, and the type-at-cursor
+        // paragraph follows after it.
+        assert!(line.ends_with(ONE_STEP_TYPING_TEXT));
+        assert!(prompt.contains(&format!("{ONE_STEP_TYPING_TEXT}\n{TYPE_AT_CURSOR_TEXT}")));
+        // Removing the paragraph with its newline and the sentence gives the
+        // base prompt back exactly, so the combination cannot drift apart.
+        assert_eq!(
+            prompt
+                .replace(&format!("\n{TYPE_AT_CURSOR_TEXT}"), "")
+                .replace(ONE_STEP_TYPING_TEXT, ""),
             SYSTEM_PROMPT
         );
     }

@@ -103,6 +103,12 @@ valen_aim = false
 # everything. ENGINE_TYPE_AT_CURSOR sets this too. With the option off the
 # prompts and actions are exactly as before.
 type_at_cursor = false
+# When true, the direct and growing policies add one sentence to the end of
+# the "type" line of the planner instructions: typing already clicks the
+# field, so the planner never clicks a text field first just to type in it.
+# ENGINE_ONE_STEP_TYPING sets this too. With the option off the prompts are
+# exactly as before.
+one_step_typing = false
 # When true, the growing policy can carry a recorded recipe as a hint: the
 # first message of a run gets one paragraph with the steps an earlier run of
 # the task used, and the planner still decides every step. The bench wires it

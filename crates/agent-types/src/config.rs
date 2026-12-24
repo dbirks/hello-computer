@@ -265,6 +265,12 @@ pub struct EngineConfig {
     /// instruction line both belong to this switch. Off by default; with it
     /// off the prompts and actions are exactly as before.
     pub type_at_cursor: bool,
+    /// When true, the direct and growing policies add one sentence to the
+    /// end of the "type" line of the planner instructions: typing already
+    /// clicks the field, so the planner never clicks a text field first
+    /// just to type in it. ENGINE_ONE_STEP_TYPING sets this too. Off by
+    /// default; with it off every request is byte-for-byte as before.
+    pub one_step_typing: bool,
     /// When true, the growing policy can carry a recorded recipe as a hint:
     /// the first message of the conversation gets one paragraph with the
     /// steps an earlier run of the task used, and the planner still decides
@@ -310,6 +316,7 @@ impl Default for EngineConfig {
             ahead_end: true,
             valen_aim: false,
             type_at_cursor: false,
+            one_step_typing: false,
             recipe_hint: false,
             check_done: false,
             effort: Effort::Low,
@@ -431,6 +438,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_ONE_STEP_TYPING") {
+            self.engine.one_step_typing = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_ONE_STEP_TYPING",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_RECIPE_HINT") {
             self.engine.recipe_hint = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_RECIPE_HINT",
@@ -537,6 +550,7 @@ mod tests {
                 "ENGINE_REPLAY_LOOK_AHEAD" => Some("true".into()),
                 "ENGINE_LOOK_AGAIN" => Some("true".into()),
                 "ENGINE_TYPE_AT_CURSOR" => Some("true".into()),
+                "ENGINE_ONE_STEP_TYPING" => Some("true".into()),
                 _ => None,
             })
             .unwrap();
@@ -548,6 +562,7 @@ mod tests {
         assert!(config.engine.replay_look_ahead);
         assert!(config.engine.look_again);
         assert!(config.engine.type_at_cursor);
+        assert!(config.engine.one_step_typing);
     }
 
     #[test]
@@ -666,6 +681,30 @@ mod tests {
             .unwrap_err();
         assert!(
             format!("{error}").contains("ENGINE_TYPE_AT_CURSOR"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn one_step_typing_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.one_step_typing);
+        let on: EngineConfig = toml::from_str("one_step_typing = true").unwrap();
+        assert!(on.one_step_typing);
+    }
+
+    #[test]
+    fn one_step_typing_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_ONE_STEP_TYPING").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.one_step_typing);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_ONE_STEP_TYPING").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(
+            format!("{error}").contains("ENGINE_ONE_STEP_TYPING"),
             "{error}"
         );
     }
