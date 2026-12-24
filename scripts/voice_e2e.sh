@@ -26,12 +26,12 @@
 # Environment:
 #   scripts/env.sh supplies PLANNER_BASE_URL and PLANNER_API_KEY; the voice
 #   address is built from them exactly like ~/.cache/hello-computer/voicelive.sh.
-#   VOICE_E2E_IMAGE picks the image (default hello-bench:6f39813).
+#   VOICE_E2E_IMAGE picks the image (default hello-sandbox:dev).
 #   VOICE_E2E_GAP sets the seconds between live voice sessions (default 25).
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-IMAGE="${VOICE_E2E_IMAGE:-hello-bench:6f39813}"
+IMAGE="${VOICE_E2E_IMAGE:-hello-sandbox:dev}"
 FIXTURES="$ROOT/evals/audio_fixtures"
 STORIES_JSON="$ROOT/evals/voice/stories.json"
 SCRATCH="$ROOT/target/scratch/voice-e2e"
