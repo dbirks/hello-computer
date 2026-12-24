@@ -780,3 +780,19 @@ Rules of section 46. Build eff2201, four sides at the same time: siblings and re
 **Checked first, with made-up pictures:** the server takes 24 and 40 pictures in one request and reads the second and the last one correctly. **The risk:** without the cache such a request took 12 to 14 s. If the server drops our cache in the middle of a run, one call gets very slow.
 
 **Test:** `growing` with 40 pictures (setting `max_images`, no new code) beside `growing` with 8, on the 7 hard tasks with 6 repeats and the 6 long ones with 4 (66 runs a side), plus regression with 3 for the cost. **Kept** when it passes at least 4 more of 66 and takes at most 5% longer on tasks both pass. The slowest 5% of the calls are reported too.
+
+## 54. Typing at the cursor on real programs (E30): missed by two runs, both not its fault, runs again (24 December 2026, 09:58)
+
+Rule of section 44, with `growing` as the base. 8 desktop tasks, 6 repeats, 48 runs a side, same time.
+
+| | Passed | Time on tasks both pass |
+|---|---|---|
+| growing | **48 of 48** | 27.4 s |
+| growing, typing at the cursor | 46 of 48 | 28.5 s (+4.3%) |
+
+The rule asked for no fewer passes on the desktop, so this is a miss. Both failed runs were read:
+
+1. **Our fault.** Mistral wanted to type only a line break at the cursor. Our code called that "empty text", refused it twice, and the run ended. Repaired, with a test.
+2. **A fault of the test desktop.** Alt+Tab was not assigned to anything there. The editor got a plain Tab, which replaced the selected line. Tried out in the container: the old settings turn the line "one" into two tabs, the new ones switch the window. This can hit every design. It was used in 10 of these 96 runs and did harm in one. In the first desktop trial (section 44) nobody pressed it, so that result stands.
+
+By the rules of our plan, a fault of ours means repair and run again. **Same rule, new runs:** the 8 tasks with 6 repeats, both sides, and `direct` beside them. `growing` passed everything here, `direct` 20 of 24 in the first trial, in which one task was still worded ambiguously. If the plain side passes everything again, E30 has nothing left to repair and stays off.
