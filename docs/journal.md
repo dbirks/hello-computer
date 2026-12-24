@@ -329,3 +329,29 @@ One run per task says nothing about which is better. It did show four faults in 
 - **E33 had a test that passed for the wrong reason:** a curly quote that never closed. Only reading the diff showed it.
 
 **Orchestrator mistakes.** My first attempt to reproduce the lost text failed 24 times out of 24. I took it for a mistake in my script. It was the fault itself: the script clicked where the agent had clicked, and that is one pixel beside the field. The recount also showed that I had written 476 runs where it was 478.
+
+## 24 December, midday and afternoon: a longer memory looks promising, and three faults of ours (11:30 to 16:00)
+
+**Who did what.** Qwen4 wrote five pieces: a look at the recipient before Enter (E10c), no click before typing (E37), a chain in which Qwen4 drives and Mistral takes the decisive turns (E38), its repair, and encoding each picture only once (E34b). The orchestrator reviewed, ran and scored them, and read every failed run.
+
+**What we learned**
+
+- **The growing conversation holds up.** 117 of 132 hard and long runs passed against 90 with `direct`, over two sets.
+- **It forgets too early.** With 40 pictures instead of 8 it passed 111 of 114 instead of 103, the best result so far. It was also 14% slower on hard and long tasks, partly through our own fault.
+- **A check before "done" is mostly theatre.** Asked 72 times whether everything was finished, Mistral said yes 71 times, also when it was wrong. The numbers alone would have let the idea pass.
+- **In real programs "replace" is dangerous.** It wiped out a whole note in 5 of 96 runs. Typing at the cursor avoids that.
+
+**Three faults of ours, all found by looking and not by the scores**
+
+- Long tasks were cut off by our own limit of 300 seconds. They ran again with 900.
+- Every picture of a conversation was encoded again for every call, up to 1.1 seconds each time.
+- In the new chain Valen never aimed, because Qwen4 gave positions instead of names. A trial run of two tasks passed all the same. Only its trace showed it.
+
+**How Qwen4 did as a worker**
+
+- **Four of five pieces were good on the first attempt.** The two repairs to the chain came with tests that fail without them.
+- **Once it reported "done" with nothing written.** It had planned everything in one answer and hit the output limit. The same task in four small steps worked.
+- **E10c had two faults in the review.** One of them was in my brief, not in its code.
+- For six minutes around 13:00 the model did not answer under its general name. We waited.
+
+**Orchestrator mistakes.** I ran all checks on the empty checkout and got 768 green tests before I noticed that nothing had changed. Looking at the diff comes first. And the rule for the check before "done" only asked for a count, so an accident would have met it.
