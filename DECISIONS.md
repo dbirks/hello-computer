@@ -842,3 +842,18 @@ Five more experiments decided since section 49: E4, E7, E14, E31, E32. None kept
 
 - **Replay beats growing** when it passes no more than 2 of 72 fewer on siblings and regression and is at least 15% shorter on tasks both pass.
 - **A recipe that does not quite fit does no harm** when replay passes no more than 2 of 36 fewer than `growing` on the robust set.
+
+## 58. Valen's aim for Qwen4 (E8b): kept; rule against circles (E12): first half met; a new chain (E36) (24 December 2026, 11:13)
+
+**E8b, rule of section 40:** at least as many passes as Qwen4 alone, and at least a third fewer actions that change nothing. The siblings ran in build eff2201 (section 47), the regression half in build aa48339, each time both sides together.
+
+| | Siblings | Regression | Together | Actions that changed nothing | Time |
+|---|---|---|---|---|---|
+| Qwen4 alone | 20 of 24 | 35 of 48 | 55 of 72 | 15.4% | |
+| Qwen4, Valen finds the button | 24 of 24 | 43 of 48 | **67 of 72** | **8.3%** | +2.0% |
+
+**Kept** as an option for a planner that points badly. 12 more passes, chance of luck about 1%. This is the first chain in which Valen adds something without a recording: Qwen4 decides, Valen looks. It fits all we have learned about Valen: it sees well, but does not know the goal. The earlier rejection of Qwen4 (E8) was of Qwen4 alone.
+
+**E12, rule of section 27, first half:** the four tasks with circles, 12 runs each. 30 of 48 against 24, and 5 were asked for. It stepped in 25 times. **Met, but thin** (a difference like this comes up by luck in about 3 of 10 cases). The second half, that the other tasks do not suffer, is queued. Note: with the growing conversation, circles came up in only 2 of 138 runs. So even if it is kept, it matters only for `direct`.
+
+**E36, a new chain: Qwen4 decides, Valen aims, the conversation grows.** This morning a call to Mistral takes 3.3 s, one to Qwen4 1.5 s. **Rule, before the first run:** beside `growing` with Mistral at the same time, siblings and regression with 3 repeats, 72 runs a side. Kept when it passes no more than 2 fewer and is at least 10% shorter on tasks both pass. Because the two models run on different servers with different load, the time must also be at least 10% shorter with one run at a time. A third side, Qwen4 with `growing` but without Valen, shows which part does the work.
