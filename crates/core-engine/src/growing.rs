@@ -8,11 +8,11 @@
 use std::{fmt, sync::Arc};
 
 use agent_types::{
-    ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, ModelError, Recorder, TraceEvent,
+    ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, Decider, ModelError, Recorder, TraceEvent,
 };
 
 use crate::{
-    check_done, direct,
+    aim, check_done, direct,
     engine::goal_now::{GoalState, user_updates},
     ledger::Ledger,
     policy::{Policy, Step, StepContext},
@@ -58,6 +58,9 @@ pub struct GrowingPolicy {
     /// How many done checks this run has made, so the cap in
     /// [`check_done::MAX_CHECKS`] holds across turns.
     done_checks: usize,
+    /// The Valen aim check; off unless `[engine] valen_aim` is on and a
+    /// decision model is configured. See the `aim` module.
+    aim: aim::Aim,
 }
 
 impl fmt::Debug for GrowingPolicy {
@@ -92,6 +95,7 @@ impl GrowingPolicy {
             hint_traced: false,
             check_done: false,
             done_checks: 0,
+            aim: aim::Aim::default(),
         }
     }
 
@@ -137,6 +141,19 @@ impl GrowingPolicy {
     #[must_use]
     pub fn with_check_done(mut self, enabled: bool) -> Self {
         self.check_done = enabled;
+        self
+    }
+
+    /// Turns the Valen aim check on or off, the same way
+    /// [`DirectPolicy::with_valen_aim`] does: the engine reads
+    /// `[engine] valen_aim` for this, and the check needs a decision
+    /// model — `decider` is `None` when the config names none, and the
+    /// option then stays off, with one warning. The conversation keeps the
+    /// planner's own answer unchanged; only the action that is carried out
+    /// gets the aimed point.
+    #[must_use]
+    pub fn with_valen_aim(mut self, decider: Option<Arc<dyn Decider>>, enabled: bool) -> Self {
+        self.aim = aim::Aim::new(decider, enabled);
         self
     }
 }
@@ -250,6 +267,14 @@ impl Policy for GrowingPolicy {
             turns.push(ChatTurn::text(ChatRole::Assistant, response.text.clone()));
             turns
         };
+
+        // The planner decided; the decision model aims the point of a
+        // click, fill or hover when it can, and keeps the planner's point
+        // for every other answer. This runs after the final step of the
+        // turn is known, and the conversation above keeps the planner's
+        // own answer word for word: only the action that is carried out
+        // gets the aimed point.
+        let step = self.aim.refine(step, &ctx, recorder).await;
 
         self.conversation = conversation;
         self.ledger_lines = ctx.ledger.lines().to_vec();

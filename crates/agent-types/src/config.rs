@@ -248,11 +248,11 @@ pub struct EngineConfig {
     /// checks it with the decision model before ending the run. Part B is
     /// off without a decision model. Only the ahead policy uses it.
     pub ahead_end: bool,
-    /// When true, the direct policy asks the decision model where a named
-    /// target of a click, fill or hover is on the screen, and uses that
-    /// point when the target is clearly visible and well located. Off by
-    /// default; off without a decision model. Only the direct policy uses
-    /// it.
+    /// When true, the direct and growing policies ask the decision model
+    /// where a named target of a click, fill or hover is on the screen,
+    /// and use that point when the target is clearly visible and well
+    /// located. Off by default; off without a decision model. Only the
+    /// direct and growing policies use it.
     pub valen_aim: bool,
     /// When true, the direct and growing policies can type at the cursor or
     /// over a selection: a "type" answer at x 0, y 0 becomes typing without

@@ -7,7 +7,7 @@ use std::{
 };
 
 use agent_types::{
-    ChatModel, Config, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
+    ChatModel, Config, Decider, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
     config::{DeciderKind, EnginePolicy},
 };
 use anyhow::{Result, anyhow};
@@ -103,12 +103,7 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
     match config.engine.policy {
         EnginePolicy::Direct => {
             // The aim check is optional: without a decider it builds, off.
-            let aim = (config.engine.valen_aim && config.decider.kind != DeciderKind::Off)
-                .then(|| decider_from_config(config, Arc::clone(&planner)))
-                .transpose()
-                .map_err(|error| {
-                    anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
-                })?;
+            let aim = valen_aim_decider(config, &planner)?;
             Ok(Box::new(
                 DirectPolicy::new(planner)
                     .with_refuse_repeats(config.engine.refuse_repeats)
@@ -116,11 +111,16 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                     .with_type_at_cursor(config.engine.type_at_cursor),
             ))
         }
-        EnginePolicy::Growing => Ok(Box::new(
-            GrowingPolicy::new(planner, config.engine.max_images)
-                .with_type_at_cursor(config.engine.type_at_cursor)
-                .with_check_done(config.engine.check_done),
-        )),
+        EnginePolicy::Growing => {
+            // The aim check is optional: without a decider it builds, off.
+            let aim = valen_aim_decider(config, &planner)?;
+            Ok(Box::new(
+                GrowingPolicy::new(planner, config.engine.max_images)
+                    .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_check_done(config.engine.check_done)
+                    .with_valen_aim(aim, config.engine.valen_aim),
+            ))
+        }
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
                 anyhow!(
@@ -178,6 +178,23 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
             )))
         }
     }
+}
+
+/// The decider the direct and growing policies aim with when
+/// `[engine] valen_aim` is on and the config gives one; `None` otherwise,
+/// which keeps the aim check off, with one warning from the policy.
+fn valen_aim_decider(
+    config: &Config,
+    planner: &Arc<dyn ChatModel>,
+) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.valen_aim || config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    decider_from_config(config, Arc::clone(planner))
+        .map(Some)
+        .map_err(|error| {
+            anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
+        })
 }
 
 /// The run moves the real mouse unless we are inside the sandbox.
@@ -310,5 +327,37 @@ fn ask_confirmation(question: &str, yes: bool) -> bool {
             answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The default config with the growing policy selected. Building a
+    /// policy makes no request, so the default planner config builds here.
+    fn growing_config() -> Config {
+        let mut config = Config::default();
+        config.engine.policy = EnginePolicy::Growing;
+        config
+    }
+
+    #[test]
+    fn growing_builds_the_aim_check_with_and_without_a_decider() {
+        // The option on with a decider: the policy builds with the aim
+        // check wired.
+        let mut config = growing_config();
+        config.engine.valen_aim = true;
+        config.decider.kind = DeciderKind::Valen;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+        // The option on without a decider: it still builds; the aim check
+        // stays off inside the policy.
+        config.decider.kind = DeciderKind::Off;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+        // The option off: plain growing, with or without a decider.
+        config.engine.valen_aim = false;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+        config.decider.kind = DeciderKind::Valen;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
     }
 }

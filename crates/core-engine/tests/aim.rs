@@ -11,12 +11,12 @@ use std::{
 };
 
 use agent_types::{
-    Action, Answer, Decider, DecisionRequest, DecisionResponse, Effort, ModelError, MouseButton,
-    NormPoint, TraceEvent, Usage, WindowInfo,
+    Action, Answer, ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, Decider, DecisionRequest,
+    DecisionResponse, Effort, ModelError, MouseButton, NormPoint, TraceEvent, Usage, WindowInfo,
 };
 use async_trait::async_trait;
 use common::*;
-use core_engine::{DirectPolicy, Ledger, Policy, Step, StepContext};
+use core_engine::{DirectPolicy, GrowingPolicy, Ledger, Policy, Step, StepContext};
 use image::RgbImage;
 use serde_json::{Value, json};
 
@@ -456,4 +456,177 @@ async fn without_a_decider_the_option_stays_off() {
     assert!(run.requests.is_empty());
     assert!(escalations(&run).is_empty());
     assert_eq!(step_point(&run.step), NormPoint::new(0.8, 0.55));
+}
+
+// The growing policy aims the same way; these tests pin that the
+// conversation keeps the planner's own answer while the action that is
+// carried out gets Valen's point.
+
+/// One growing-policy run with the aim check configured the way the test
+/// asks: one scripted planner answer per turn, every turn on the same
+/// picture. Returns the steps in order, the planner requests and the
+/// traced events.
+async fn run_growing(
+    decider: Option<Arc<FakeDecider>>,
+    enabled: bool,
+    planner_answers: Vec<Value>,
+) -> (Vec<Step>, Vec<ChatRequest>, Vec<TraceEvent>) {
+    let turns = planner_answers.len();
+    let planner = Arc::new(FakeChatModel::from_json(planner_answers));
+    let mut policy = GrowingPolicy::new(Arc::clone(&planner) as Arc<dyn ChatModel>, 4)
+        .with_valen_aim(
+            decider
+                .as_ref()
+                .map(|decider| Arc::clone(decider) as Arc<dyn Decider>),
+            enabled,
+        );
+    let ledger = Ledger::new();
+    let frame = frame(0);
+    let recorder = FakeRecorder::default();
+    let mut steps = Vec::with_capacity(turns);
+    for tick in 7..7 + turns as u32 {
+        let ctx = StepContext {
+            goal: "test goal",
+            ledger: &ledger,
+            frame: &frame,
+            window: None,
+            tick,
+            last: None,
+            effort: Effort::Low,
+            turn_limit: None,
+        };
+        steps.push(policy.next_step(ctx, &recorder).await.unwrap());
+    }
+    (steps, planner.requests(), recorder.events())
+}
+
+/// The text of one assistant turn, the way the conversation holds it.
+fn assistant_text(turn: &ChatTurn) -> String {
+    turn.parts
+        .iter()
+        .filter_map(|part| match part {
+            ChatPart::Text(text) => Some(text.as_str()),
+            ChatPart::Image(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// True when an event is one of the aim check's records.
+fn is_aim_event(event: &TraceEvent) -> bool {
+    match event {
+        TraceEvent::Escalation { reason, .. } => reason.starts_with("aim_"),
+        TraceEvent::DeciderTick { .. } => true,
+        _ => false,
+    }
+}
+
+#[tokio::test]
+async fn the_growing_action_carries_valens_point_while_the_conversation_keeps_the_planners() {
+    let decider = FakeDecider::new(vec![
+        Ok(located(0.90, 0.82, 0.57, 0.90)),
+        Ok(located(0.90, 0.11, 0.21, 0.90)),
+    ]);
+    let first = answer("click", "Send button (1000, 555)", 800, 550);
+    let second = answer("click", "Open menu (100, 200)", 100, 200);
+    let (steps, requests, events) = run_growing(
+        Some(Arc::clone(&decider)),
+        true,
+        vec![first.clone(), second],
+    )
+    .await;
+    // The first action that is carried out carries Valen's point, and the
+    // second turn aims the same way.
+    assert_eq!(step_point(&steps[0]), NormPoint::new(0.82, 0.57));
+    assert_eq!(step_point(&steps[1]), NormPoint::new(0.11, 0.21));
+    let aim_moved: Vec<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            TraceEvent::Escalation { reason, .. } if reason.starts_with("aim_moved") => {
+                Some(reason.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    // The first move spans 20 and 20 thousandths, the second 10 and 10.
+    assert_eq!(aim_moved, vec!["aim_moved (28)", "aim_moved (14)"]);
+    // The next request keeps the planner's own answer word for word, with
+    // its own point: the conversation text is the raw first answer.
+    let second_request = &requests[1];
+    let assistant = second_request
+        .turns
+        .iter()
+        .find(|turn| turn.role == ChatRole::Assistant)
+        .expect("no assistant turn in the next request");
+    assert_eq!(assistant_text(assistant), first.to_string());
+    assert!(assistant_text(assistant).contains("\"x\":800"));
+}
+
+#[tokio::test]
+async fn the_growing_point_stays_when_valen_fails_or_is_unsure() {
+    let answer_json = answer("click", "Send button (1000, 555)", 800, 550);
+    // An error of the decision model: the planner's point stays, the run
+    // does not fail.
+    let decider = FakeDecider::new(vec![Err(ModelError::Transport(
+        "the decision model is down".into(),
+    ))]);
+    let (steps, _, events) = run_growing(Some(decider), true, vec![answer_json.clone()]).await;
+    assert_eq!(step_point(&steps[0]), NormPoint::new(0.8, 0.55));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        TraceEvent::Escalation { reason, .. } if reason == "aim_kept (decider_error)"
+    )));
+    // A location the decision model is unsure about: same story.
+    let decider = FakeDecider::new(vec![Ok(located(0.90, 0.82, 0.57, 0.59))]);
+    let (steps, _, events) = run_growing(Some(decider), true, vec![answer_json]).await;
+    assert_eq!(step_point(&steps[0]), NormPoint::new(0.8, 0.55));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        TraceEvent::Escalation { reason, .. } if reason == "aim_kept (low_confidence)"
+    )));
+}
+
+#[tokio::test]
+async fn the_growing_scroll_key_and_done_never_ask_valen() {
+    let cases: Vec<Value> = vec![
+        answer("scroll_down", "Send button (100, 200)", 100, 200),
+        answer_full(
+            "key",
+            "Send button (100, 200)",
+            100,
+            200,
+            "ctrl+a",
+            false,
+            false,
+        ),
+        answer("done", "Send button (100, 200)", 100, 200),
+    ];
+    for planner_answer in cases {
+        let decider = FakeDecider::new(vec![]);
+        let (steps, _, events) =
+            run_growing(Some(Arc::clone(&decider)), true, vec![planner_answer]).await;
+        assert!(decider.requests().is_empty(), "the decider was asked");
+        assert!(
+            events.iter().all(|event| !is_aim_event(event)),
+            "an aim event was recorded"
+        );
+        assert_eq!(steps.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn the_growing_option_off_makes_no_call() {
+    // With the option off the step is exactly the one without the check,
+    // and the conversation carries the planner's answer unchanged.
+    let decider = FakeDecider::new(vec![Ok(located(0.90, 0.82, 0.57, 0.90))]);
+    let planner_answer = answer("click", "Send button (1000, 555)", 800, 550);
+    let (steps, _, events) = run_growing(
+        Some(Arc::clone(&decider)),
+        false,
+        vec![planner_answer.clone()],
+    )
+    .await;
+    assert!(decider.requests().is_empty());
+    assert!(events.iter().all(|event| !is_aim_event(event)));
+    assert_eq!(step_point(&steps[0]), NormPoint::new(0.8, 0.55));
 }

@@ -3,12 +3,12 @@
 //! One planner model recorded 11 of its 128 actions changing nothing,
 //! because its clicks landed next to a narrow field. The fast decision
 //! model is good at finding a named thing on the screen, so when
-//! `[engine] valen_aim` is on, the direct policy asks it ONE batched
-//! question set on the step's own picture: is the target visible, and
-//! where is it. The decision model's point replaces the planner's point
-//! only when the target is clearly visible and the location is confident;
-//! every other answer keeps the planner's point, and a failed, missing or
-//! unreadable decision model never fails the run.
+//! `[engine] valen_aim` is on, the direct and growing policies ask it ONE
+//! batched question set on the step's own picture: is the target visible,
+//! and where is it. The decision model's point replaces the planner's
+//! point only when the target is clearly visible and the location is
+//! confident; every other answer keeps the planner's point, and a failed,
+//! missing or unreadable decision model never fails the run.
 //!
 //! The option needs a configured decider: without one it stays off, with
 //! one warning. With the option off the policy makes the same requests,
@@ -48,8 +48,8 @@ pub fn is_aim_reason(reason: &str) -> bool {
     reason.starts_with(REASON_PREFIX)
 }
 
-/// The aim check of one `DirectPolicy`: a decision model and whether the
-/// option is on.
+/// The aim check of one `DirectPolicy` or `GrowingPolicy`: a decision
+/// model and whether the option is on.
 #[derive(Default)]
 pub(crate) struct Aim {
     decider: Option<Arc<dyn Decider>>,

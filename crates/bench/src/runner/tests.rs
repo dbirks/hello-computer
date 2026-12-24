@@ -120,6 +120,29 @@ fn growing_builds_with_a_recipe_when_the_option_is_on() {
     );
 }
 
+#[test]
+fn growing_builds_the_aim_check_with_and_without_a_decider() {
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    // The option on with a decider: the policy builds with the aim check.
+    let mut config = Config::default();
+    config.engine.valen_aim = true;
+    config.decider.kind = DeciderKind::Valen;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+    // The option on without a decider: it still builds; the aim check
+    // stays off inside the policy.
+    config.decider.kind = DeciderKind::Off;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+    // The option off: plain growing, with or without a decider.
+    config.engine.valen_aim = false;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+    config.decider.kind = DeciderKind::Valen;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+}
+
 /// Builds each `ModelError` variant, formats it the way the engine does
 /// ("model failed after one retry: {error}"), and checks the class.
 #[test]

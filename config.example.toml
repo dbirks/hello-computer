@@ -85,11 +85,12 @@ ahead_steps = true
 # this part is off. ENGINE_AHEAD_END sets this too. Only the ahead policy
 # uses it.
 ahead_end = true
-# When true, the direct policy asks the [decider] above where a named target
-# of a click, fill or hover is on the screen after the planner chose the
-# action, and uses that point when the target is clearly visible and well
-# located. ENGINE_VALEN_AIM sets this too. Without a decision model the
-# option stays off; only the direct policy uses it.
+# When true, the direct and growing policies ask the [decider] above where
+# a named target of a click, fill or hover is on the screen after the
+# planner chose the action, and use that point when the target is clearly
+# visible and well located. ENGINE_VALEN_AIM sets this too. Without a
+# decision model the option stays off; only the direct and growing policies
+# use it.
 valen_aim = false
 # When true, the direct and growing policies can type at the cursor or over a
 # selection: a "type" answer at x 0, y 0 types without a click, and a

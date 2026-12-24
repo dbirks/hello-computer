@@ -349,6 +349,8 @@ fn build_policy_for_scenario(
             ))
         }
         EnginePolicy::Growing => {
+            // The aim check is optional: without a decider it builds, off.
+            let aim = aim_decider(config, Arc::clone(planner))?;
             // The recipe hint is optional: `[engine] recipe_hint` off, or no
             // recipe file for this scenario, leaves the policy plain
             // growing. A file that exists but cannot be read is an error,
@@ -358,7 +360,8 @@ fn build_policy_for_scenario(
                 GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
                     .with_type_at_cursor(config.engine.type_at_cursor)
                     .with_recipe_hint(recipe_hint)
-                    .with_check_done(config.engine.check_done),
+                    .with_check_done(config.engine.check_done)
+                    .with_valen_aim(aim, config.engine.valen_aim),
             ))
         }
         EnginePolicy::Split => {
@@ -425,8 +428,9 @@ fn ahead_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<
     )?))
 }
 
-/// The decider the direct policy aims with when `[engine] valen_aim` is on
-/// and the config gives it one; `None` otherwise, which keeps the aim off.
+/// The decider the direct and growing policies aim with when
+/// `[engine] valen_aim` is on and the config gives it one; `None`
+/// otherwise, which keeps the aim off.
 fn aim_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Arc<dyn Decider>>> {
     if !config.engine.valen_aim || config.decider.kind == DeciderKind::Off {
         return Ok(None);
