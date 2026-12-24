@@ -730,7 +730,7 @@ Six experiments decided since the last review: E7, E8, E8c, E21, E26, E27. Still
 
 ## 50. Somebody else does the sums: replay and small loops (24 December 2026, 09:01)
 
-A fresh agent recomputed three comparisons from the raw run files with its own script. It did not know our numbers and was not allowed to open our notes or scripts. 476 counted runs.
+A fresh agent recomputed three comparisons from the raw run files with its own script. It did not know our numbers and was not allowed to open our notes or scripts. 478 counted runs.
 
 | Comparison | Passed, ours | Passed, recount | Time, ours | Time, recount |
 |---|---|---|---|---|
