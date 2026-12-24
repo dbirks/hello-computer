@@ -391,3 +391,9 @@ It passes as many tasks and meets the share of steps, but **misses the 25% on bo
 **Failed runs read (the 4 above and 1 from the trial).** Valen made no wrong step in the 4. In all of them the trouble began after Mistral had taken over: twice the task was already done, but Mistral did not see that and went on until the turns ran out; twice it went in circles in the news site after the user's correction had dropped the recipe. The fifth, from the trial, was our own fault (a preselected colour) and was fixed before this comparison.
 
 **What follows.** E19 (cheaper start) and E20 (Valen says when it is done) go after exactly these two costs, and E20 may also save the runs that were done without knowing it. Replay is judged again only with them, by the same rule and in a new comparison.
+
+## 30. Rule for looking again before a click (E21) (24 December 2026, 03:31, before its first run)
+
+Seen while reading failed runs of `loops` and `direct`: the sign-up worked, but a news bar had slid in between the picture and the click, so the click hit a headline. Every design can meet this, so it is not counted as a fault of one design; the failed runs stay counted as failed.
+
+**Test:** `direct` with and without the option, side by side. `news-subscribe-morning-brief-sib`, 24 runs a side, plus all regression and sibling tasks once with 3 repeats. **Kept** when no article is opened by accident with the option on, it passes no more than 2 fewer of the 72, and the time is at most 3% longer. When the accident does not happen without the option either, the result is "unknown" and the option stays off.
