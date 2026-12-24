@@ -984,3 +984,19 @@ The repeat from section 54, build 664813a, three sides at the same time, 8 deskt
 **First half of the rule met:** no text destroyed, no fewer desktop passes. The second half (at most 2 fewer of 72 on siblings and regression) runs together with E34b.
 
 **Encoding repaired (E34b), build dfc5b61.** In a trial run the time around a call stayed between 25 and 126 ms up to 29,500 tokens. Before, it was about 600 ms at that length. E36 and E38 now run on this build too, not on a580ced as section 64 says. The only difference between the two is this repair. E34b and E30 go first, because they decide which base wins.
+
+## 67. The chain of round one again (E9): the first conclusion stands; loops for forms (E22): not kept (24 December 2026, 16:42)
+
+Build 664813a, siblings and regression, 72 runs a side, four sides at the same time. Now the simulated user speaks at the same moment to every side.
+
+| | direct | split | direct with the rule for names | loops with the rule for names |
+|---|---:|---:|---:|---:|
+| Passed of 72 | 66 | 62 | 69 | 62 |
+| Calls to Mistral | 683 | 507 | 673 | 721 |
+| Median time of a call | 3.4 s | 4.5 s | 3.4 s | 3.4 s |
+
+**E9: the first conclusion stands, on both counts.** `split` passes 4 fewer than `direct` (2 were allowed), and on tasks both pass it is 6.5% shorter (range 14% shorter to 2% longer; 10% was asked). It saves a quarter of the calls, but each call takes a third longer, because Mistral has to write several steps. That is the same as with E24. The gap is much smaller than the published 77 against 88 of 96, so part of that one really was the unfair timing.
+
+**E22: not kept.** On the 9 tasks with a form `loops` with the rule passed 23 of 27, `direct` with the rule 26 of 27, and it was 6.6% shorter (15% was asked). A loop ran to its end in only 6 of 72 runs. Forms are too short for a loop to pay off.
+
+**All 20 failed runs of `split` and `loops` were read.** No new fault of ours. Most are the known ones of the rebuilt prompt: running in circles until the turns are used up, and the mail to a bare "accounting". In one run `split` typed the subject into the recipient field, because the click before it had been planned for another screen.
