@@ -650,3 +650,13 @@ Rule of section 36: at least 6 more of 66, and at most 10% slower. Build 891fc55
 **What still goes wrong with it:** the mail clean-up task (1 of 4). In two of its three failures, mails that the goal wanted marked as unread were still read at the end. In the third it wrote to Priya before Riley, and our check wants the order of the goal. That is stricter than the task; both sides met the same check, so the result stays, and the task stays as it is so that later runs can be compared.
 
 **Consequences.** `growing` is the base for all later designs, as the rule says. It must still hold on new runs and, at the end, on the unseen tasks. The comparison that is running now (E8, E8b, E21) started with `direct` as its base and stays as it is; whatever is kept there is tried again on top of `growing`.
+
+## 46. Next comparison, with the growing conversation as the base: rules (24 December 2026, 07:49)
+
+Build eff2201. Four sides at the same time: `direct`, `growing`, `growing` with shorter waits (E7), `growing` with typing at the cursor (E30). Siblings and regression with 3 repeats (72 a side), and the new **robust** set with 3 (36 a side): 12 known tasks made harder, four with slow pages (a loading sign at once, the content 0.9 s later), four with menus and buttons in other places, four with a surprise panel. Then the 8 desktop tasks with 6 repeats for `growing` with and without E30.
+
+**Rules, before the first run:**
+
+- **growing, confirmation:** on these 108 new runs it passes at least as many as `direct` and is at most 10% slower.
+- **E7, confirmation:** beside `growing` it passes no more than 2 fewer of 108, and on the four slow tasks none fewer. At least 4% shorter: the waiting itself makes up about 4 to 5%, more would be luck.
+- **E30:** as in section 44, with `growing` as the base instead of `direct`.
