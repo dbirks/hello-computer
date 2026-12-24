@@ -18,12 +18,15 @@ pub(crate) fn find_match(
     start: usize,
 ) -> Option<usize> {
     let action = RecipeAction::from_action(action)?;
-    steps
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(3)
-        .find(|(_, step)| matches_action(&action, target, step))
+    let next = || steps.iter().enumerate().skip(start).take(3);
+    // Two searches in a row share a field, so the step with the same text wins.
+    next()
+        .find(|(_, step)| {
+            is_text_action(&action)
+                && same_kind(&action.kind, &step.action.kind)
+                && same_nonempty_text(action_text(&action), action_text(&step.action))
+        })
+        .or_else(|| next().find(|(_, step)| matches_action(&action, target, step)))
         .map(|(index, _)| index)
 }
 
@@ -34,7 +37,7 @@ pub(crate) fn confirmed_last(
     proposed_target: &str,
     step: &RecipeStep,
 ) -> bool {
-    if !last_action_changed(last) || last.target != proposed_target {
+    if !last_action_changed(last) {
         return false;
     }
     let (Some(action), Some(proposed)) = (
@@ -43,10 +46,16 @@ pub(crate) fn confirmed_last(
     ) else {
         return false;
     };
-    if !same_kind(&action.kind, &proposed.kind) || action_text(&action) != action_text(&proposed) {
+    if !same_kind(&action.kind, &proposed.kind) {
         return false;
     }
-    matches_action(&action, &last.target, step)
+    let proposed_matches = if is_text_action(&action) {
+        targets_match(&last.target, proposed_target)
+            || same_nonempty_text(action_text(&action), action_text(&proposed))
+    } else {
+        last.target == proposed_target && action_text(&action) == action_text(&proposed)
+    };
+    proposed_matches && matches_action(&action, &last.target, step)
 }
 
 fn matches_action(action: &RecipeAction, target: &str, step: &RecipeStep) -> bool {
@@ -55,6 +64,9 @@ fn matches_action(action: &RecipeAction, target: &str, step: &RecipeStep) -> boo
     }
     let planner_text = action_text(action);
     let saved_text = action_text(&step.action);
+    if is_text_action(action) {
+        return same_nonempty_text(planner_text, saved_text) || targets_match(target, &step.target);
+    }
     if !planner_text.is_empty() || !saved_text.is_empty() {
         return planner_text == saved_text;
     }
@@ -66,6 +78,14 @@ fn same_kind(left: &str, right: &str) -> bool {
         || (matches!(left, "click" | "double_click") && matches!(right, "click" | "double_click"))
         || (matches!(left, "type" | "fill") && matches!(right, "type" | "fill"))
         || (matches!(left, "key" | "press") && matches!(right, "key" | "press"))
+}
+
+fn is_text_action(action: &RecipeAction) -> bool {
+    matches!(action.kind.as_str(), "type" | "fill")
+}
+
+fn same_nonempty_text(left: &str, right: &str) -> bool {
+    !left.is_empty() && left == right
 }
 
 fn action_text(action: &RecipeAction) -> &str {
@@ -116,6 +136,15 @@ mod tests {
         }
     }
 
+    fn fill(text: &str) -> Action {
+        Action::Fill {
+            at: NormPoint::new(0.5, 0.5),
+            text: text.into(),
+            replace: false,
+            submit: false,
+        }
+    }
+
     fn saved_click(target: &str) -> RecipeStep {
         RecipeStep::new(RecipeAction::new("click"), target, false)
     }
@@ -158,7 +187,30 @@ mod tests {
     }
 
     #[test]
-    fn type_and_fill_match_but_different_text_does_not() {
+    fn of_two_fills_into_one_field_the_same_text_wins() {
+        let saved = |text: &str| {
+            RecipeStep::new(
+                RecipeAction {
+                    text: text.into(),
+                    ..RecipeAction::new("fill")
+                },
+                "Search field",
+                false,
+            )
+        };
+        let steps = vec![saved("first"), saved("second")];
+        assert_eq!(
+            find_match(&fill("second"), "Search field", &steps, 0),
+            Some(1)
+        );
+        assert_eq!(
+            find_match(&fill("other"), "Search field", &steps, 0),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn type_and_fill_match_by_text_or_target_overlap() {
         let saved = RecipeStep::new(
             RecipeAction {
                 text: "hello".into(),
@@ -167,16 +219,44 @@ mod tests {
             "Search field",
             false,
         );
-        let action = RecipeAction::from_action(&Action::Type {
+        let same_text = RecipeAction::from_action(&Action::Type {
             text: "hello".into(),
         })
         .unwrap();
-        assert!(matches_action(&action, "Search field", &saved));
-        let different = RecipeAction::from_action(&Action::Type {
+        assert!(matches_action(&same_text, "Unrelated", &saved));
+        let different_text = RecipeAction::from_action(&Action::Type {
             text: "goodbye".into(),
         })
         .unwrap();
-        assert!(!matches_action(&different, "Search field", &saved));
+        assert!(matches_action(&different_text, "Search field", &saved));
+        assert!(!matches_action(&different_text, "Unrelated", &saved));
+    }
+
+    #[test]
+    fn confirmation_accepts_fill_target_overlap_with_different_text() {
+        let saved = RecipeStep::new(
+            RecipeAction {
+                text: "saved".into(),
+                ..RecipeAction::new("fill")
+            },
+            "reply message body",
+            false,
+        );
+        let proposed = fill("planner");
+        let last = LastAction::new(fill("actual"), "message body", 0.2);
+        assert!(confirmed_last(
+            &last,
+            &proposed,
+            "reply message body",
+            &saved
+        ));
+        let unrelated = LastAction::new(fill("actual"), "unrelated", 0.2);
+        assert!(!confirmed_last(
+            &unrelated,
+            &proposed,
+            "reply message body",
+            &saved
+        ));
     }
 
     #[test]
