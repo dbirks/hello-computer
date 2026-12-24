@@ -302,10 +302,16 @@ The owner asked why the decision model did not win. Going back through the 192 r
 
 **Second opinion, Gemini 4 Neon.** Taken: saved steps are the most promising chain, because they cost no planning; small loops owned by code (a new idea, E2); report per task; more unseen tasks. Rejected: putting the thinking level first, since it has no effect; and dropping "Valen drives by itself" without a trial, since it is the owner's main question. It gets a cheap one with a clear limit.
 
-## 22. Going back over the first round: the timing flaw (24 December 2026, 01:40)
+## 22. Going back over the first round: the timing flaw (24 December 2026, 01:25)
 
 **Did the late correction of section 21 also spoil other comparisons? No.** We counted the finished actions before each correction in 12 pairs of runs. In 11 of them both arms heard it at the same point, to within a third of an action. Only chains against `direct` (section 17) differ by a whole action. So the verdicts on experiments 5, 10, 10b, 12, 12b, 14, 16 and 17 do not suffer from this flaw.
 
 **Shared server.** Every speed in sections 5 to 20 was measured with two arms on one server: 1.8 to 3.2 s a call, against 1.2 to 1.5 s alone. Both arms always ran together, so who was faster still holds roughly, but not the seconds. The comparison that depends on it is again chains against `direct`: a slower Mistral makes chains look better than they are. E9 measures it one at a time.
 
 **Resting on one set only:** experiments 9, 11 and 17. All three were rejected, and none was ahead by more than 1 run in 24. Repeating them could not change what we ship much, so they are not repeated.
+
+## 23. Correction: the email check by Valen (24 December 2026, 01:35)
+
+The first version of the E10 entry said that Valen missed all 8 bad emails and that no limit would help. That was wrong in two ways. In 2 of the 8 runs the email we judged was right, and only a second one was wrong. And we had tried limits up to 0.7 only. With the labels corrected there are 6 bad sends, and Valen does see something (AUC 0.89). It still fails the rule written before the test: a limit that blocks no good send stops 1 of 6, and one that stops 5 of 6 blocks 18% of the good ones. **E10 stays dropped, for this reason and not for the first one.**
+
+The old traces also show what most of these failures are: a typed name that was never turned into an address. Code can see that without a model, so E10b goes ahead.
