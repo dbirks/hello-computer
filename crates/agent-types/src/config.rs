@@ -159,6 +159,8 @@ pub enum EnginePolicy {
     Direct,
     /// A planner that lays out waypoints, plus a fast decider for questions.
     Split,
+    /// A growing conversation that reuses earlier turns for prompt caching.
+    Growing,
 }
 
 impl EnginePolicy {
@@ -168,6 +170,7 @@ impl EnginePolicy {
         match self {
             Self::Direct => "direct",
             Self::Split => "split",
+            Self::Growing => "growing",
         }
     }
 }
@@ -175,8 +178,10 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct" or "split".
+    /// Which policy runs: "direct", "split" or "growing".
     pub policy: EnginePolicy,
+    /// Maximum number of screenshots in one growing conversation.
+    pub max_images: usize,
     /// Hard limit on actions in one run.
     pub max_ticks: u32,
     pub max_run_secs: u64,
@@ -192,6 +197,7 @@ impl Default for EngineConfig {
     fn default() -> Self {
         Self {
             policy: EnginePolicy::Direct,
+            max_images: 8,
             max_ticks: 40,
             max_run_secs: 300,
             ledger_compact_threshold: 1500,
@@ -278,6 +284,7 @@ impl Config {
             self.engine.policy = match value.as_str() {
                 "direct" => EnginePolicy::Direct,
                 "split" => EnginePolicy::Split,
+                "growing" => EnginePolicy::Growing,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -285,6 +292,12 @@ impl Config {
                     });
                 }
             };
+        }
+        if let Some(value) = get("ENGINE_MAX_IMAGES") {
+            self.engine.max_images = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_MAX_IMAGES",
+                value,
+            })?;
         }
         if let Some(value) = get("VOICE_ENABLED") {
             self.voice.enabled = value.parse().map_err(|_| ConfigError::Env {
@@ -327,10 +340,15 @@ mod tests {
     fn engine_policy_names_match_the_config_file() {
         assert_eq!(EnginePolicy::Direct.as_str(), "direct");
         assert_eq!(EnginePolicy::Split.as_str(), "split");
+        assert_eq!(EnginePolicy::Growing.as_str(), "growing");
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
+        let growing: EngineConfig = toml::from_str("policy = 'growing'").unwrap();
+        assert_eq!(growing.policy, EnginePolicy::Growing);
+        assert_eq!(growing.max_images, 8);
         let default: EngineConfig = toml::from_str("").unwrap();
         assert_eq!(default.policy, EnginePolicy::Direct);
+        assert_eq!(default.max_images, 8);
     }
 
     #[test]
