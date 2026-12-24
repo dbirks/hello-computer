@@ -24,7 +24,7 @@ pub(crate) async fn run(
             return hand_back(policy, ctx, recorder, &stop.reason, &stop.detail, prefix).await;
         }
     };
-    match check::interpret_scroll(&response, &policy.config) {
+    match check::interpret_scroll(&response, &policy.config, &scroll.target) {
         check::ScrollDecision::Stop(stop) => {
             hand_back(policy, ctx, recorder, &stop.reason, &stop.detail, prefix).await
         }

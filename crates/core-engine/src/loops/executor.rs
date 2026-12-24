@@ -16,9 +16,14 @@ pub(crate) async fn next_step(
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, agent_types::ModelError> {
-    policy.planner_called = false;
+    policy.planner_calls = 0;
     if policy.direct.correction_arrived(ctx.ledger) {
-        if policy.active.take().is_some() {
+        if let Some(active) = policy.active.take() {
+            let action = active.kind.action_name();
+            policy.suppress(action, ctx.tick);
+            policy.planner_note = Some(format!(
+                "{action} stopped: user correction; take a normal action"
+            ));
             planner::add_history(policy, "Loop stopped after user correction.".into());
             recorder.record(&TraceEvent::Escalation {
                 tick: ctx.tick,
@@ -84,6 +89,7 @@ pub(crate) async fn next_step(
                         "loop kind changed".into(),
                     ));
                 };
+                fill.previous = fill.fields.get(fill.index).cloned();
                 fill.filled += 1;
                 fill.index += 1;
                 fill.scrolls = 0;

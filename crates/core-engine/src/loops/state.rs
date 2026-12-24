@@ -12,6 +12,25 @@ pub(crate) struct Field {
     pub text: String,
 }
 
+impl Field {
+    /// Valen responds better when the noun makes the control explicit.
+    pub(crate) fn decision_name(&self) -> String {
+        let has_descriptor = self
+            .field
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| {
+                ["field", "box", "area", "input"]
+                    .iter()
+                    .any(|descriptor| word.eq_ignore_ascii_case(descriptor))
+            });
+        if has_descriptor {
+            self.field.clone()
+        } else {
+            format!("{} field", self.field)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Direction {
@@ -26,6 +45,9 @@ pub(crate) struct FillLoop {
     pub filled: usize,
     pub skipped: usize,
     pub scrolls: u32,
+    /// The last field actually filled, checked again on the next field's
+    /// fresh screenshot.
+    pub previous: Option<Field>,
 }
 
 #[derive(Debug, Clone)]
@@ -70,6 +92,7 @@ impl LoopState {
                 filled: 0,
                 skipped: 0,
                 scrolls: 0,
+                previous: None,
             }),
             planned_risky,
             awaiting_action: false,
@@ -112,6 +135,13 @@ impl LoopState {
 }
 
 impl LoopKind {
+    pub(crate) fn action_name(&self) -> &'static str {
+        match self {
+            LoopKind::FillForm(_) => "fill_form",
+            LoopKind::ScrollTo(_) => "scroll_to",
+        }
+    }
+
     pub(crate) fn summary(&self, detail: &str) -> String {
         match self {
             LoopKind::FillForm(fill) => format!(

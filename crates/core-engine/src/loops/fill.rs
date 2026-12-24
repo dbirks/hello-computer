@@ -34,13 +34,20 @@ pub(crate) async fn run(
         )
         .await;
     }
-    let response = match decide(policy, &ctx, recorder, check::fill_request(&ctx, &field)).await {
+    let response = match decide(
+        policy,
+        &ctx,
+        recorder,
+        check::fill_request(&ctx, &field, fill.previous.as_ref()),
+    )
+    .await
+    {
         Ok(response) => response,
         Err(stop) => {
             return hand_back(policy, ctx, recorder, &stop.reason, &stop.detail, prefix).await;
         }
     };
-    match check::interpret_fill(&response, &policy.config) {
+    match check::interpret_fill(&response, &policy.config, &field, fill.previous.as_ref()) {
         check::FillDecision::Stop(stop) => {
             hand_back(policy, ctx, recorder, &stop.reason, &stop.detail, prefix).await
         }
@@ -98,7 +105,7 @@ pub(crate) async fn run(
                     ctx,
                     recorder,
                     "not_found",
-                    &format!("could not find {}", field.field),
+                    &format!("could not find {}", field.decision_name()),
                     prefix,
                 )
                 .await;
@@ -106,6 +113,8 @@ pub(crate) async fn run(
             let scrolls = {
                 let current = current_fill(policy)?;
                 current.scrolls += 1;
+                // It was checked on this screenshot, and may scroll out of view.
+                current.previous = None;
                 current.scrolls
             };
             let note = format!(
