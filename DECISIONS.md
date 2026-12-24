@@ -1022,3 +1022,23 @@ Seven more decided since section 57: E8b, E21b and E26 kept, E9, E10b, E22 and E
 - **It becomes the winner** when it passes no fewer than plain `growing` and takes at most 5% longer on tasks both pass. If it misses that, the piece added last is taken out and it runs again.
 - Afterwards the desktop, late-bar and robust sets, one run at a time, a cold cache, and a third set hours later on a fresh image.
 - **Only then the unseen tasks and the old holdout, once,** with `direct`, plain `growing` and the winner, 4 repeats each. Whatever comes out is reported and not tuned any more.
+
+## 69. One run at a time: the growing conversation can be much slower; old pictures dropped, text kept (E40): rule (24 December 2026, 17:39)
+
+The 8 siblings one at a time, three rounds, 24 runs a side, build 664813a, 16:39 to 17:32. Nobody of ours was on the server besides.
+
+| | direct | growing | replay | split |
+|---|---:|---:|---:|---:|
+| Passed of 24 | 23 | 23 | 24 | 24 |
+| Time on tasks both pass, against direct | 26.3 s | **49% longer** (range 21 to 81%) | 18% shorter (7 to 27%) | 26% longer (4 to 52%) |
+| Median call | 2.3 s | 3.4 s | 1.9 s | 2.9 s |
+| Slowest 5% of calls from | 5.3 s | **16.4 s** | 4.8 s | 7.6 s |
+
+**This contradicts sections 45 and 65, where `growing` was shorter.** Looked at call by call: in some stretches of a few minutes a call got slower with every picture in the conversation, from 3 to 13 and once to 26 seconds, and was back at 3 after a fresh start, although nearly the whole prompt came from the cache. In other stretches the length made no difference. In 20-minute steps over the whole day, up to 16:40 there was not one such stretch.
+
+**What it is not:** the way to the server. The same request with a model name that does not exist is refused without any computing. That took 0.3 s with 8 pictures and 0.8 s with 40. **What it is:** the server's work on the pictures. With room for one single token and everything in the cache, 8 pictures took 1.9 s, 20 took 5.5 s and 40 took 16 to 19 s (5 rounds, script `evals/offline/upload_time.py`). Why only at times is unknown; probably others were using it.
+
+**What follows.** Pictures in the prompt are a risk we do not control, and the bigger the memory, the bigger the risk. The good results with 40 pictures (section 65) come from a quiet time. From now on every memory setting is also measured one run at a time.
+
+**E40, rule before its first run.** The conversation keeps all its text, but holds at most 4 pictures; at the limit all but the newest are taken out. Beside `growing` with 8, 20 and 40 pictures, same tasks as E34b (114 runs a side), then the siblings one at a time, three rounds, with `direct`. **Kept** in place of 8 pictures when it passes no more than 2 of 114 fewer and is at least 5% shorter on tasks both pass, or passes at least 4 more of 66 hard and long ones and takes at most 5% longer. In both cases it must not be longer than `growing` with 8 when running alone.
+**Also for E34b:** 20 or 40 pictures are only kept when they take at most 5% longer than 8 when running alone as well.
