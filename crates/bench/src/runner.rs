@@ -113,6 +113,9 @@ async fn attempt(
         inner: Arc::clone(&recorder),
         save_frames,
     };
+    // The recipient look is optional: it asks only when the check is on
+    // and the config names a decider.
+    let recipient_decider = recipient_look_decider(config, Arc::clone(&planner))?;
     let mut engine = Engine::new(
         Arc::clone(&backend),
         build_policy_for_scenario(
@@ -124,7 +127,8 @@ async fn attempt(
         )?,
         Arc::new(gate),
         engine_config,
-    );
+    )
+    .with_recipient_decider(recipient_decider);
 
     let (commands_tx, mut commands_rx) = mpsc::channel::<SessionCommand>(16);
     let (events, _) = broadcast::channel::<SessionEvent>(256);
@@ -288,19 +292,15 @@ async fn attempt(
             ticks: summary.ticks,
             planner_calls: summary.planner_calls,
             // The aim records (`aim_moved`, `aim_kept`) trace where the
-            // point of an action came from; they are not escalations to
-            // the planner, so the score keeps them out. The recipe hint
-            // record is not one either: the planner decides every step.
-            // The done-check records are not either: they ask the planner
-            // once more about its own done answer.
+            // point of an action came from; the recipe hint and the
+            // done-check records ask the planner once more about its own
+            // answers; the recipient look records ask the decider about
+            // one screen. None of them are escalations to the planner,
+            // so the score keeps them out (see `counts_towards_score`).
             escalations: summary
                 .escalations
                 .iter()
-                .filter(|(reason, _)| {
-                    !core_engine::is_aim_reason(reason)
-                        && !core_engine::recipe_hint::is_recipe_hint_reason(reason)
-                        && !core_engine::check_done::is_done_checked_reason(reason)
-                })
+                .filter(|(reason, _)| counts_towards_score(reason))
                 .map(|(_, count)| *count)
                 .sum(),
             // Checked above: a run with decider errors never reaches here.
@@ -438,6 +438,34 @@ fn aim_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Ar
     Ok(Some(decider_from_config(config, planner).map_err(
         |error| anyhow!("could not build the decider client: {error}"),
     )?))
+}
+
+/// The decider the recipient look asks when `[engine] check_recipient`
+/// is on and the config gives it one; `None` otherwise, which keeps
+/// every Enter and Tab as today.
+fn recipient_look_decider(
+    config: &Config,
+    planner: Arc<dyn ChatModel>,
+) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.check_recipient || config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    Ok(Some(decider_from_config(config, planner).map_err(
+        |error| anyhow!("could not build the decider client: {error}"),
+    )?))
+}
+
+/// Whether an escalation reason counts towards the score. The aim
+/// records trace where the point of an action came from; the recipe hint
+/// and done-check records ask the planner once more about its own
+/// answers; the recipient look records ask the decider about one screen.
+/// None of them are escalations to the planner, so the score keeps them
+/// out; a real refusal, like `bare_recipient`, counts.
+fn counts_towards_score(reason: &str) -> bool {
+    !core_engine::is_aim_reason(reason)
+        && !core_engine::recipe_hint::is_recipe_hint_reason(reason)
+        && !core_engine::check_done::is_done_checked_reason(reason)
+        && !core_engine::recipient::is_recipient_look_reason(reason)
 }
 
 fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<Recipe>> {

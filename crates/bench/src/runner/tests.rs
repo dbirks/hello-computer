@@ -12,8 +12,8 @@ use tokio::sync::{broadcast, mpsc};
 
 use super::{
     FailureClass, UserPlan, build_policy, build_policy_for_scenario, classify_reason,
-    count_escalations, growing_recipe_hint, play_user, selected_policy, shard_filter,
-    unit_in_shard,
+    count_escalations, counts_towards_score, growing_recipe_hint, play_user,
+    recipient_look_decider, selected_policy, shard_filter, unit_in_shard,
 };
 
 /// A minimal recipe JSON, for the lookup tests below.
@@ -454,4 +454,44 @@ async fn confirmations_follow_the_scenario_policy() {
         })
         .unwrap();
     assert_eq!(handle.await.unwrap(), 0);
+}
+
+#[test]
+fn the_score_keeps_the_optional_records_out() {
+    // A refused send is a real escalation and counts.
+    assert!(counts_towards_score("bare_recipient"));
+    // The aim, recipe hint, done-check and recipient look records each
+    // trace one question about a screen or an answer; none of them is an
+    // escalation to the planner, so the score keeps them out.
+    assert!(!counts_towards_score("aim_moved (12)"));
+    assert!(!counts_towards_score("aim_kept (decider_error)"));
+    assert!(!counts_towards_score("recipe_hint (3 steps)"));
+    assert!(!counts_towards_score("done_checked (confirmed)"));
+    assert!(!counts_towards_score("recipient_look (list)"));
+    assert!(!counts_towards_score("recipient_look (no list)"));
+    assert!(!counts_towards_score("recipient_look (error)"));
+}
+
+#[test]
+fn the_recipient_look_gets_a_decider_only_with_the_check_and_one() {
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    // The check off: no decider, however the [decider] section reads.
+    let mut config = Config::default();
+    config.decider.kind = DeciderKind::Valen;
+    assert!(
+        recipient_look_decider(&config, Arc::clone(&planner))
+            .unwrap()
+            .is_none()
+    );
+    // The check on without a decider: still none.
+    config.engine.check_recipient = true;
+    config.decider.kind = DeciderKind::Off;
+    assert!(
+        recipient_look_decider(&config, Arc::clone(&planner))
+            .unwrap()
+            .is_none()
+    );
+    // The check on with a decider: the engine gets one.
+    config.decider.kind = DeciderKind::Valen;
+    assert!(recipient_look_decider(&config, planner).unwrap().is_some());
 }

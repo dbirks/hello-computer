@@ -13,6 +13,9 @@ pub(crate) mod goal_now;
 mod head_start;
 mod look_again;
 mod progress;
+/// The recipient look: one question to the decider before a bare Enter
+/// or Tab on an open name; see the module for the rules.
+mod recipient_look;
 mod record;
 /// The type-at-cursor safety net: a replace-fill that follows a selection
 /// types over it instead of selecting everything.
@@ -26,12 +29,12 @@ use std::{fmt, sync::Arc, time::Instant as StdInstant};
 
 pub use agent_types::config::EngineConfig;
 use agent_types::{
-    DesktopBackend, Frame, Recorder, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent,
-    TraceEvent,
+    Decider, DesktopBackend, Frame, Recorder, SessionCommand, SessionEvent, SessionStatus,
+    TakeoverEvent, TraceEvent,
 };
 use tokio::sync::{broadcast, mpsc};
 
-use crate::recipient::{BARE_RECIPIENT, SendCheck, not_sent_line};
+use crate::recipient::{BARE_RECIPIENT, SendCheck, refusal_line};
 use crate::{
     policy::{Policy, Step, action_label, action_point},
     safety::is_risky,
@@ -49,6 +52,10 @@ pub struct Engine {
     policy: Box<dyn Policy>,
     recorder: Arc<dyn Recorder>,
     config: EngineConfig,
+    /// The decider the recipient look asks when the engine is about to
+    /// press Enter or Tab on a bare name. Without one, or with
+    /// `[engine] check_recipient` off, every press runs as today.
+    recipient_decider: Option<Arc<dyn Decider>>,
 }
 
 impl fmt::Debug for Engine {
@@ -73,7 +80,20 @@ impl Engine {
             policy,
             recorder,
             config,
+            recipient_decider: None,
         }
+    }
+
+    /// Gives the engine the decider the recipient look asks: with
+    /// `[engine] check_recipient` on and a bare name open, a press of
+    /// Enter or Tab asks the decider whether a list of suggested
+    /// contacts is open, and a name with no list stays open so the next
+    /// send is refused. Without this call, or with the check off, every
+    /// press resolves the name as today.
+    #[must_use]
+    pub fn with_recipient_decider(mut self, decider: Option<Arc<dyn Decider>>) -> Self {
+        self.recipient_decider = decider;
+        self
     }
 
     /// Runs one goal to a terminal status.
@@ -200,6 +220,11 @@ impl Engine {
                 }
             };
 
+            // The picture the decision was made on: the recipient look
+            // asks on this one even when a confirmation later replaces
+            // `frame` with a fresh picture.
+            let decision_frame = frame.clone();
+
             // The step ends the run, or carries the action to take.
             let (mut action, target, note, mut risk, mut why_risky) = match step {
                 Step::Done { message } => {
@@ -247,8 +272,11 @@ impl Engine {
             if state.check_recipient {
                 match state.recipient.send_check(&action, &target) {
                     SendCheck::Run => {}
-                    SendCheck::Refuse { recipient } => {
-                        push_ledger(&mut state, not_sent_line(&recipient), io);
+                    SendCheck::Refuse {
+                        recipient,
+                        stayed_open,
+                    } => {
+                        push_ledger(&mut state, refusal_line(&recipient, stayed_open), io);
                         io.trace(TraceEvent::Escalation {
                             tick: state.tick,
                             reason: BARE_RECIPIENT.into(),
@@ -257,9 +285,12 @@ impl Engine {
                         self.policy.action_not_run();
                         continue;
                     }
-                    SendCheck::AskUser { recipient } => {
+                    SendCheck::AskUser {
+                        recipient,
+                        stayed_open,
+                    } => {
                         risk = true;
-                        let reason = not_sent_line(&recipient);
+                        let reason = refusal_line(&recipient, stayed_open);
                         why_risky = if why_risky.trim().is_empty() {
                             reason
                         } else {
@@ -346,6 +377,24 @@ impl Engine {
                 format!("{} {}", action_label(&action), target),
                 action_point(&action),
             );
+
+            // The recipient look: a bare Enter or Tab about to press onto
+            // an open name asks the decider, on the picture the decision
+            // was made on, whether a list of suggested contacts is open.
+            // A list, an error or no answer resolves the name as today;
+            // no list keeps it open, so the next send is refused with the
+            // line for it. The look never fails the run.
+            if state.check_recipient
+                && recipient_look::is_bare_enter_or_tab(&action)
+                && let Some(decider) = self.recipient_decider.as_deref()
+                && let Some(open) = state.recipient.open()
+            {
+                let name = open.to_owned();
+                let keep =
+                    recipient_look::look(decider, io, state.tick, &decision_frame, &name).await;
+                state.recipient.keep_open_on_press(keep);
+            }
+
             let started = StdInstant::now();
             let outcome =
                 match perform_action(&self.backend, &action, commands, io, takeover, &mut state)

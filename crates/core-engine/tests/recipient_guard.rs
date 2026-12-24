@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used)]
 
 use agent_types::{Action, MouseButton, NormPoint};
-use core_engine::recipient::{RecipientGuard, SendCheck, not_sent_line};
+use core_engine::recipient::{
+    RecipientGuard, SendCheck, not_sent_line, not_sent_line_stayed_open, refusal_line,
+};
 
 /// The recipient text the tests type: never a person's name, only the
 /// agent's own words read off a field.
@@ -94,6 +96,7 @@ fn the_budget_is_two_refusals_then_the_user_and_it_is_per_text() {
     );
     let refused = SendCheck::Refuse {
         recipient: NAME.into(),
+        stayed_open: false,
     };
     assert_eq!(guard.send_check(&click_action(), "Send button"), refused);
     // Retyping the same text keeps the spent refusal.
@@ -102,7 +105,8 @@ fn the_budget_is_two_refusals_then_the_user_and_it_is_per_text() {
     assert_eq!(
         guard.send_check(&click_action(), "Send button"),
         SendCheck::AskUser {
-            recipient: NAME.into()
+            recipient: NAME.into(),
+            stayed_open: false,
         }
     );
     // ctrl+Enter is a send, and a different text starts a fresh budget.
@@ -116,7 +120,8 @@ fn the_budget_is_two_refusals_then_the_user_and_it_is_per_text() {
     assert_eq!(
         guard.send_check(&click_action(), "Send button"),
         SendCheck::Refuse {
-            recipient: "design team".into()
+            recipient: "design team".into(),
+            stayed_open: false,
         }
     );
 }
@@ -128,4 +133,76 @@ fn the_refusal_line_reads_exactly_right() {
         "Not sent yet: the recipient \"the team\" is only a name. \
          Pick the suggestion or type the full address, then send."
     );
+    // The line for a name an Enter left open: no suggestion to pick.
+    assert_eq!(
+        not_sent_line_stayed_open(NAME),
+        "Not sent yet: the recipient \"the team\" is only a name without an address. \
+         Remove it and pick a contact or type the full address. \
+         If no address is known, ask the user."
+    );
+    // The selector picks the plain line, and the stayed-open one.
+    assert_eq!(refusal_line(NAME, false), not_sent_line(NAME));
+    assert_eq!(refusal_line(NAME, true), not_sent_line_stayed_open(NAME));
+}
+
+#[test]
+fn a_press_the_look_kept_stays_open_and_carries_the_stayed_open_mark() {
+    let mut guard = RecipientGuard::default();
+    guard.observe(&typed_action(NAME, false), "To field");
+    // The engine asked just before this press and saw no list: the name
+    // stays open, and the refusal that follows carries the mark.
+    guard.keep_open_on_press(true);
+    guard.observe(&press_action("enter"), "To field");
+    assert_eq!(guard.open(), Some(NAME));
+    assert_eq!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::Refuse {
+            recipient: NAME.into(),
+            stayed_open: true,
+        }
+    );
+    // Without the mark the same press resolves the name as today.
+    let mut guard = RecipientGuard::default();
+    guard.observe(&typed_action(NAME, false), "To field");
+    guard.observe(&press_action("enter"), "To field");
+    assert_eq!(guard.open(), None);
+}
+
+#[test]
+fn the_chip_remove_button_closes_the_name() {
+    for target in [
+        "Remove the team",
+        "Delete the team chip",
+        "Clear team recipient",
+    ] {
+        let mut guard = RecipientGuard::default();
+        guard.observe(&typed_action(NAME, false), "To field");
+        guard.observe(&click_action(), target);
+        assert_eq!(guard.open(), None, "{target}");
+    }
+    // A remove word without the open name leaves the name open, also when
+    // the target is somebody else's chip.
+    for target in [
+        "Remove subject button",
+        "Clear",
+        "Delete message",
+        "Remove Jordan Blake recipient",
+    ] {
+        let mut guard = RecipientGuard::default();
+        guard.observe(&typed_action(NAME, false), "To field");
+        guard.observe(&click_action(), target);
+        assert_eq!(guard.open(), Some(NAME), "{target}");
+    }
+}
+
+#[test]
+fn a_look_for_a_press_that_never_ran_does_not_decide_the_next_one() {
+    let mut guard = RecipientGuard::default();
+    guard.observe(&typed_action(NAME, false), "To field");
+    // No list, but the press did not run: the guard never observed it.
+    guard.keep_open_on_press(true);
+    // The next look sees a list, so this press resolves the name.
+    guard.keep_open_on_press(false);
+    guard.observe(&press_action("enter"), "To field");
+    assert_eq!(guard.open(), None);
 }

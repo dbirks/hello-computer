@@ -224,7 +224,11 @@ pub struct EngineConfig {
     /// proposes for the third time from a screen that looks like the screen
     /// an earlier copy of the action ran on. Off by default.
     pub refuse_repeats: bool,
-    /// Refuse sends to a bare recipient name until it is resolved.
+    /// Refuse sends to a bare recipient name until it is resolved. With
+    /// the option on and a `[decider]` configured, the engine also asks
+    /// the decider before an Enter or Tab on an open name whether a list
+    /// of suggested contacts is open; a name with no list stays open, so
+    /// the next send is refused.
     pub check_recipient: bool,
     /// When true, the replay policy fits a saved recipe with a short
     /// change-only planner answer, reuses the recipe as it is when the goal

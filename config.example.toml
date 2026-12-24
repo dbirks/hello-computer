@@ -60,6 +60,11 @@ head_start_ms = 120
 # for the third time from a screen that looks like the screen an earlier copy
 # of the action ran on. ENGINE_REFUSE_REPEATS sets this too.
 refuse_repeats = false
+# When true, sends to a bare recipient name are refused until it is
+# resolved. With the option on and a [decider] above, the engine also asks
+# the decider before an Enter or Tab on an open name whether a list of
+# suggested contacts is open; a name with no list stays open, so the next
+# send is refused. ENGINE_CHECK_RECIPIENT sets this too.
 check_recipient = false
 # When true, the replay policy fits a saved recipe with a short change-only
 # planner answer, skips the call when the goal did not change, and runs

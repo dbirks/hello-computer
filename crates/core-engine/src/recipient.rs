@@ -6,6 +6,11 @@
 //! off), which the `ENGINE_CHECK_RECIPIENT` environment variable can
 //! override. A person's name never appears here: the recipient text is
 //! the agent's own, read off the field at run time.
+//!
+//! The look reasons also live here: when the engine is about to press
+//! Enter or Tab on an open name it asks the decider whether a suggestion
+//! list is open (see `engine/recipient_look.rs`), and the reasons of
+//! that ask carry the [`LOOK_REASON_PREFIX`] below.
 
 use agent_types::{Action, Key, Modifier};
 
@@ -15,6 +20,11 @@ pub const BARE_RECIPIENT: &str = "bare_recipient";
 /// Sends refused for one recipient text before the next goes to the
 /// user: never block forever, two refusals, then the user decides.
 const MAX_REFUSALS: u32 = 2;
+
+/// Every reason the recipient look records starts with this prefix;
+/// the bench reads it through [`is_recipient_look_reason`] to keep the
+/// records out of the escalation score.
+const LOOK_REASON_PREFIX: &str = "recipient_look";
 
 /// Whole words that mark a target as a recipient field; the phrase
 /// "to field" and the colon word "to:" are checked separately.
@@ -40,6 +50,11 @@ const SUGGESTION_WORDS: &[&str] = &[
     "results",
 ];
 
+/// Click targets that mean the chip's remove button: the word is only
+/// one half of the check; the target must also name the open name (see
+/// [`RecipientGuard::click_closes`]).
+const REMOVE_WORDS: &[&str] = &["remove", "delete", "clear"];
+
 /// The one plain line the history gets when a send is refused.
 #[must_use]
 pub fn not_sent_line(recipient: &str) -> String {
@@ -49,6 +64,44 @@ pub fn not_sent_line(recipient: &str) -> String {
     )
 }
 
+/// The line for a name that stayed open after an Enter the look saw no
+/// suggestion list on: there was nothing to pick, so the advice names
+/// the removal and asks for an address.
+#[must_use]
+pub fn not_sent_line_stayed_open(recipient: &str) -> String {
+    format!(
+        "Not sent yet: the recipient \"{recipient}\" is only a name without an address. \
+         Remove it and pick a contact or type the full address. \
+         If no address is known, ask the user."
+    )
+}
+
+/// The refusal line for one recipient text: the plain line, or the
+/// stayed-open line for a name an Enter left open.
+#[must_use]
+pub fn refusal_line(recipient: &str, stayed_open: bool) -> String {
+    if stayed_open {
+        not_sent_line_stayed_open(recipient)
+    } else {
+        not_sent_line(recipient)
+    }
+}
+
+/// One reason the recipient look records: `recipient_look (list)`,
+/// `recipient_look (no list)` or `recipient_look (error)`.
+#[must_use]
+pub fn look_reason(detail: &str) -> String {
+    format!("{LOOK_REASON_PREFIX} ({detail})")
+}
+
+/// True for the reasons the recipient look records. They say what the
+/// decider saw on one screen; they are not an escalation to the
+/// planner, so the bench keeps them out of the escalation score.
+#[must_use]
+pub fn is_recipient_look_reason(reason: &str) -> bool {
+    reason.starts_with(LOOK_REASON_PREFIX)
+}
+
 /// A recipient field holding a bare name: no '@', at least one letter,
 /// typed without submit, and not resolved yet.
 #[derive(Debug)]
@@ -56,6 +109,10 @@ struct OpenRecipient {
     text: String,
     /// Sends already refused for this exact text.
     refusals: u32,
+    /// Set when an Enter or Tab left the name open because the look saw
+    /// no suggestion list: the refusal line then says there is no
+    /// address, because there was nothing to pick.
+    stayed_open: bool,
 }
 
 /// What the engine does with an action it is about to run.
@@ -64,16 +121,28 @@ pub enum SendCheck {
     /// Not a send, or no bare recipient is open: run the action.
     Run,
     /// A send while the recipient is open: refuse it, twice per text.
-    Refuse { recipient: String },
+    Refuse {
+        recipient: String,
+        /// Whether an Enter had left the name open: the refusal line
+        /// then says there is no address.
+        stayed_open: bool,
+    },
     /// The third send for the same recipient: run it, but as a risky
     /// action carrying the reason, through the confirmation.
-    AskUser { recipient: String },
+    AskUser {
+        recipient: String,
+        /// Whether an Enter had left the name open.
+        stayed_open: bool,
+    },
 }
 
 /// The bare-recipient check's state, fed every action that really ran.
 #[derive(Debug, Default)]
 pub struct RecipientGuard {
     open: Option<OpenRecipient>,
+    /// Set by the engine when the look just before a press saw no list:
+    /// that one press keeps the open name instead of resolving it.
+    keep_on_press: bool,
 }
 
 impl RecipientGuard {
@@ -83,9 +152,20 @@ impl RecipientGuard {
             Action::Type { text } => self.field_typed(text, target, false),
             Action::Fill { text, submit, .. } => self.field_typed(text, target, *submit),
             Action::Press { combo } => {
-                // Enter or Tab resolve the field, wherever they land.
+                // Enter or Tab resolve the field, wherever they land —
+                // unless the engine asked the decider just before this
+                // press and no suggestion list is open: the name then
+                // stays open, and the next send is refused with the
+                // stayed-open line.
                 if matches!(combo.key, Key::Enter | Key::Tab) {
-                    self.open = None;
+                    if self.keep_on_press {
+                        self.keep_on_press = false;
+                        if let Some(open) = &mut self.open {
+                            open.stayed_open = true;
+                        }
+                    } else {
+                        self.open = None;
+                    }
                 }
             }
             Action::Click { .. } => {
@@ -118,14 +198,26 @@ impl RecipientGuard {
         open.refusals += 1;
         if open.refusals <= MAX_REFUSALS {
             let recipient = open.text.clone();
+            let stayed_open = open.stayed_open;
             self.open = Some(open);
-            return SendCheck::Refuse { recipient };
+            return SendCheck::Refuse {
+                recipient,
+                stayed_open,
+            };
         }
         // The user has made the call; the check stands down so the engine
         // can never wedge on this recipient.
         SendCheck::AskUser {
             recipient: open.text.clone(),
+            stayed_open: open.stayed_open,
         }
+    }
+
+    /// Says whether the next Enter or Tab press keeps the open name. The
+    /// engine sets this after every look, just before the press, so the
+    /// answer for a press that never ran cannot decide a later one.
+    pub fn keep_open_on_press(&mut self, keep: bool) {
+        self.keep_on_press = keep;
     }
 
     /// A type or fill into a recipient field: an address refills it and a
@@ -138,26 +230,29 @@ impl RecipientGuard {
         if submit || text.contains('@') {
             self.open = None;
         } else if text.chars().any(|ch| ch.is_alphabetic()) {
-            // Retyping the same text keeps the spent refusals; any other
-            // text starts a fresh budget.
-            let refusals = self
+            // Retyping the same text keeps the spent refusals and the
+            // stayed-open mark; any other text starts a fresh budget.
+            let (refusals, stayed_open) = self
                 .open
                 .as_ref()
                 .filter(|open| open.text == text)
-                .map_or(0, |open| open.refusals);
+                .map_or((0, false), |open| (open.refusals, open.stayed_open));
             self.open = Some(OpenRecipient {
                 text: text.to_owned(),
                 refusals,
+                stayed_open,
             });
         }
     }
 
     /// A click resolves a bare name when its target names a suggestion,
-    /// or shows one of the typed words beside an '@', like a chip with a
-    /// name next to its address.
+    /// when it removes the chip of the open name, or when it shows one
+    /// of the typed words beside an '@', like a chip with a name next to
+    /// its address.
     fn click_closes(&self, target: &str) -> bool {
         let lower = target.to_lowercase();
-        if words(&lower)
+        let clicked = words(&lower);
+        if clicked
             .iter()
             .any(|word| SUGGESTION_WORDS.contains(&word.as_str()))
         {
@@ -166,10 +261,20 @@ impl RecipientGuard {
         let Some(open) = self.open.as_ref() else {
             return false;
         };
+        // The chip's remove button closes the name when the target says
+        // remove, delete or clear beside the typed name. The word
+        // "recipient" alone is not enough: "Remove Jordan recipient"
+        // takes away somebody else and leaves this name in the field.
+        if clicked
+            .iter()
+            .any(|word| REMOVE_WORDS.contains(&word.as_str()))
+            && words(&open.text).iter().any(|word| clicked.contains(word))
+        {
+            return true;
+        }
         if !lower.contains('@') {
             return false;
         }
-        let clicked = words(&lower);
         words(&open.text).iter().any(|word| clicked.contains(word))
     }
 }

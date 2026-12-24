@@ -26,6 +26,9 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     // (split with no decider, or an unusable [planner]) must fail with one
     // clear sentence, before the portal dialog opens or the mouse moves.
     let policy = build_policy(config)?;
+    // The recipient look is optional: it asks only when the check is on
+    // and the config names a decider.
+    let recipient_decider = recipient_look_decider(config)?;
     // The connect runs on a plain thread (see `connect_backend`); awaiting
     // it here keeps the run's own task free while the portal consent dialog
     // is open.
@@ -44,7 +47,8 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     // The engine reads its planner effort from the config's normal effort.
     let mut engine_config = config.engine.clone();
     engine_config.effort = config.planner.effort;
-    let mut engine = Engine::new(backend, policy, recorder.clone(), engine_config);
+    let mut engine = Engine::new(backend, policy, recorder.clone(), engine_config)
+        .with_recipient_decider(recipient_decider);
     let (command_tx, mut command_rx) = mpsc::channel(16);
     let events = broadcast::channel(64).0;
     let mut statuses = events.subscribe();
@@ -191,6 +195,28 @@ fn valen_aim_decider(
         return Ok(None);
     }
     decider_from_config(config, Arc::clone(planner))
+        .map(Some)
+        .map_err(|error| {
+            anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
+        })
+}
+
+/// The decider the recipient look asks when `[engine] check_recipient` is
+/// on and the config gives one; `None` otherwise, which keeps every
+/// Enter and Tab as today. The service run uses the same function, so
+/// both entry points decide the same way.
+pub(crate) fn recipient_look_decider(config: &Config) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.check_recipient || config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    let planner: Arc<dyn ChatModel> = Arc::new(
+        ChatClient::new(&config.planner).map_err(|error| {
+            anyhow!(
+                "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
+            )
+        })?,
+    );
+    decider_from_config(config, planner)
         .map(Some)
         .map_err(|error| {
             anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
