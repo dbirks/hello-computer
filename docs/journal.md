@@ -250,3 +250,20 @@ Also: one Qwen4 worker used up its output limit on planning and wrote no code in
 The final voice test failed: the models were faster than in the afternoon, and the mail was sent before the spoken correction began. The test was wrong, but it showed a real fault. A correction spoken just after a task started a run whose whole goal was "make it Alex Moreno instead".
 
 It took three rounds with one worker. Unit tests passed after the first, and each live run found the next problem: corrections given during the task were forgotten, the voice model called the correction a new task, and the agent changed the recipient but did not send. It now works in 4 of 5 live tries.
+
+## 24 December, night: four new designs built and tried once (01:20 to 02:00)
+
+**Who did what.** Mistral wrote E1 (saved steps), E3 (Valen drives) and E2 (small loops); Qwen4 wrote E12 (refuse circles) and the 14 unseen tasks. E3 took 15 minutes and E2 18. The unseen tasks took 32. The orchestrator reviewed the diffs, merged three branches by hand and ran all tests on the result.
+
+**One trial run per design on the 8 sibling tasks, only to find bugs:**
+
+| Design | Passed | Mean time | What went wrong |
+|---|---|---|---|
+| direct | 8 of 8 | 25 s | - |
+| growing | 8 of 8 | 27 s | 63% of the prompt came from the cache, and calls were not faster |
+| replay | 7 of 8 | 22 s | The recipe had no step for a colour that was preselected in the old run |
+| delegate | 8 of 8 | 41 s | Writing the plan took 6 to 12 s, and options were blocked that nobody had tried |
+
+One run per task says nothing about which is better. It did show four faults in replay and seven in delegate, all in our code. All tests with fake models had passed before.
+
+**Orchestrator mistakes.** I published a wrong reason for dropping the email check: two labels were wrong and I had tried only low limits. Corrected in DECISIONS.md, section 23. I also committed E3 to its branch on the worker's test report alone, and ran the tests only after the merge. And the first version of the scoring script gave Valen's steps to Mistral; that would have sunk E3 for the wrong reason.
