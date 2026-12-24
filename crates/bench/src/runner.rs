@@ -15,8 +15,8 @@ use agent_types::{
 use anyhow::{Context, Result, anyhow, bail};
 use core_engine::replay::Recipe;
 use core_engine::{
-    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, Policy, ReplayPolicy,
-    SplitConfig, SplitPolicy,
+    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, LoopsConfig, LoopsPolicy,
+    Policy, ReplayPolicy, SplitConfig, SplitPolicy,
 };
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
@@ -337,6 +337,15 @@ fn build_policy_for_scenario(
                 Arc::clone(planner),
                 decider,
                 DelegateConfig::default(),
+            )))
+        }
+        EnginePolicy::Loops => {
+            let decider = decider_from_config(config, Arc::clone(planner))
+                .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
+            Ok(Box::new(LoopsPolicy::new(
+                Arc::clone(planner),
+                decider,
+                LoopsConfig::default(),
             )))
         }
     }
@@ -733,7 +742,7 @@ fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
 pub(crate) fn needs_decider(policy: EnginePolicy) -> bool {
     matches!(
         policy,
-        EnginePolicy::Split | EnginePolicy::Replay | EnginePolicy::Delegate
+        EnginePolicy::Split | EnginePolicy::Replay | EnginePolicy::Delegate | EnginePolicy::Loops
     )
 }
 
@@ -746,8 +755,11 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         Some("growing") => Ok(EnginePolicy::Growing),
         Some("replay") => Ok(EnginePolicy::Replay),
         Some("delegate") => Ok(EnginePolicy::Delegate),
+        Some("loops") => Ok(EnginePolicy::Loops),
         Some(other) => {
-            bail!("unknown policy {other:?}; expected direct, split, growing, replay or delegate")
+            bail!(
+                "unknown policy {other:?}; expected direct, split, growing, replay, delegate or loops"
+            )
         }
     }
 }
@@ -914,6 +926,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
         EnginePolicy::Replay => core_engine::replay::REPLAY_SYSTEM_PROMPT,
         EnginePolicy::Delegate => core_engine::delegate::SYSTEM_PROMPT,
+        EnginePolicy::Loops => core_engine::loops::LOOPS_SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {

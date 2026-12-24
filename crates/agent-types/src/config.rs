@@ -165,6 +165,8 @@ pub enum EnginePolicy {
     Replay,
     /// A planner contract that a fast decider executes in short stretches.
     Delegate,
+    /// Small planner-selected loops checked one action at a time.
+    Loops,
 }
 
 impl EnginePolicy {
@@ -177,6 +179,7 @@ impl EnginePolicy {
             Self::Growing => "growing",
             Self::Replay => "replay",
             Self::Delegate => "delegate",
+            Self::Loops => "loops",
         }
     }
 }
@@ -184,7 +187,7 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct", "split", "growing", "replay" or "delegate".
+    /// Which policy runs: "direct", "split", "growing", "replay", "delegate" or "loops".
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
     pub max_images: usize,
@@ -293,6 +296,7 @@ impl Config {
                 "growing" => EnginePolicy::Growing,
                 "replay" => EnginePolicy::Replay,
                 "delegate" => EnginePolicy::Delegate,
+                "loops" => EnginePolicy::Loops,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -350,6 +354,7 @@ mod tests {
         assert_eq!(EnginePolicy::Split.as_str(), "split");
         assert_eq!(EnginePolicy::Growing.as_str(), "growing");
         assert_eq!(EnginePolicy::Replay.as_str(), "replay");
+        assert_eq!(EnginePolicy::Loops.as_str(), "loops");
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
         let growing: EngineConfig = toml::from_str("policy = 'growing'").unwrap();
