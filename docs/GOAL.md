@@ -40,17 +40,19 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 | E0 | 12 or more new, harder unseen tasks, including slow pages and moved buttons | The current tasks are nearly used up, and the sites are too tidy | - | to do |
 | E9 | Repeat chains against `direct` with the timing fix, plus a speed run one at a time | The published 88 against 77 was partly unfair | - | to do |
 | **A** | **Chains that cost Mistral no extra writing** | | | |
-| E1 | **Saved steps.** Keep the steps of a successful run. Next time Valen checks and finds each one, and Mistral steps in only when a check fails | No plan to write: about 1 s a step instead of 3 (estimate) | Valen does under half the steps, or it saves under 25% of the time, or it passes fewer tasks | to do |
+| E1 | **Saved steps.** Keep the steps of a successful run. Next time Valen checks and finds each one, and Mistral steps in only when a check fails | No plan to write: about 1 s a step instead of 3 (estimate). A related system reports 3.2x lower latency ([ActionEngine](https://arxiv.org/abs/2602.20502)) | Valen does under half the steps, or it saves under 25% of the time, or it passes fewer tasks | being built |
 | E2 | **Small loops owned by code.** Mistral gives one instruction; code and Valen loop: fill the visible fields, scroll until X shows and click it, close popups, wait until Y | Works on tasks never seen before | Under 15% faster, or it passes fewer tasks | to do |
-| E3 | **Valen drives a stretch by itself.** Mistral gives a short subgoal and the options; Valen picks one after each screen change until it is unsure | Closest to the original idea. The first design like this failed on vague steps | After 10 trial runs, it needs Mistral on more than half the steps | to do |
+| E3 | **Valen drives a stretch by itself.** Once per task Mistral writes short subgoals, each with a visible end and the exact texts to type. Valen picks the next action from a short list of what is on the screen, until it says done or is unsure | Closest to the original idea, and published: [ScopeAct](https://arxiv.org/abs/2609.30186) reports 1.7 to 4.8x faster runs and slightly more passes. Offline, see below | After 10 trial runs, it needs Mistral on more than half the steps | being built |
+| E3b | Read the list of buttons from the accessibility tree instead of asking Mistral for it | In ScopeAct, passes fell from 96% to 58% without its list builder. We do not read the tree yet | Over 10% of visible controls are missing from the tree | after E3 |
 | E4 | **Head start.** Ask Mistral for the next step while the last action settles; Valen checks that the assumption held | Hides waiting time | Under half of the head starts are usable | to do |
 | **B** | **Making each Mistral call quicker** | | | |
-| E5 | **Growing conversation** instead of a rebuilt prompt | The cache then covers over 80% of the prompt, and the model sees its own past steps | It passes fewer tasks, or late steps are over 15% slower | to do |
+| E5 | **Growing conversation** instead of a rebuilt prompt | The cache then covers over 80% of the prompt, and the model sees its own past steps | It passes fewer tasks, or late steps are over 15% slower | being built |
 | E6 | Less hidden thinking | More than half of each answer is hidden thinking, and the server ignores every off switch we tried. Needs a server-side change | The server cannot do it | needs the server |
 | E7 | Shorter waits after a click: go on once the screen stops changing | Every action now waits about 0.5 s | It passes fewer tasks | to do |
 | E8 | **Qwen4 as the planner** | The owner asked for it. So far: 2.0 s a decision against Mistral's 1.2 to 1.5 s, and 78% against 98% of targets hit | Screened first on 6 tasks, 3 repeats | to do |
 | E8b | Qwen4 decides and Valen finds the button | Valen's aim could cover Qwen4's weak spot | As E8 | to do |
 | **C** | **Safety** | | | |
+| E11 | Compare the screen before and after each action, and ask Valen whether it did what was meant | Agents that repeat a failed step are our most common failure. Published step checkers add 5 to 7 points | On recorded runs its answer does not separate steps that worked from steps that did not | to do, offline first |
 | E10 | Valen checks the recipient, amount and item before anything is sent or bought | Wrong emails are the most harmful failure | It stops fewer than half of the known bad sends, or blocks good ones | to do |
 
 ## What we already know
@@ -58,6 +60,25 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 - Valen is reliable: a check takes 0.37 s in real runs and finds the right spot 98.7% of the time. The cost of the first chains was Mistral writing the plan: 24% fewer calls, each 29% longer, and 60% of the plans were empty.
 - Where a Mistral call goes, measured alone: about 0.5 s before the first word, then about 0.7 to 1 s of writing roughly 200 tokens. More than half of those are hidden thinking. **Caching can only shorten the first part.**
 - The server reuses a prompt when the new one continues the last one, or asks again about the same picture. Our prompt changes the picture every turn, so nothing is reused, wherever the history is placed.
+
+- **Can Valen choose the next step?** Tested offline on 70 recorded steps ([script](../evals/offline/valen_pick.py)). "Right" means the same step as the recorded run, so some of the misses may also have worked.
+
+  | What Valen was offered | Right | When at least 70% sure |
+  |---|---:|---:|
+  | About 10 steps from the whole task | 60% | 74%, on 54% of steps |
+  | About 4 steps around the current one | 73% | 91%, on 61% of steps |
+  | The same 4, counting only what can be done on this screen | **79%** | **92%, on 69% of steps** |
+
+  So Valen can drive short stretches, but not a whole task. The lists came from runs that worked, so this is a best case.
+
+## Ideas from the papers we are not trying
+
+| Idea | Why not |
+|---|---|
+| Undoing guesses on a copy of the desktop (Eidolon) | Needs a way to copy a running desktop in milliseconds |
+| Training a small model or a router | No training data to speak of, and no GPU jobs allowed |
+| Numbers drawn on the screenshot | Reported to hurt small models; plain text options do better |
+| Drafting model for faster writing on the server | Needs a change on the model server. Worth asking for together with E6 |
 
 ## Limits
 
