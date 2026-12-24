@@ -10,12 +10,13 @@ Can code run a chain of quick Valen decisions (look, check, click, check again) 
 
 All of these, shown by real command output in the conversation:
 
-1. Every experiment in the table is marked kept, not kept or dropped, with its numbers and the rule written before the run.
+1. At least 12 experiments have been scored, on live runs or offline. Every experiment in the table is marked kept, not kept or dropped, with its numbers and the rule written before the run. Ideas added after 27 December may stay "not started".
 2. At least two *different* chain designs from group A have had a fair full comparison against `direct`.
 3. Qwen4 has been scored as the planner on whole tasks, not only on finding buttons.
 4. The winner and `direct` have been scored side by side on the new unseen tasks (E0) and the old holdout.
 5. The model research in `docs/research/r2-*.md` is read, and each useful idea is in the table or rejected with a reason.
-6. `just check` passes, CI is green on `main`, and `STATUS.md` says plainly which design won, by how much, and what is still unknown.
+6. Every item under "Double-checking" is done, and its result is in `DECISIONS.md`.
+7. `just check` passes, CI is green on `main`, and `STATUS.md` says plainly which design won, by how much, and what is still unknown.
 
 "No chain design wins" is a valid result if the evidence is there. **Stop on 28 December 2026 at 01:00 EST** even if unfinished, with an honest `STATUS.md`.
 
@@ -31,6 +32,17 @@ These come from mistakes in the first round.
 - Tune on the regression tasks only. The unseen sets are scored in totals, and only for a design that already won.
 - Every 5 experiments: is this still the right approach? Ask Gemini, and log what was taken or rejected.
 
+## Double-checking
+
+The first round published three wrong conclusions. These checks are there to catch the next ones.
+
+- **A result counts only if it holds twice.** Anything kept is run again as a second fresh set. The overall winner gets a third set, hours later, on a freshly built image.
+- **Before an idea is rejected, read at least 5 of its failed runs.** Say whether the idea failed or our build of it did. A bug means fix it and run again.
+- **Someone else does the sums.** For the winner and for each group A design, a fresh agent recomputes passes and times from the raw run files, without being told our numbers. Differences are explained.
+- **Try to break the winner.** Popups, slow pages, moved buttons, corrections in the middle of a run, and a saved recipe that does not fit.
+- **Go back over the first round.** List each conclusion in `DECISIONS.md` sections 1 to 20 that rests on a shared server, one set, or the old correction timing. Repeat those that could change the outcome.
+- **Small samples are named as such.** Every published number says how many runs it comes from.
+
 ## Experiments
 
 Order: E0 and E9 first, because the others are judged with them. Then group A.
@@ -45,16 +57,22 @@ Order: E0 and E9 first, because the others are judged with them. Then group A.
 | E3 | **Valen drives a stretch by itself.** Once per task Mistral writes short subgoals, each with a visible end and the exact texts to type. Valen picks the next action from a short list of what is on the screen, until it says done or is unsure | Closest to the original idea, and published: [ScopeAct](https://arxiv.org/abs/2609.30186) reports 1.7 to 4.8x faster runs and slightly more passes. Offline, see below | After 10 trial runs, it needs Mistral on more than half the steps | being built |
 | E3b | Read the list of buttons from the accessibility tree instead of asking Mistral for it | In ScopeAct, passes fell from 96% to 58% without its list builder. We do not read the tree yet | Over 10% of visible controls are missing from the tree | after E3 |
 | E4 | **Head start.** Ask Mistral for the next step while the last action settles; Valen checks that the assumption held | Hides waiting time | Under half of the head starts are usable | to do |
+| E13 | **Two chains together:** saved steps when there is a recipe, Valen driving when there is not | Each covers what the other cannot | It is no better than the better one alone | after E1 and E3 |
+| E14 | Mistral names 3 possible next steps, Valen picks one once the screen has changed | A published version is 6.1x faster than others ([V-Droid](https://arxiv.org/abs/2503.15937)), but its picker was trained for the job. Gemini calls it a waste | Offline: the right step is among the 3 less than 90% of the time | to do, offline first |
 | **B** | **Making each Mistral call quicker** | | | |
 | E5 | **Growing conversation** instead of a rebuilt prompt | The cache then covers over 80% of the prompt, and the model sees its own past steps | It passes fewer tasks, or late steps are over 15% slower | being built |
 | E6 | Less hidden thinking | More than half of each answer is hidden thinking, and the server ignores every off switch we tried. Needs a server-side change | The server cannot do it | needs the server |
 | E7 | Shorter waits after a click: go on once the screen stops changing | Every action now waits about 0.5 s | It passes fewer tasks | to do |
 | E8 | **Qwen4 as the planner** | The owner asked for it. So far: 2.0 s a decision against Mistral's 1.2 to 1.5 s, and 78% against 98% of targets hit | Screened first on 6 tasks, 3 repeats | to do |
 | E8b | Qwen4 decides and Valen finds the button | Valen's aim could cover Qwen4's weak spot | As E8 | to do |
+| E15 | Smaller or cropped screenshots | Fewer picture tokens before the first word | It hits fewer than 97% of targets, or saves under 0.1 s a call | to do, offline first |
 | **C** | **Safety** | | | |
 | E11 | Compare the screen before and after each action, and ask Valen whether it did what was meant | Published step checkers add 5 to 7 points | On recorded runs its answer does not separate steps that worked from steps that did not | **dropped**, 24 December: 0.58 on 90 recorded steps, where 0.50 is guessing ([script](../evals/offline/valen_step_check.py)). It caught 11% of repeated steps. Looking at the misses, most of those steps did work; the plan was going in circles |
 | E12 | Notice a circle in code: same screen, same action as before. Then do not allow that action again, instead of adding a note | Going in circles is the most common failure. Two attempts with a note failed, because the model reads it and repeats anyway | It passes no more of the four tasks where circles were seen | to do |
 | E10 | Valen checks the recipient, amount and item before anything is sent or bought | Wrong emails are the most harmful failure | It stops fewer than half of the known bad sends, or blocks good ones | to do |
+| **D** | **Does it work anywhere else?** | | | |
+| E16 | Real desktop apps in the container, such as a text editor and a file manager, instead of our own web pages | Every score so far comes from four web pages we wrote ourselves | - (this is a check, not a change) | to do |
+| E17 | Long tasks of 30 to 60 steps | Every task so far ends within about 30 steps. Chains and the growing conversation should show their strengths and faults here | - (a check) | to do |
 
 ## What we already know
 
