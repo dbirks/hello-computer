@@ -28,67 +28,6 @@ fn low_confidence() -> DecisionResponse {
     )
 }
 
-fn choose_first() -> DecisionResponse {
-    decision(
-        0.0,
-        &[("0", 1.0), ("1", 0.0), ("close_popup", 0.0), ("none", 0.0)],
-        &[("v0", 1.0), ("v1", 1.0), ("v_close_popup", 1.0)],
-        &[("w0", 1.0), ("w1", 1.0), ("w_close_popup", 1.0)],
-    )
-}
-
-fn valid_first() -> DecisionResponse {
-    decision(
-        0.0,
-        &[("0", 1.0), ("1", 0.0), ("close_popup", 0.0), ("none", 0.0)],
-        &[("v0", 1.0), ("v1", 1.0), ("v_close_popup", 1.0)],
-        &[("w0", 1.0), ("w1", 1.0), ("w_close_popup", 1.0)],
-    )
-}
-
-#[tokio::test]
-async fn two_rescues_in_a_row_ask_for_a_new_contract() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        two_actions(),
-        direct_answer("click", "first rescue", ""),
-        contract(vec![subgoal(
-            "fresh objective",
-            "fresh condition",
-            vec![contract_action("click", "fresh control", "", false)],
-        )]),
-    ]));
-    let decider = Arc::new(ScriptedDecider::new(vec![
-        low_confidence(),
-        choose_first(),
-        valid_first(),
-    ]));
-    let mut policy =
-        DelegatePolicy::new(planner.clone(), decider.clone(), DelegateConfig::default());
-    let recorder = FakeRecorder::default();
-    let ledger = Ledger::new();
-    let frame = frame(0);
-    let first = policy
-        .next_step(ctx(&ledger, &frame, 1, None), &recorder)
-        .await
-        .unwrap();
-    assert_eq!(target(&first), "first rescue");
-    let second = policy
-        .next_step(ctx(&ledger, &frame, 2, None), &recorder)
-        .await
-        .unwrap();
-    assert_eq!(target(&second), "fresh control");
-    assert_eq!(planner.requests().len(), 3);
-    let reasons = escalations(&recorder);
-    assert_eq!(
-        reasons
-            .iter()
-            .filter(|reason| *reason == "new_contract")
-            .count(),
-        2
-    );
-    assert!(reasons.contains(&"repeat_option".into()));
-}
-
 #[tokio::test]
 async fn none_wins_and_returns_control_to_the_planner() {
     let planner = Arc::new(FakeChatModel::from_json(vec![
@@ -152,9 +91,13 @@ async fn the_contract_limit_leaves_direct_policy_in_control() {
         direct_answer("click", "direct to end", ""),
         direct_answer("done", "", "direct review"),
     ]));
-    let decider = Arc::new(ScriptedDecider::new(vec![low_confidence(), choose_first()]));
+    let decider = Arc::new(ScriptedDecider::new(vec![
+        low_confidence(),
+        low_confidence(),
+    ]));
     let config = DelegateConfig {
         max_contracts: 1,
+        max_consecutive_rescues: 1,
         ..DelegateConfig::default()
     };
     let mut policy = DelegatePolicy::new(planner.clone(), decider.clone(), config);

@@ -67,18 +67,16 @@ async fn a_correction_restates_the_goal_and_replaces_the_contract() {
 }
 
 #[tokio::test]
-async fn wait_is_an_executable_contract_action() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![contract(vec![subgoal(
-        "wait objective",
-        "wait condition",
-        vec![contract_action("wait", "", "", false)],
-    )])]));
-    let decider = Arc::new(ScriptedDecider::new(vec![decision(
-        0.0,
-        &[("0", 1.0), ("close_popup", 0.0), ("none", 0.0)],
-        &[("v0", 1.0), ("v_close_popup", 1.0)],
-        &[("w_close_popup", 1.0)],
-    )]));
+async fn wait_is_skipped_and_an_unusable_contract_uses_direct() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        contract(vec![subgoal(
+            "wait objective",
+            "wait condition",
+            vec![contract_action("wait", "page", "", false)],
+        )]),
+        direct_answer("click", "direct fallback", ""),
+    ]));
+    let decider = Arc::new(ScriptedDecider::new(Vec::new()));
     let mut policy =
         DelegatePolicy::new(planner.clone(), decider.clone(), DelegateConfig::default());
     let recorder = FakeRecorder::default();
@@ -88,20 +86,17 @@ async fn wait_is_an_executable_contract_action() {
         .next_step(ctx(&ledger, &frame, 1, None), &recorder)
         .await
         .unwrap();
-    assert!(matches!(
-        step,
-        Step::Act {
-            action: Action::Wait { ms: 1000 },
-            ..
-        }
-    ));
+    assert_eq!(target(&step), "direct fallback");
+    assert!(decider.requests().is_empty());
+    let reasons = escalations(&recorder);
+    assert!(reasons.contains(&"contract_line_skipped".into()));
+    assert!(reasons.contains(&"contract_error".into()));
 }
 
 #[tokio::test]
 async fn delegated_text_replace_and_submit_come_from_the_contract() {
-    let mut action = contract_action("type", "message field", "Exact text 123", false);
-    action["replace"] = json!(true);
-    action["submit"] = json!(true);
+    let action =
+        contract_action_flags("fill", "message field", "Exact text 123", false, true, true);
     let planner = Arc::new(FakeChatModel::from_json(vec![contract(vec![subgoal(
         "write a message",
         "message is visible",
@@ -140,8 +135,10 @@ async fn delegated_text_replace_and_submit_come_from_the_contract() {
     assert!(submit);
     let requests = planner.requests();
     let schema = requests[0].schema.as_ref().unwrap().1.clone();
-    let action_schema =
-        &schema["properties"]["subgoals"]["items"]["properties"]["actions"]["items"];
-    assert!(action_schema["properties"].get("x").is_none());
-    assert!(action_schema["properties"].get("y").is_none());
+    let subgoal_schema = &schema["properties"]["subgoals"]["items"];
+    assert!(subgoal_schema["properties"].get("objective").is_none());
+    assert_eq!(
+        subgoal_schema["properties"]["do"]["items"]["type"].as_str(),
+        Some("string")
+    );
 }

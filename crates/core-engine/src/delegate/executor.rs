@@ -29,7 +29,7 @@ pub(crate) async fn next_step(
                 policy.direct_to_end = true;
                 continue;
             }
-            planner::request_contract(policy, &ctx, recorder).await?;
+            planner::request_contract(policy, &ctx, recorder).await;
             continue;
         }
         if policy
@@ -101,6 +101,29 @@ pub(crate) async fn next_step(
             }
         };
 
+        if !matches!(&decision, interpret::Decision::Done)
+            && policy
+                .contract
+                .as_ref()
+                .is_some_and(|contract| contract.all_options_done())
+        {
+            recorder.record(&TraceEvent::Escalation {
+                tick: ctx.tick,
+                reason: "subgoal_exhausted".into(),
+            });
+            policy.contract = None;
+            policy.review = false;
+            policy.consecutive_rescues = 0;
+            policy.last_contract_action = false;
+            if policy.contracts_used < policy.config.max_contracts {
+                planner::request_contract(policy, &ctx, recorder).await;
+            } else {
+                policy.direct_to_end = true;
+            }
+            done_reasks = 0;
+            continue;
+        }
+
         match decision {
             interpret::Decision::Done => {
                 recorder.record(&TraceEvent::Escalation {
@@ -130,18 +153,16 @@ pub(crate) async fn next_step(
                 }
             }
             interpret::Decision::Rescue { reason, choice } => {
-                let reason = if let Some(choice) = choice {
-                    let contract = policy.contract.as_mut().ok_or_else(|| {
-                        ModelError::BadResponse("delegation contract vanished".into())
-                    })?;
-                    if contract.is_attempted(choice) {
+                let reason = match choice {
+                    Some(choice)
+                        if policy
+                            .contract
+                            .as_ref()
+                            .is_some_and(|contract| contract.is_repeat(choice)) =>
+                    {
                         "repeat_option".to_owned()
-                    } else {
-                        contract.mark_attempted(choice);
-                        reason
                     }
-                } else {
-                    reason
+                    _ => reason,
                 };
                 if let Some(step) = rescue_and_continue(policy, &ctx, recorder, reason).await? {
                     return Ok(step);
@@ -150,20 +171,39 @@ pub(crate) async fn next_step(
                 continue;
             }
             interpret::Decision::Act { choice, point } => {
+                let step = {
+                    let contract = policy.contract.as_mut().ok_or_else(|| {
+                        ModelError::BadResponse("delegation contract vanished".into())
+                    })?;
+                    if contract.is_repeat(choice) {
+                        if let Some(step) =
+                            rescue_and_continue(policy, &ctx, recorder, "repeat_option".into())
+                                .await?
+                        {
+                            return Ok(step);
+                        }
+                        done_reasks = 0;
+                        continue;
+                    }
+                    contract.step(choice, point)
+                };
+                let step = match step {
+                    Ok(step) => step,
+                    Err(_) => {
+                        if let Some(step) =
+                            rescue_and_continue(policy, &ctx, recorder, "action_error".into())
+                                .await?
+                        {
+                            return Ok(step);
+                        }
+                        done_reasks = 0;
+                        continue;
+                    }
+                };
                 let contract = policy.contract.as_mut().ok_or_else(|| {
                     ModelError::BadResponse("delegation contract vanished".into())
                 })?;
-                if contract.is_attempted(choice) {
-                    if let Some(step) =
-                        rescue_and_continue(policy, &ctx, recorder, "repeat_option".into()).await?
-                    {
-                        return Ok(step);
-                    }
-                    done_reasks = 0;
-                    continue;
-                }
                 contract.mark_attempted(choice);
-                let step = contract.step(choice, point)?;
                 contract.mark_done(choice);
                 contract.record_action();
                 policy.consecutive_rescues = 0;
@@ -207,7 +247,7 @@ async fn rescue_and_continue(
             if policy.contracts_used >= policy.config.max_contracts {
                 policy.direct_to_end = true;
             } else {
-                planner::request_contract(policy, ctx, recorder).await?;
+                planner::request_contract(policy, ctx, recorder).await;
             }
             Ok(None)
         }

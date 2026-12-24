@@ -78,8 +78,8 @@ pub(crate) fn request(ctx: &StepContext<'_>, state: &ContractState) -> Result<Ch
         .map(|window| window.title.as_str())
         .unwrap_or("unknown");
     let state_text = format!(
-        "Goal: {}\nWindow: {}\nObjective: {}\nDone when: {}\nActions done: {}",
-        ctx.goal, window, subgoal.objective, subgoal.done_when, done
+        "Goal: {}\nWindow: {}\nDone when: {}\nActions done: {}",
+        ctx.goal, window, subgoal.done_when, done
     );
     let mut questions = vec![Question {
         name: "done".into(),

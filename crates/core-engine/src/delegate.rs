@@ -13,8 +13,11 @@ mod contract;
 mod decide;
 mod executor;
 mod interpret;
+mod parse;
 mod planner;
+mod planner_match;
 mod rescue;
+mod schema;
 mod state;
 
 pub use contract::SYSTEM_PROMPT;
@@ -28,12 +31,16 @@ pub struct DelegateConfig {
     pub max_options: usize,
     /// Maximum actions taken while one subgoal is active.
     pub max_actions: usize,
-    /// Word ceiling for objective, done_when and target.
+    /// Maximum executions of one scroll option in a subgoal.
+    pub max_scroll_uses: usize,
+    /// Word ceiling for done_when and target.
     pub max_words: usize,
     /// Maximum done checks in one step, including the first check.
     pub max_done_reasks: usize,
     /// Maximum planner contracts requested during one run.
     pub max_contracts: usize,
+    /// Maximum consecutive DirectPolicy rescues before requesting a contract.
+    pub max_consecutive_rescues: usize,
     /// Probability that done_when is visible before advancing.
     pub done_threshold: f64,
     /// Minimum normalized probability for an action or close_popup.
@@ -48,9 +55,11 @@ impl Default for DelegateConfig {
             max_subgoals: 5,
             max_options: 6,
             max_actions: 8,
+            max_scroll_uses: 3,
             max_words: 10,
             max_done_reasks: 2,
             max_contracts: 3,
+            max_consecutive_rescues: 3,
             done_threshold: 0.80,
             action_threshold: 0.70,
             locate_threshold: 0.60,

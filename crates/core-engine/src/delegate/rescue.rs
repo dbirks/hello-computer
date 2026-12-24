@@ -4,16 +4,15 @@ use agent_types::{ModelError, Recorder, TraceEvent};
 
 use crate::policy::{Policy, Step, StepContext};
 
-use super::DelegatePolicy;
+use super::{DelegatePolicy, planner_match};
 
 pub(crate) enum RescueResult {
     Step(Step),
     NewContract,
 }
 
-/// A rescue is one ordinary DirectPolicy step. If the previous step was
-/// already a rescue, ask the planner for a new contract instead of rescuing
-/// a second time in a row.
+/// A rescue is one ordinary DirectPolicy step. Up to three consecutive
+/// rescues are allowed; a later rescue asks for a fresh contract instead.
 pub(crate) async fn rescue(
     policy: &mut DelegatePolicy,
     ctx: &StepContext<'_>,
@@ -24,7 +23,7 @@ pub(crate) async fn rescue(
         tick: ctx.tick,
         reason,
     });
-    if policy.consecutive_rescues > 0 {
+    if policy.consecutive_rescues >= policy.config.max_consecutive_rescues {
         policy.contract = None;
         policy.review = false;
         policy.last_contract_action = false;
@@ -41,6 +40,10 @@ pub(crate) async fn rescue(
     if matches!(&step, Step::Act { .. }) {
         if let Some(contract) = policy.contract.as_mut() {
             contract.record_action();
+            if let Some(choice) = planner_match::matching_option(contract, &step) {
+                contract.mark_attempted(choice);
+                contract.mark_done(choice);
+            }
         }
     } else {
         // Done and AskUser are terminal for the engine. Do not continue a
