@@ -32,6 +32,7 @@ pub(super) fn fill_check(
         ("visible", yes(visible)),
         ("blocker", yes(covered)),
         ("already", yes(already)),
+        ("previous", yes(0.95)),
         ("where", locate(confidence)),
     ])
 }

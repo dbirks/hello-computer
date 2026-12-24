@@ -33,7 +33,13 @@ pub(crate) fn is_loop(value: &Value) -> bool {
     )
 }
 
-pub(crate) fn planner_schema(config: &LoopsConfig) -> Value {
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LoopOffer {
+    pub fill_form: bool,
+    pub scroll_to: bool,
+}
+
+pub(crate) fn planner_schema(config: &LoopsConfig, offer: LoopOffer) -> Value {
     let mut schema = direct::next_action_schema();
     let Some(properties) = schema
         .as_object_mut()
@@ -47,42 +53,50 @@ pub(crate) fn planner_schema(config: &LoopsConfig) -> Value {
         .and_then(|action| action.get_mut("enum"))
         .and_then(Value::as_array_mut)
     {
-        actions.push(json!("fill_form"));
-        actions.push(json!("scroll_to"));
+        if offer.fill_form {
+            actions.push(json!("fill_form"));
+        }
+        if offer.scroll_to {
+            actions.push(json!("scroll_to"));
+        }
     }
-    properties.insert(
-        "fields".into(),
-        json!({
-            "type": "array",
-            "minItems": config.min_fields,
-            "maxItems": config.max_fields,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "field": { "type": "string" },
-                    "text": { "type": "string" }
+    if offer.fill_form {
+        properties.insert(
+            "fields".into(),
+            json!({
+                "type": "array",
+                "minItems": config.min_fields,
+                "maxItems": config.max_fields,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "field": { "type": "string" },
+                        "text": { "type": "string" }
+                    },
+                    "required": ["field", "text"],
+                    "additionalProperties": false
                 },
-                "required": ["field", "text"],
-                "additionalProperties": false
-            },
-            "description": "For fill_form: two to eight text fields and their known text."
-        }),
-    );
-    properties.insert(
-        "direction".into(),
-        json!({
-            "type": "string",
-            "enum": ["down", "up"],
-            "description": "For scroll_to: the direction to scroll while looking for target."
-        }),
-    );
-    properties.insert(
-        "then_click".into(),
-        json!({
-            "type": "boolean",
-            "description": "For scroll_to: click the target when it becomes visible."
-        }),
-    );
+                "description": "For fill_form: two to eight text fields and their known text."
+            }),
+        );
+    }
+    if offer.scroll_to {
+        properties.insert(
+            "direction".into(),
+            json!({
+                "type": "string",
+                "enum": ["down", "up"],
+                "description": "For scroll_to: the direction to scroll while looking for target."
+            }),
+        );
+        properties.insert(
+            "then_click".into(),
+            json!({
+                "type": "boolean",
+                "description": "For scroll_to: click the target when it becomes visible."
+            }),
+        );
+    }
     schema
 }
 

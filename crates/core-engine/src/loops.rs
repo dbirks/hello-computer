@@ -1,6 +1,6 @@
 //! Planner-selected loops executed one checked action per engine step.
 
-use std::{fmt, sync::Arc};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use agent_types::{ChatModel, Decider, ModelError, Recorder};
 
@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod check;
+mod check_util;
 mod executor;
 mod fill;
 mod planner;
@@ -47,6 +48,11 @@ pub struct LoopsConfig {
     pub max_field_scrolls: u32,
     pub target_scroll_notches: i32,
     pub max_target_scrolls: u32,
+    pub fill_strong_visible_threshold: f64,
+    pub fill_soft_locate_threshold: f64,
+    pub previous_text_threshold: f64,
+    pub suppression_turns: u32,
+    pub max_planner_calls: u8,
 }
 
 impl Default for LoopsConfig {
@@ -62,6 +68,11 @@ impl Default for LoopsConfig {
             max_field_scrolls: 2,
             target_scroll_notches: 5,
             max_target_scrolls: 8,
+            fill_strong_visible_threshold: 0.90,
+            fill_soft_locate_threshold: 0.45,
+            previous_text_threshold: 0.30,
+            suppression_turns: 3,
+            max_planner_calls: 2,
         }
     }
 }
@@ -75,10 +86,12 @@ pub struct LoopsPolicy {
     /// A hand-back summary is attached to the next planned action's ledger
     /// note, so the history says what the loop accomplished or could not do.
     pub(crate) pending_history: Option<String>,
-    /// Whether this engine step has already made a planner request. A
-    /// hand-back after that request yields a no-op tick instead of making a
-    /// second planner call in the same step.
-    pub(crate) planner_called: bool,
+    /// Action-plan planner calls made in this engine step, capped by config.
+    pub(crate) planner_calls: u8,
+    /// The reason to put directly before the next planner request.
+    pub(crate) planner_note: Option<String>,
+    /// Loop action -> last engine tick for which it is suppressed.
+    pub(crate) suppressed: BTreeMap<String, u32>,
 }
 
 impl LoopsPolicy {
@@ -95,8 +108,29 @@ impl LoopsPolicy {
             config,
             active: None,
             pending_history: None,
-            planner_called: false,
+            planner_calls: 0,
+            planner_note: None,
+            suppressed: BTreeMap::new(),
         }
+    }
+}
+
+impl LoopsPolicy {
+    pub(crate) fn suppress(&mut self, action: &str, tick: u32) {
+        self.suppressed.insert(
+            action.into(),
+            tick.saturating_add(self.config.suppression_turns),
+        );
+    }
+
+    pub(crate) fn clear_suppression(&mut self, action: &str) {
+        self.suppressed.remove(action);
+    }
+
+    pub(crate) fn is_suppressed(&self, action: &str, tick: u32) -> bool {
+        self.suppressed
+            .get(action)
+            .is_some_and(|until| tick <= *until)
     }
 }
 

@@ -54,11 +54,13 @@ pub(crate) async fn hand_back(
     detail: &str,
     prefix: Option<String>,
 ) -> Result<Step, agent_types::ModelError> {
-    let summary = policy
+    let (action, summary) = policy
         .active
         .as_ref()
-        .map(|active| active.kind.summary(detail))
-        .unwrap_or_else(|| detail.to_owned());
+        .map(|active| (active.kind.action_name(), active.kind.summary(detail)))
+        .unwrap_or_else(|| ("loop", detail.to_owned()));
+    policy.suppress(action, ctx.tick);
+    policy.planner_note = Some(format!("{action} stopped: {detail}; take a normal action"));
     policy.active = None;
     let note = combine(prefix, summary);
     policy.pending_history = Some(note.clone());
@@ -66,8 +68,11 @@ pub(crate) async fn hand_back(
         tick: ctx.tick,
         reason: reason.into(),
     });
-    if policy.planner_called {
+    if policy.planner_calls >= policy.config.max_planner_calls {
         return Ok(wait_step(Some(note)));
+    }
+    if policy.planner_calls == 1 {
+        return Box::pin(planner::planner_call_fallback(policy, ctx, recorder)).await;
     }
     Box::pin(planner::planner_call(policy, ctx, recorder)).await
 }
@@ -79,11 +84,13 @@ pub(crate) fn finish_loop(
     prefix: Option<String>,
     detail: &str,
 ) {
-    let summary = policy
+    let (action, summary) = policy
         .active
         .as_ref()
-        .map(|active| active.kind.summary(detail))
-        .unwrap_or_else(|| detail.to_owned());
+        .map(|active| (active.kind.action_name(), active.kind.summary(detail)))
+        .unwrap_or_else(|| ("loop", detail.to_owned()));
+    policy.clear_suppression(action);
+    policy.planner_note = None;
     policy.active = None;
     policy.pending_history = Some(combine(prefix, summary));
     recorder.record(&TraceEvent::Escalation {

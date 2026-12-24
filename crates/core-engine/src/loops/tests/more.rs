@@ -66,17 +66,12 @@ async fn a_covered_target_hands_back() {
     let mut policy = make_policy(&planner, &decider);
     let ledger = Ledger::new();
     let frame = blank_frame();
-    let first = policy
+    let step = policy
         .next_step(context(&ledger, &frame, None, 1), &recorder)
         .await
         .unwrap();
-    assert!(matches!(parts(&first).0, Action::Wait { ms: 0 }));
-    let last = last_for(&first, 0.0);
-    let step = policy
-        .next_step(context(&ledger, &frame, Some(&last), 2), &recorder)
-        .await
-        .unwrap();
     assert!(matches!(step, crate::policy::Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
     assert!(recorder.events().iter().any(
         |event| matches!(event, TraceEvent::Escalation { reason, .. } if reason == "covered")
     ));
@@ -119,14 +114,8 @@ async fn a_risky_field_hands_back_without_a_decider_check() {
     let mut policy = make_policy(&planner, &decider);
     let ledger = Ledger::new();
     let frame = blank_frame();
-    let first = policy
-        .next_step(context(&ledger, &frame, None, 1), &recorder)
-        .await
-        .unwrap();
-    assert!(matches!(parts(&first).0, Action::Wait { ms: 0 }));
-    let last = last_for(&first, 0.0);
     let step = policy
-        .next_step(context(&ledger, &frame, Some(&last), 2), &recorder)
+        .next_step(context(&ledger, &frame, None, 1), &recorder)
         .await
         .unwrap();
     assert!(matches!(step, crate::policy::Step::Done { .. }));
@@ -183,20 +172,13 @@ async fn repeated_loop_handbacks_are_bounded() {
         .await
         .unwrap();
     assert!(matches!(parts(&first).0, Action::Wait { ms: 0 }));
-    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(planner.requests().len(), 2);
     let last = last_for(&first, 0.0);
     let second = policy
         .next_step(context(&ledger, &frame, Some(&last), 2), &recorder)
         .await
         .unwrap();
-    assert!(matches!(parts(&second).0, Action::Wait { ms: 0 }));
-    assert_eq!(planner.requests().len(), 2);
-    let last = last_for(&second, 0.0);
-    let third = policy
-        .next_step(context(&ledger, &frame, Some(&last), 3), &recorder)
-        .await
-        .unwrap();
-    assert!(matches!(third, crate::policy::Step::Done { .. }));
+    assert!(matches!(second, crate::policy::Step::Done { .. }));
     assert_eq!(planner.requests().len(), 3);
 }
 
@@ -211,17 +193,12 @@ async fn a_failed_decision_check_hands_back_and_is_recorded() {
     let mut policy = make_policy(&planner, &decider);
     let ledger = Ledger::new();
     let frame = blank_frame();
-    let first = policy
+    let step = policy
         .next_step(context(&ledger, &frame, None, 1), &recorder)
         .await
         .unwrap();
-    assert!(matches!(parts(&first).0, Action::Wait { ms: 0 }));
-    let last = last_for(&first, 0.0);
-    let step = policy
-        .next_step(context(&ledger, &frame, Some(&last), 2), &recorder)
-        .await
-        .unwrap();
     assert!(matches!(step, crate::policy::Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
     let events = recorder.events();
     assert!(events.iter().any(|event| matches!(
         event,
@@ -244,17 +221,12 @@ async fn an_unsure_decision_hands_back() {
     let mut policy = make_policy(&planner, &decider);
     let ledger = Ledger::new();
     let frame = blank_frame();
-    let first = policy
+    let step = policy
         .next_step(context(&ledger, &frame, None, 1), &recorder)
         .await
         .unwrap();
-    assert!(matches!(parts(&first).0, Action::Wait { ms: 0 }));
-    let last = last_for(&first, 0.0);
-    let step = policy
-        .next_step(context(&ledger, &frame, Some(&last), 2), &recorder)
-        .await
-        .unwrap();
     assert!(matches!(step, crate::policy::Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
     assert!(recorder.events().iter().any(|event| matches!(
         event,
         TraceEvent::Escalation { reason, .. } if reason == "unsure"
