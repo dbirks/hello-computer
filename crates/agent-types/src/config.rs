@@ -163,6 +163,8 @@ pub enum EnginePolicy {
     Growing,
     /// Saved steps checked by a fast decider, with planner fallback.
     Replay,
+    /// A planner contract that a fast decider executes in short stretches.
+    Delegate,
 }
 
 impl EnginePolicy {
@@ -174,6 +176,7 @@ impl EnginePolicy {
             Self::Split => "split",
             Self::Growing => "growing",
             Self::Replay => "replay",
+            Self::Delegate => "delegate",
         }
     }
 }
@@ -289,6 +292,7 @@ impl Config {
                 "split" => EnginePolicy::Split,
                 "growing" => EnginePolicy::Growing,
                 "replay" => EnginePolicy::Replay,
+                "delegate" => EnginePolicy::Delegate,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",

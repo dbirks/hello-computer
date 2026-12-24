@@ -26,7 +26,7 @@ impl LastAction {
 
 /// Everything a policy needs for one decision. The references deliberately do
 /// not include a clock or a run identifier: those would break prompt prefixes.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StepContext<'a> {
     pub goal: &'a str,
     pub ledger: &'a Ledger,

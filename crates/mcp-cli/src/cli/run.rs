@@ -11,7 +11,10 @@ use agent_types::{
     config::EnginePolicy,
 };
 use anyhow::{Result, anyhow};
-use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
+use core_engine::{
+    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig,
+    SplitPolicy,
+};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use tokio::sync::{broadcast, mpsc};
@@ -114,6 +117,18 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
         }
         EnginePolicy::Replay => {
             anyhow::bail!("policy \"replay\" is only available in bench for now")
+        }
+        EnginePolicy::Delegate => {
+            let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
+                anyhow!(
+                    "could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again."
+                )
+            })?;
+            Ok(Box::new(DelegatePolicy::new(
+                planner,
+                decider,
+                DelegateConfig::default(),
+            )))
         }
     }
 }

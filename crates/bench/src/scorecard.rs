@@ -318,7 +318,7 @@ impl Scorecard {
             &config.planner.model,
         );
         card.engine = Some(EngineSettings::from_config(config));
-        if matches!(policy, EnginePolicy::Split | EnginePolicy::Replay) {
+        if crate::runner::needs_decider(policy) {
             let (kind, model) = match config.decider.kind {
                 DeciderKind::Chat => ("chat", config.planner.model.as_str()),
                 DeciderKind::Valen => ("valen", config.decider.model.as_str()),

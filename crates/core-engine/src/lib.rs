@@ -1,5 +1,6 @@
 //! See docs/ARCHITECTURE.md.
 
+pub mod delegate;
 pub mod direct;
 pub mod engine;
 pub mod growing;
@@ -10,6 +11,7 @@ pub mod safety;
 pub mod screen_diff;
 pub mod split;
 
+pub use delegate::{DelegateConfig, DelegatePolicy};
 pub use direct::DirectPolicy;
 pub use engine::{Engine, EngineConfig};
 pub use growing::GrowingPolicy;

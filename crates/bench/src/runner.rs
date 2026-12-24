@@ -15,7 +15,8 @@ use agent_types::{
 use anyhow::{Context, Result, anyhow, bail};
 use core_engine::replay::Recipe;
 use core_engine::{
-    DirectPolicy, Engine, GrowingPolicy, Policy, ReplayPolicy, SplitConfig, SplitPolicy,
+    DelegateConfig, DelegatePolicy, DirectPolicy, Engine, GrowingPolicy, Policy, ReplayPolicy,
+    SplitConfig, SplitPolicy,
 };
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
@@ -327,6 +328,15 @@ fn build_policy_for_scenario(
                 Arc::clone(planner),
                 decider,
                 recipe,
+            )))
+        }
+        EnginePolicy::Delegate => {
+            let decider = decider_from_config(config, Arc::clone(planner))
+                .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
+            Ok(Box::new(DelegatePolicy::new(
+                Arc::clone(planner),
+                decider,
+                DelegateConfig::default(),
             )))
         }
     }
@@ -719,6 +729,14 @@ fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
     line
 }
 
+/// Whether a policy asks the decision model, so that it must be healthy.
+pub(crate) fn needs_decider(policy: EnginePolicy) -> bool {
+    matches!(
+        policy,
+        EnginePolicy::Split | EnginePolicy::Replay | EnginePolicy::Delegate
+    )
+}
+
 /// The policy a run uses: the `--policy` flag when given, else the config.
 fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<EnginePolicy> {
     match flag {
@@ -727,9 +745,10 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         Some("split") => Ok(EnginePolicy::Split),
         Some("growing") => Ok(EnginePolicy::Growing),
         Some("replay") => Ok(EnginePolicy::Replay),
-        Some(other) => bail!(
-            "unknown policy {other:?}; expected direct, split, growing, replay or delegate"
-        ),
+        Some("delegate") => Ok(EnginePolicy::Delegate),
+        Some(other) => {
+            bail!("unknown policy {other:?}; expected direct, split, growing, replay or delegate")
+        }
     }
 }
 
@@ -775,7 +794,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // that is down must stop the run before any scenario does. The probe
     // details name the failing rows; keys and URLs are redacted by the model
     // clients before they ever get here.
-    if matches!(policy, EnginePolicy::Split | EnginePolicy::Replay) {
+    if needs_decider(policy) {
         crate::health::ensure_decider(&config).await?;
     }
 
@@ -819,7 +838,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // the checker talks to the live planner (and the decider on split).
     let model_health = crate::health::ModelHealth {
         config: config.clone(),
-        split: matches!(policy, EnginePolicy::Split | EnginePolicy::Replay),
+        split: needs_decider(policy),
     };
     let mut breaker = crate::health::InfraBreaker::new(
         crate::health::HealthGate::default(),
@@ -894,6 +913,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
         EnginePolicy::Direct | EnginePolicy::Growing => core_engine::direct::SYSTEM_PROMPT,
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
         EnginePolicy::Replay => core_engine::replay::REPLAY_SYSTEM_PROMPT,
+        EnginePolicy::Delegate => core_engine::delegate::SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {
