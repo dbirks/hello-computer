@@ -273,7 +273,15 @@ async fn attempt(
             duration_ms: summary.duration_ms,
             ticks: summary.ticks,
             planner_calls: summary.planner_calls,
-            escalations: summary.escalations.values().sum(),
+            // The aim records (`aim_moved`, `aim_kept`) trace where the
+            // point of an action came from; they are not escalations to
+            // the planner, so the score keeps them out.
+            escalations: summary
+                .escalations
+                .iter()
+                .filter(|(reason, _)| !core_engine::is_aim_reason(reason))
+                .map(|(_, count)| *count)
+                .sum(),
             // Checked above: a run with decider errors never reaches here.
             decider_errors: 0,
             repeated_mistakes: summary.repeated_mistakes,
@@ -309,10 +317,15 @@ fn build_policy_for_scenario(
     recipes_dir: Option<&Path>,
 ) -> Result<Box<dyn Policy>> {
     match policy {
-        EnginePolicy::Direct => Ok(Box::new(
-            DirectPolicy::new(Arc::clone(planner))
-                .with_refuse_repeats(config.engine.refuse_repeats),
-        )),
+        EnginePolicy::Direct => {
+            // The aim check is optional: without a decider it builds, off.
+            let aim = aim_decider(config, Arc::clone(planner))?;
+            Ok(Box::new(
+                DirectPolicy::new(Arc::clone(planner))
+                    .with_refuse_repeats(config.engine.refuse_repeats)
+                    .with_valen_aim(aim, config.engine.valen_aim),
+            ))
+        }
         EnginePolicy::Growing => Ok(Box::new(GrowingPolicy::new(
             Arc::clone(planner),
             config.engine.max_images,
@@ -374,6 +387,17 @@ fn build_policy_for_scenario(
 /// gives it one; `None` otherwise, which turns part B off.
 fn ahead_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Arc<dyn Decider>>> {
     if config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    Ok(Some(decider_from_config(config, planner).map_err(
+        |error| anyhow!("could not build the decider client: {error}"),
+    )?))
+}
+
+/// The decider the direct policy aims with when `[engine] valen_aim` is on
+/// and the config gives it one; `None` otherwise, which keeps the aim off.
+fn aim_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.valen_aim || config.decider.kind == DeciderKind::Off {
         return Ok(None);
     }
     Ok(Some(decider_from_config(config, planner).map_err(

@@ -3,6 +3,7 @@
 /// The policy that queues steps for one screen and announces the end; see
 /// the module for the rules.
 pub mod ahead;
+mod aim;
 /// The repeat memory of `DirectPolicy`; see the module for the rules.
 pub(crate) mod circles;
 pub mod delegate;
@@ -19,6 +20,7 @@ pub mod screen_diff;
 pub mod split;
 
 pub use ahead::{AheadConfig, AheadPolicy};
+pub use aim::is_aim_reason;
 pub use delegate::{DelegateConfig, DelegatePolicy};
 pub use direct::DirectPolicy;
 pub use engine::{Engine, EngineConfig};

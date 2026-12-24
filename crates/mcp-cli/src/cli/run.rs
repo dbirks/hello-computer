@@ -101,9 +101,20 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
     })?;
     let planner: Arc<dyn ChatModel> = Arc::new(client);
     match config.engine.policy {
-        EnginePolicy::Direct => Ok(Box::new(
-            DirectPolicy::new(planner).with_refuse_repeats(config.engine.refuse_repeats),
-        )),
+        EnginePolicy::Direct => {
+            // The aim check is optional: without a decider it builds, off.
+            let aim = (config.engine.valen_aim && config.decider.kind != DeciderKind::Off)
+                .then(|| decider_from_config(config, Arc::clone(&planner)))
+                .transpose()
+                .map_err(|error| {
+                    anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
+                })?;
+            Ok(Box::new(
+                DirectPolicy::new(planner)
+                    .with_refuse_repeats(config.engine.refuse_repeats)
+                    .with_valen_aim(aim, config.engine.valen_aim),
+            ))
+        }
         EnginePolicy::Growing => Ok(Box::new(GrowingPolicy::new(
             planner,
             config.engine.max_images,

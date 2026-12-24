@@ -248,6 +248,12 @@ pub struct EngineConfig {
     /// checks it with the decision model before ending the run. Part B is
     /// off without a decision model. Only the ahead policy uses it.
     pub ahead_end: bool,
+    /// When true, the direct policy asks the decision model where a named
+    /// target of a click, fill or hover is on the screen, and uses that
+    /// point when the target is clearly visible and well located. Off by
+    /// default; off without a decision model. Only the direct policy uses
+    /// it.
+    pub valen_aim: bool,
     /// The effort every planner request starts with, and the effort the run
     /// returns to after a one-step escalation. The hosts set it from
     /// `[planner] effort`; the engine's own default is Low, so a default
@@ -275,6 +281,7 @@ impl Default for EngineConfig {
             look_again: false,
             ahead_steps: true,
             ahead_end: true,
+            valen_aim: false,
             effort: Effort::Low,
         }
     }
@@ -379,6 +386,12 @@ impl Config {
         if let Some(value) = get("ENGINE_AHEAD_END") {
             self.engine.ahead_end = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_AHEAD_END",
+                value,
+            })?;
+        }
+        if let Some(value) = get("ENGINE_VALEN_AIM") {
+            self.engine.valen_aim = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_VALEN_AIM",
                 value,
             })?;
         }
@@ -560,6 +573,27 @@ mod tests {
             .apply_env(|name| (name == "ENGINE_POLICY").then(|| "ahead".to_owned()))
             .unwrap();
         assert_eq!(config.engine.policy, EnginePolicy::Ahead);
+    }
+
+    #[test]
+    fn valen_aim_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.valen_aim);
+        let on: EngineConfig = toml::from_str("valen_aim = true").unwrap();
+        assert!(on.valen_aim);
+    }
+
+    #[test]
+    fn valen_aim_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_VALEN_AIM").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.valen_aim);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_VALEN_AIM").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_VALEN_AIM"), "{error}");
     }
 
     #[test]

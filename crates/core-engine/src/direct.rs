@@ -3,11 +3,13 @@
 use std::{fmt, sync::Arc};
 
 use agent_types::{
-    Action, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Effort, KeyCombo,
-    ModelError, NormPoint, Recorder, TraceEvent, WindowInfo,
+    Action, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider, Effort,
+    KeyCombo, ModelError, NormPoint, Recorder, TraceEvent, WindowInfo,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::aim;
 
 use crate::{
     circles::{self, CircleMemory, REFUSAL_AFTER},
@@ -63,6 +65,9 @@ pub struct DirectPolicy {
     refuse_repeats: bool,
     /// The repeat memory, used only while `refuse_repeats` is on.
     circles: CircleMemory,
+    /// The Valen aim check; off unless `[engine] valen_aim` is on and a
+    /// decision model is configured. See the `aim` module.
+    aim: aim::Aim,
 }
 
 impl fmt::Debug for DirectPolicy {
@@ -81,6 +86,7 @@ impl DirectPolicy {
             goal_state: GoalState::default(),
             refuse_repeats: false,
             circles: CircleMemory::new(),
+            aim: aim::Aim::default(),
         }
     }
 
@@ -91,6 +97,16 @@ impl DirectPolicy {
     #[must_use]
     pub fn with_refuse_repeats(mut self, enabled: bool) -> Self {
         self.refuse_repeats = enabled;
+        self
+    }
+
+    /// Turns the Valen aim check on or off. The engine reads `[engine]
+    /// valen_aim` for this; the hosts wire it where they build the policy.
+    /// The check needs a decision model: `decider` is `None` when the
+    /// config names none, and the option then stays off, with one warning.
+    #[must_use]
+    pub fn with_valen_aim(mut self, decider: Option<Arc<dyn Decider>>, enabled: bool) -> Self {
+        self.aim = aim::Aim::new(decider, enabled);
         self
     }
 
@@ -245,6 +261,10 @@ impl Policy for DirectPolicy {
                 self.circles.propose(action, target, ctx.frame);
             }
         }
+        // The planner decided; the decision model aims the point of a
+        // click, fill or hover when it can, and keeps the planner's point
+        // for every other answer.
+        step = self.aim.refine(step, &ctx, recorder).await;
         Ok(step)
     }
 
