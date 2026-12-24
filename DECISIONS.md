@@ -397,3 +397,11 @@ It passes as many tasks and meets the share of steps, but **misses the 25% on bo
 Seen while reading failed runs of `loops` and `direct`: the sign-up worked, but a news bar had slid in between the picture and the click, so the click hit a headline. Every design can meet this, so it is not counted as a fault of one design; the failed runs stay counted as failed.
 
 **Test:** `direct` with and without the option, side by side. `news-subscribe-morning-brief-sib`, 24 runs a side, plus all regression and sibling tasks once with 3 repeats. **Kept** when no article is opened by accident with the option on, it passes no more than 2 fewer of the 72, and the time is at most 3% longer. When the accident does not happen without the option either, the result is "unknown" and the option stays off.
+
+## 31. Rule for the head start (E4) (24 December 2026, 03:34, before its first run)
+
+**What was built.** 0.12 s after an action the engine takes a picture and already asks Mistral for the next step, while it goes on waiting for the screen to settle. The answer is used only when the settled screen, the window and the history line are the same as in that first picture. Otherwise the call is thrown away and asked again, as today. It works with `direct` for now.
+
+**The most it can give:** waiting for the screen is 16% of a run, and 0.12 s of about 0.5 s stays. So at best about 12%.
+
+**Test:** `direct` with and without it, side by side, regression and siblings, 3 repeats, 72 runs a side. **Kept** when it passes no more than 2 fewer, at least half of the early answers are used, and the time on tasks both pass is at least 7% shorter. A thrown-away call costs the server work, so the number of extra calls is reported too.
