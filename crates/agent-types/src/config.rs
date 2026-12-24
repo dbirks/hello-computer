@@ -224,6 +224,10 @@ pub struct EngineConfig {
     /// ahead over plain steps to the first one that is clearly on screen.
     /// Off by default.
     pub replay_look_ahead: bool,
+    /// When true, the engine takes one fresh picture right before a point
+    /// action that did not go through the confirmation step, and skips the
+    /// action when the screen moved in the meantime. Off by default.
+    pub look_again: bool,
 }
 
 impl Default for EngineConfig {
@@ -242,6 +246,7 @@ impl Default for EngineConfig {
             check_recipient: false,
             replay_fast_fit: false,
             replay_look_ahead: false,
+            look_again: false,
         }
     }
 }
@@ -377,6 +382,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_LOOK_AGAIN") {
+            self.engine.look_again = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_LOOK_AGAIN",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_MAX_IMAGES") {
             self.engine.max_images = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_MAX_IMAGES",
@@ -415,6 +426,7 @@ mod tests {
                 "ENGINE_REFUSE_REPEATS" => Some("true".into()),
                 "ENGINE_REPLAY_FAST_FIT" => Some("true".into()),
                 "ENGINE_REPLAY_LOOK_AHEAD" => Some("true".into()),
+                "ENGINE_LOOK_AGAIN" => Some("true".into()),
                 _ => None,
             })
             .unwrap();
@@ -464,6 +476,7 @@ mod tests {
             format!("{error}").contains("ENGINE_REPLAY_LOOK_AHEAD"),
             "{error}"
         );
+        assert!(config.engine.look_again);
     }
 
     #[test]
@@ -537,6 +550,23 @@ mod tests {
             .apply_env(|name| (name == "ENGINE_HEAD_START").then(|| "maybe".to_owned()))
             .unwrap_err();
         assert!(format!("{error}").contains("ENGINE_HEAD_START"), "{error}");
+    }
+
+    #[test]
+    fn look_again_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.look_again);
+        let on: EngineConfig = toml::from_str("look_again = true").unwrap();
+        assert!(on.look_again);
+    }
+
+    #[test]
+    fn a_bad_look_again_env_value_fails_with_the_name() {
+        let mut config = Config::default();
+        let error = config
+            .apply_env(|name| (name == "ENGINE_LOOK_AGAIN").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_LOOK_AGAIN"), "{error}");
     }
 
     #[test]

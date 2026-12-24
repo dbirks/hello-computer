@@ -18,6 +18,12 @@ pub(crate) async fn next_step(
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
+    // A new decision means the turn went on. The engine only calls
+    // action_not_run when a step did not run, so an advance that survived
+    // to here was carried out and the way back is forgotten.
+    if let Some(state) = policy.state.as_mut() {
+        state.last_advance_from = None;
+    }
     if policy.state.is_none() {
         return policy.direct.next_step(ctx, recorder).await;
     }
@@ -188,6 +194,9 @@ fn unchanged_last(state: Option<&ReplayState>, ctx: &StepContext<'_>) -> bool {
 
 pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
     if let Some(state) = policy.state.as_mut() {
+        // Remember where we stood: if the engine reports the step did not
+        // run, action_not_run goes back here instead of losing the step.
+        state.last_advance_from = Some(state.next);
         state.next = state.next.saturating_add(amount);
         state.planner_streak = 0;
         state.pending = None;

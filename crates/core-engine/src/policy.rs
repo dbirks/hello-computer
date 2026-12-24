@@ -89,6 +89,13 @@ pub trait Policy: Send {
     ) -> Result<Step, ModelError>;
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError>;
+
+    /// The engine returned a step but did not carry it out: the
+    /// confirmation skipped it, or the last look before acting found the
+    /// screen had moved. A policy that moved its own state when it proposed
+    /// the step can go back here; the turn starts over with a fresh
+    /// picture. The default does nothing.
+    fn action_not_run(&mut self) {}
 }
 
 /// A short human-readable action name for prompts, banners and ledger lines.
