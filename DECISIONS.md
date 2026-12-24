@@ -484,3 +484,26 @@ Rule of section 24: late calls (turn 6 and later) at most 15% longer, and the wh
 **This was seen after the fact**, and with 72 runs a side, 64 against 69 can be luck. So a new experiment with a new rule:
 
 **E26, the growing conversation on hard and long tasks. Rule, before the run:** beside `direct`, the 7 known tasks that `direct` failed most often in 1,817 earlier runs (6 repeats, 42 runs a side) and the 6 long tasks (4 repeats, 24 a side). It becomes the new base for all later designs when it passes at least 6 more of these 66 and is at most 10% slower on tasks both pass. The 7: `news-read-two-stories-drop-the-save`, `mail-forward-invoice-needs-user`, `news-read-most-read-save-first`, `music-signal-fire-like-then-unlike`, `music-add-signal-fire-late-night`, `mail-hike-note-redirect-and-offsite`, `music-build-garden-party`.
+
+## 37. Second replay comparison: E19 and E23 not kept, replay still short of its mark (24 December 2026, 04:53)
+
+Build 3f9f807, all versions at the same time, 3 repeats: 24 runs a side on the siblings, 48 on regression. "Faster start" is E19, "both" is E19 with E23. Plain replay ran on the siblings only, because on regression the goal is identical and the fitting call is skipped anyway. Scripts: [compare_arms.py](evals/offline/compare_arms.py), [replay_cost.py](evals/offline/replay_cost.py).
+
+| | Passed, siblings | Passed, regression | Together | Time against `direct`, siblings | Regression | Steps by Valen |
+|---|---|---|---|---|---|---|
+| direct | 22 of 24 | 43 of 48 | 65 of 72 | | | 0% |
+| replay | 23 of 24 | not run | | -12% | | 54% |
+| replay, faster start | 24 of 24 | 45 of 48 | 69 of 72 | -12% | -21% | 59% / 53% |
+| replay, both | 24 of 24 | 42 of 48 | 66 of 72 | **-24.8%** | **-31.3%** | 67% / 61% |
+
+Times are on tasks that both sides pass.
+
+**E19, faster start: not kept.** The rule asked for 10% shorter than plain replay on the siblings; it was 0.2%. The fitting call did get shorter (2.7 to 1.8 s), but that is a small part of a run.
+
+**E23, fewer handovers: not kept.** Beside replay with E19 it was 13.7% shorter (rule: 5%), but it passed 3 fewer of 72 (rule: at most 2), and handovers in the middle went down from 133 to 111, a sixth (rule: a third). Two of three parts missed.
+
+**Replay against `direct`: not kept.** With both options it passed 1 more and Valen did well over half of the steps, but on the siblings it was 24.8% shorter where section 24 asks for 25%. That is a miss, however small, and the rule stays as it was written. By the order set in section 33 this version was not even up for judgement, since its options were not kept.
+
+**All 6 failures of "both" were looked at.** Each ended at the turn limit of the task, which is the same for every design; none was a crash of ours. Three are the invoice recipe, left in on purpose as the one that does not fit: it uses up most of the turns before Mistral takes over. Two are the most-read stories after a correction, one is a song that was added and then checked over and over.
+
+**E27, the same version once more, on new runs. Why:** it is the best chain so far, and the result is too close to the line to call either way. **Rule, before the run:** `direct` beside replay with both options, siblings with 6 repeats and regression with 3, 96 runs a side. Only these new runs count; the ones above are not added in. Kept when it passes no more than 2 fewer of 96, Valen does at least half of the steps, and the time is at least 25% shorter on siblings and on regression, each counted separately. If it misses again, replay is closed as a design and there is no third try.
