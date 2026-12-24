@@ -660,3 +660,20 @@ Build eff2201. Four sides at the same time: `direct`, `growing`, `growing` with 
 - **growing, confirmation:** on these 108 new runs it passes at least as many as `direct` and is at most 10% slower.
 - **E7, confirmation:** beside `growing` it passes no more than 2 fewer of 108, and on the four slow tasks none fewer. At least 4% shorter: the waiting itself makes up about 4 to 5%, more would be luck.
 - **E30:** as in section 44, with `growing` as the base instead of `direct`.
+
+## 47. Qwen4 as the planner (E8): not kept; second look (E21): kept, to be confirmed (24 December 2026, 08:24)
+
+Rules of sections 30 and 40. Build eff2201, four sides at the same time, base `direct`, 3 repeats.
+
+| | Passed, siblings | Passed, regression | Together | Time on tasks both pass | Actions that changed nothing |
+|---|---|---|---|---|---|
+| Mistral | 24 of 24 | 43 of 48 | 67 of 72 | - | 2.3% |
+| Mistral, second look (E21) | 23 of 24 | 44 of 48 | 67 of 72 | -3.7% (range 7.5% shorter to 0.2% longer) | 2.2% |
+| Qwen4 (E8) | 20 of 24 | 40 of 48 | **60 of 72** | -7.6% (2% to 13% shorter) | **10.3%** |
+| Qwen4 with Valen's aim (E8b) | 24 of 24 | not finished | | +15.7% on the siblings | 6.1% on the siblings |
+
+**E8, not kept.** 7 fewer passes where 2 were allowed, and 7.6% shorter where 10% was asked. A Qwen4 call is a quarter faster (1.5 s against 2.0 s), but one action in ten does nothing. It never managed the playlist task (0 of 3), and in real programs it passed 13 of 24 against 20 (section 44). The screen of section 40, 17 of 18, was on easy tasks.
+
+**E8b, half a result.** With Valen finding the button, Qwen4 passed 24 of 24 siblings instead of 20, and half as many actions did nothing. In the regression half it closed the browser window in its tenth run. That took the whole test container down, and with it the other 38 runs. That half is run again. The browser now comes back after such a mistake, so that only the one run fails. It was not faster than Mistral on the siblings, so it can hardly meet the 10% any more. The question that remains is how much Valen's aim is worth.
+
+**E21, kept, to be confirmed.** All parts of its rule are met: no accident in 96 runs with it, as many passes, and not slower. It stepped in 14 times in the 72 runs. In this comparison the accident did not happen without it either, so the proof is the newsletter test of section 44 (0 of 24 against 2 of 24). That is thin. It goes into the combined version and is counted there again.
