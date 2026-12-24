@@ -966,3 +966,21 @@ Build e96ddee, four sides at the same time. 66 runs a side on hard and long task
 **All failed runs on hard and ordinary tasks were read.** With 40 pictures both are the mail to "accounting" (E10c). With 8 there is a second kind: of three articles only the first one is read and the run ends. That did not happen with 40.
 
 **E34b, rule before the run.** Every picture is encoded once. Same tasks, same 114 runs a side, at the same time: `growing` with 8, 20 and 40 pictures. A setting is **kept** when it passes at least 4 more of 66 than with 8 and takes at most 5% longer on tasks both pass. If both do, the shorter one. If neither passes 4 more, 8 stays.
+
+## 66. Typing at the cursor on real programs (E30): first half of the rule met; encoding repaired (24 December 2026, 15:47)
+
+The repeat from section 54, build 664813a, three sides at the same time, 8 desktop tasks with 6 repeats.
+
+| | direct | growing | growing, typing at the cursor |
+|---|---:|---:|---:|
+| Passed of 48 | 43 | 46 | **47** |
+| Correct a phone number in a note, of 6 | 2 | 4 | **6** |
+| Runs that wiped out a note | 4 | 1 | **0** |
+
+**All 8 failed runs were read.** In 5 of the 7 without typing at the cursor, "replace" selected the whole note and overwrote it. That is the fault from section 44, and this time it hit the growing conversation too. One run with `growing` said "done" without having changed the number, and one with `direct` ran out of turns while moving files. The one failure with typing at the cursor also ran out of turns; the saved file was untouched.
+
+**Both sets together (96 runs a side):** `growing` 94, with typing at the cursor 93. So it does not pass more tasks. Text was lost in one run on each side: with `growing` through "replace" here, with typing at the cursor through the unassigned Alt+Tab in section 54, which is repaired. So with `growing` the evidence for a benefit is thin. With `direct` it is clearer: "replace" wiped out the note in 4 of 48 runs here and in 2 of 24 in section 44. In time there is no certain difference: 7.2% shorter, range 15% shorter to 2% longer.
+
+**First half of the rule met:** no text destroyed, no fewer desktop passes. The second half (at most 2 fewer of 72 on siblings and regression) runs together with E34b.
+
+**Encoding repaired (E34b), build dfc5b61.** In a trial run the time around a call stayed between 25 and 126 ms up to 29,500 tokens. Before, it was about 600 ms at that length. E36 and E38 now run on this build too, not on a580ced as section 64 says. The only difference between the two is this repair. E34b and E30 go first, because they decide which base wins.
