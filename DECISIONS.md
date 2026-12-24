@@ -941,3 +941,28 @@ E38 is built. A trial run of two tasks passed, but its trace showed that the com
 After the repair, on three tasks each: all 6 runs passed, Valen moved the point in 17 of 24 cases, and Mistral answered in 2.0 to 6.3 seconds.
 
 E36 and E38 run on the repaired build a580ced. Their rules (sections 58 and 62) stay as they are. The estimate in section 62 (2.0 s for the average turn) was too hopeful: in the trial run 11 of 24 turns went to Mistral, not 28%.
+
+## 65. Growing conversation confirmed (E26); check before "done" (E33): not kept; longer memory (E34): most passes, but too slow because of a fault of ours (24 December 2026, 15:13)
+
+Build e96ddee, four sides at the same time. 66 runs a side on hard and long tasks as in sections 45, 51 and 53, and 48 on ordinary ones. The long tasks ran afresh with 900 seconds (section 63).
+
+| | direct | growing, 8 pictures | growing, check before "done" | growing, 40 pictures |
+|---|---:|---:|---:|---:|
+| Hard and long, 66 runs | 47 | **60** | 60 | **64** |
+| Ordinary, 48 runs | 45 | 43 | 46 | 47 |
+| All 114 | 92 | 103 | 106 | **111** |
+| Ended with a wrong "done" | 4 | 8 | 3 | 3 |
+| Prompt from the cache | 2% | 68% | 69% | 89% |
+
+**E26, confirmed.** 13 more passes on the 66 hard and long runs where 6 were asked, and 14.2% shorter on tasks both pass (range 10 to 18%). Both sets together: 117 of 132 against 90 of 132, luck about 1 in 10,000. On ordinary tasks there is still no lead (43 against 45). The growing conversation stays the base.
+
+**E33, not kept, although its numbers meet the rule.** Wrong "done" endings fell from 8 to 3, it passed no fewer, and it was 1.0% longer. But the trace shows that the check did not do this. It asked 72 times; 71 times Mistral confirmed itself, and the one run in which it went on failed all the same. Both failed runs that had been checked had been confirmed as well. So the difference is luck. The rule should have asked for the cause, not only for the count.
+
+**E34, missed: 4 more passes of 66, as asked, but 13.8% longer** (range 9 to 19%; 5% allowed). Two reasons:
+
+1. **A fault of ours.** Before every call each picture of the conversation was turned into a JPEG again: 0.06 s with a new conversation, 1.1 s at the end of a long one. On the long tasks that came to 486 s of 5,268 (9%), and with 8 pictures it is still 141 of 4,529 (3%). It slows down the present base too.
+2. **The call itself.** Up to about 30,000 tokens (roughly 20 pictures) it stays at 3.5 to 3.7 s, no slower than with 8 pictures. From there it climbs to 6 s and more.
+
+**All failed runs on hard and ordinary tasks were read.** With 40 pictures both are the mail to "accounting" (E10c). With 8 there is a second kind: of three articles only the first one is read and the run ends. That did not happen with 40.
+
+**E34b, rule before the run.** Every picture is encoded once. Same tasks, same 114 runs a side, at the same time: `growing` with 8, 20 and 40 pictures. A setting is **kept** when it passes at least 4 more of 66 than with 8 and takes at most 5% longer on tasks both pass. If both do, the shorter one. If neither passes 4 more, 8 stays.
