@@ -97,6 +97,13 @@ valen_aim = false
 # everything. ENGINE_TYPE_AT_CURSOR sets this too. With the option off the
 # prompts and actions are exactly as before.
 type_at_cursor = false
+# When true, the growing policy can carry a recorded recipe as a hint: the
+# first message of a run gets one paragraph with the steps an earlier run of
+# the task used, and the planner still decides every step. The bench wires it
+# from --recipes DIR; a scenario without a recipe runs as plain growing.
+# ENGINE_RECIPE_HINT sets this too. With the option off every request is byte
+# for byte as before.
+recipe_hint = false
 
 [recorder]
 dir = "runs"

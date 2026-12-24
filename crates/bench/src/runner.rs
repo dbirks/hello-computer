@@ -281,11 +281,15 @@ async fn attempt(
             planner_calls: summary.planner_calls,
             // The aim records (`aim_moved`, `aim_kept`) trace where the
             // point of an action came from; they are not escalations to
-            // the planner, so the score keeps them out.
+            // the planner, so the score keeps them out. The recipe hint
+            // record is not one either: the planner decides every step.
             escalations: summary
                 .escalations
                 .iter()
-                .filter(|(reason, _)| !core_engine::is_aim_reason(reason))
+                .filter(|(reason, _)| {
+                    !core_engine::is_aim_reason(reason)
+                        && !core_engine::recipe_hint::is_recipe_hint_reason(reason)
+                })
                 .map(|(_, count)| *count)
                 .sum(),
             // Checked above: a run with decider errors never reaches here.
@@ -333,10 +337,18 @@ fn build_policy_for_scenario(
                     .with_type_at_cursor(config.engine.type_at_cursor),
             ))
         }
-        EnginePolicy::Growing => Ok(Box::new(
-            GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
-                .with_type_at_cursor(config.engine.type_at_cursor),
-        )),
+        EnginePolicy::Growing => {
+            // The recipe hint is optional: `[engine] recipe_hint` off, or no
+            // recipe file for this scenario, leaves the policy plain
+            // growing. A file that exists but cannot be read is an error,
+            // the same way as for replay.
+            let recipe_hint = growing_recipe_hint(config, recipes_dir, scenario_id)?;
+            Ok(Box::new(
+                GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
+                    .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_recipe_hint(recipe_hint),
+            ))
+        }
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
@@ -427,6 +439,22 @@ fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<R
     let recipe = serde_json::from_str(&text)
         .with_context(|| format!("could not parse recipe {}", path.display()))?;
     Ok(Some(recipe))
+}
+
+/// The recipe the growing policy hints with for one scenario: `None` when
+/// `[engine] recipe_hint` is off or the directory holds no recipe for the
+/// scenario, and an error when a file exists but cannot be read. The file
+/// lookup is the one `replay` uses, so a sibling task is found by its own
+/// id, the way the recipes directory names them.
+fn growing_recipe_hint(
+    config: &Config,
+    recipes_dir: Option<&Path>,
+    scenario_id: Option<&str>,
+) -> Result<Option<Recipe>> {
+    if !config.engine.recipe_hint {
+        return Ok(None);
+    }
+    load_recipe(recipes_dir, scenario_id)
 }
 
 /// Wraps the recorder so holdout runs can skip saving frames.

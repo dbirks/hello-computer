@@ -16,6 +16,8 @@ use crate::{
     engine::goal_now::GoalState,
     ledger::Ledger,
     policy::{Policy, Step, StepContext},
+    recipe_hint,
+    replay::Recipe,
 };
 
 pub struct GrowingPolicy {
@@ -40,6 +42,15 @@ pub struct GrowingPolicy {
     /// base instructions, or the type-at-cursor variant when the option is
     /// on. Later requests keep it by retaining the conversation.
     system_prompt: String,
+    /// The recorded recipe the hint paragraph is built from, when the host
+    /// found one for this run. Its paragraph rides in the first user
+    /// message of every fresh request and in no later message, so the
+    /// prompt prefix stays the same from turn to turn.
+    recipe_hint: Option<recipe_hint::RecipeHint>,
+    /// Whether the first turn already recorded the hint escalation; the
+    /// record happens once per run, on the first request that carries the
+    /// paragraph.
+    hint_traced: bool,
 }
 
 impl fmt::Debug for GrowingPolicy {
@@ -48,6 +59,7 @@ impl fmt::Debug for GrowingPolicy {
             .field("model", &self.model.name())
             .field("max_images", &self.max_images)
             .field("conversation_turns", &self.conversation.len())
+            .field("recipe_hint", &self.recipe_hint.is_some())
             .finish()
     }
 }
@@ -67,6 +79,8 @@ impl GrowingPolicy {
             restart: false,
             type_at_cursor: false,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
+            recipe_hint: None,
+            hint_traced: false,
         }
     }
 
@@ -83,6 +97,23 @@ impl GrowingPolicy {
         } else {
             direct::SYSTEM_PROMPT.to_owned()
         };
+        self
+    }
+
+    /// Sets the recorded recipe the hint paragraph is built from, or `None`
+    /// for plain growing. The engine reads `[engine] recipe_hint` for this;
+    /// the hosts wire it where they build the policy. With a recipe, the
+    /// first user message of a conversation carries one paragraph with the
+    /// steps an earlier run used; no later message repeats it, so the
+    /// prompt prefix stays the same from turn to turn. The planner still
+    /// decides every step. Off, every request stays byte-for-byte as
+    /// before.
+    #[must_use]
+    pub fn with_recipe_hint(mut self, recipe: Option<Recipe>) -> Self {
+        // A recipe with no step the planner can read has nothing to say.
+        self.recipe_hint = recipe
+            .map(|recipe| recipe_hint::RecipeHint::new(&recipe))
+            .filter(|hint| hint.steps() > 0);
         self
     }
 }
@@ -126,9 +157,29 @@ impl Policy for GrowingPolicy {
         {
             restart = true;
         }
+        // The hint rides in the first message of the conversation and in no
+        // later one; the record of it happens once, on the first request
+        // that carries the paragraph. The bench keeps this reason out of
+        // the escalation score: the planner decides every step anyway.
+        if let Some(hint) = &self.recipe_hint
+            && !self.hint_traced
+        {
+            recorder.record(&TraceEvent::Escalation {
+                tick: ctx.tick,
+                reason: recipe_hint::escalation_reason(hint.steps()),
+            });
+            self.hint_traced = true;
+        }
 
         let (request, prompt) = if restart {
-            direct::planner_request(&ctx, self.goal_state.goal_now(), &self.system_prompt)
+            direct::planner_request_with_hint(
+                &ctx,
+                self.goal_state.goal_now(),
+                self.recipe_hint
+                    .as_ref()
+                    .map(recipe_hint::RecipeHint::paragraph),
+                &self.system_prompt,
+            )
         } else {
             self.continuation_request(&ctx, new_lines.unwrap_or_default())
         };

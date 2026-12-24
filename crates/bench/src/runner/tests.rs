@@ -11,9 +11,13 @@ use model_clients::planner::ChatClient;
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
-    FailureClass, UserPlan, build_policy, classify_reason, count_escalations, play_user,
-    selected_policy, shard_filter, unit_in_shard,
+    FailureClass, UserPlan, build_policy, build_policy_for_scenario, classify_reason,
+    count_escalations, growing_recipe_hint, play_user, selected_policy, shard_filter,
+    unit_in_shard,
 };
+
+/// A minimal recipe JSON, for the lookup tests below.
+const RECIPE_JSON: &str = r#"{"goal":"Read Alex Moreno's email about the team offsite","steps":[{"action":{"kind":"click"},"target":"Alex Moreno - team offsite","risky":false}]}"#;
 
 #[test]
 fn each_attempt_gets_a_policy_that_matches_the_config() {
@@ -43,6 +47,77 @@ fn each_attempt_gets_a_policy_that_matches_the_config() {
     config.decider.kind = DeciderKind::Off;
     assert!(build_policy(EnginePolicy::Split, &planner, &config).is_err());
     assert!(build_policy(EnginePolicy::Replay, &planner, &config).is_err());
+}
+
+#[test]
+fn the_growing_recipe_hint_follows_the_option_and_the_files() {
+    let dir = tempfile::tempdir().unwrap();
+    // The sibling's recipe, named the way the evals recipes are named.
+    fs::write(dir.path().join("mail-read-q4-report-sib.json"), RECIPE_JSON).unwrap();
+    // The option off: no hint, even with a recipe file for the scenario.
+    assert!(
+        growing_recipe_hint(
+            &Config::default(),
+            Some(dir.path()),
+            Some("mail-read-q4-report-sib")
+        )
+        .unwrap()
+        .is_none()
+    );
+    // The option on: the sibling finds the recipe of its own id, the same
+    // lookup the replay policy uses.
+    let mut config = Config::default();
+    config.engine.recipe_hint = true;
+    let recipe = growing_recipe_hint(&config, Some(dir.path()), Some("mail-read-q4-report-sib"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        recipe.goal,
+        "Read Alex Moreno's email about the team offsite"
+    );
+    // A scenario without a recipe file runs as plain growing.
+    assert!(
+        growing_recipe_hint(&config, Some(dir.path()), Some("mail-read-q4-report"))
+            .unwrap()
+            .is_none()
+    );
+    // A recipe that cannot be read is an error, as for replay.
+    fs::write(dir.path().join("broken.json"), "not json").unwrap();
+    assert!(growing_recipe_hint(&config, Some(dir.path()), Some("broken")).is_err());
+}
+
+#[test]
+fn growing_builds_with_a_recipe_when_the_option_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("task-sib.json"), RECIPE_JSON).unwrap();
+    fs::write(dir.path().join("broken.json"), "not json").unwrap();
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    let mut config = Config::default();
+    config.engine.recipe_hint = true;
+    // With a recipe and without one both build the growing policy; the
+    // scenario without a file stays plain.
+    for scenario in ["task-sib", "task-without"] {
+        let policy = build_policy_for_scenario(
+            EnginePolicy::Growing,
+            &planner,
+            &config,
+            Some(scenario),
+            Some(dir.path()),
+        )
+        .unwrap();
+        assert_eq!(policy.name(), "growing");
+    }
+    // A recipe that cannot be read stops the build before the run.
+    assert!(
+        build_policy_for_scenario(
+            EnginePolicy::Growing,
+            &planner,
+            &config,
+            Some("broken"),
+            Some(dir.path()),
+        )
+        .is_err()
+    );
 }
 
 /// Builds each `ModelError` variant, formats it the way the engine does

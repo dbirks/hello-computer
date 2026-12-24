@@ -350,18 +350,41 @@ pub(crate) fn planner_request(
     goal_now: Option<&str>,
     system_prompt: &str,
 ) -> (ChatRequest, String) {
+    planner_request_with_hint(ctx, goal_now, None, system_prompt)
+}
+
+/// [`planner_request`] with one extra paragraph between the goal zone and
+/// the volatile part: the recipe hint of the growing policy. `None` gives
+/// the request of `planner_request`, byte for byte. The hint rides in the
+/// first user message only, so every later request of the conversation
+/// keeps the same prefix.
+pub(crate) fn planner_request_with_hint(
+    ctx: &StepContext<'_>,
+    goal_now: Option<&str>,
+    hint: Option<&str>,
+    system_prompt: &str,
+) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
     let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
-    let prompt = format!("{system_prompt}\n\n{text_a}\n\n{text_b}");
+    let mut prompt = format!("{system_prompt}\n\n{text_a}");
+    if let Some(hint) = hint {
+        prompt.push_str("\n\n");
+        prompt.push_str(hint);
+    }
+    prompt.push_str("\n\n");
+    prompt.push_str(&text_b);
+    let mut parts = Vec::with_capacity(4);
+    parts.push(ChatPart::Text(text_a));
+    if let Some(hint) = hint {
+        parts.push(ChatPart::Text(hint.to_owned()));
+    }
+    parts.push(ChatPart::Text(text_b));
+    parts.push(ChatPart::Image(Arc::clone(&ctx.frame.image)));
     let turns = vec![
         ChatTurn::text(ChatRole::System, system_prompt),
         ChatTurn {
             role: ChatRole::User,
-            parts: vec![
-                ChatPart::Text(text_a),
-                ChatPart::Text(text_b),
-                ChatPart::Image(Arc::clone(&ctx.frame.image)),
-            ],
+            parts,
         },
     ];
     let request = planner_request_from_turns(turns, ctx.effort);

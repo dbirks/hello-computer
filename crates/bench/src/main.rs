@@ -52,7 +52,8 @@ enum Command {
         /// Policy to run: direct, split, growing, replay or delegate. Overrides engine.policy.
         #[arg(long, value_name = "direct|split|growing|replay|delegate")]
         policy: Option<String>,
-        /// Directory containing <scenario id>.json recipes for replay.
+        /// Directory containing <scenario id>.json recipes, for replay and
+        /// for growing when [engine] recipe_hint is on.
         #[arg(long)]
         recipes: Option<std::path::PathBuf>,
         /// Store and print totals only, for the holdout set.

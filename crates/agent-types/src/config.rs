@@ -261,6 +261,14 @@ pub struct EngineConfig {
     /// instruction line both belong to this switch. Off by default; with it
     /// off the prompts and actions are exactly as before.
     pub type_at_cursor: bool,
+    /// When true, the growing policy can carry a recorded recipe as a hint:
+    /// the first message of the conversation gets one paragraph with the
+    /// steps an earlier run of the task used, and the planner still decides
+    /// every step. The bench wires it from `--recipes DIR`; a scenario
+    /// without a recipe runs as plain growing. Off by default; with it off
+    /// every request is byte-for-byte as before. Only the growing policy
+    /// uses it.
+    pub recipe_hint: bool,
     /// The effort every planner request starts with, and the effort the run
     /// returns to after a one-step escalation. The hosts set it from
     /// `[planner] effort`; the engine's own default is Low, so a default
@@ -290,6 +298,7 @@ impl Default for EngineConfig {
             ahead_end: true,
             valen_aim: false,
             type_at_cursor: false,
+            recipe_hint: false,
             effort: Effort::Low,
         }
     }
@@ -406,6 +415,12 @@ impl Config {
         if let Some(value) = get("ENGINE_TYPE_AT_CURSOR") {
             self.engine.type_at_cursor = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_TYPE_AT_CURSOR",
+                value,
+            })?;
+        }
+        if let Some(value) = get("ENGINE_RECIPE_HINT") {
+            self.engine.recipe_hint = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_RECIPE_HINT",
                 value,
             })?;
         }
@@ -634,6 +649,27 @@ mod tests {
             format!("{error}").contains("ENGINE_TYPE_AT_CURSOR"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn recipe_hint_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.recipe_hint);
+        let on: EngineConfig = toml::from_str("recipe_hint = true").unwrap();
+        assert!(on.recipe_hint);
+    }
+
+    #[test]
+    fn recipe_hint_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_RECIPE_HINT").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.recipe_hint);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_RECIPE_HINT").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_RECIPE_HINT"), "{error}");
     }
 
     #[test]
