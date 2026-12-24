@@ -1000,3 +1000,25 @@ Build 664813a, siblings and regression, 72 runs a side, four sides at the same t
 **E22: not kept.** On the 9 tasks with a form `loops` with the rule passed 23 of 27, `direct` with the rule 26 of 27, and it was 6.6% shorter (15% was asked). A loop ran to its end in only 6 of 72 runs. Forms are too short for a loop to pay off.
 
 **All 20 failed runs of `split` and `loops` were read.** No new fault of ours. Most are the known ones of the rebuilt prompt: running in circles until the turns are used up, and the mail to a bare "accounting". In one run `split` typed the subject into the recipient field, because the click before it had been planned for another screen.
+
+## 68. Fifth review; rules for putting the kept pieces together (E39) and for the last comparison (24 December 2026, 16:44)
+
+Seven more decided since section 57: E8b, E21b and E26 kept, E9, E10b, E22 and E33 not kept. What carries the gain so far is a **longer memory for Mistral**, not a chain. Valen helps as an extra pair of eyes: right before a click, and for the aim of a weaker model.
+
+**Second opinion from Gemini (gemini-4-neon-high), and what we made of it:**
+
+| It said | What we do |
+|---|---|
+| For open tasks the original question is answered with no. Say openly that the wins come from elsewhere | Taken for STATUS.md. The last word waits for E36 and E38, which are chains too |
+| Comparing the winner only with the rebuilt prompt hides which piece brings the gain | Taken: plain `growing` runs as a third side in every last comparison, also on the unseen tasks |
+| Pieces that are put together for the first time can get in each other's way | Taken: E39, below, before anything is scored on unseen tasks |
+| 14 unseen tasks are too few to see a small loss | True. So 4 repeats a side and a range beside every number. Whether a difference of 2 or 3 tasks is real will stay open |
+| Sides that run at the same time slow each other down on one server | Known. That is why the speed is also measured one run at a time |
+| Add: smaller pictures live, and smaller old pictures | Partly. E15 decides offline first. Making old pictures smaller later would change the start of the prompt, and the server's cache would be lost |
+| Cut E10c, it is a patch for one kind of task | Not taken. It is built, and the mail to a bare name was the only failure left with 40 pictures |
+
+**E39, rule before the run.** The combination is `growing` with every piece that has met its own rule by then. Known tasks first: hard, long and ordinary ones as in section 65, 114 runs a side, beside plain `growing` and `direct` at the same time.
+
+- **It becomes the winner** when it passes no fewer than plain `growing` and takes at most 5% longer on tasks both pass. If it misses that, the piece added last is taken out and it runs again.
+- Afterwards the desktop, late-bar and robust sets, one run at a time, a cold cache, and a third set hours later on a fresh image.
+- **Only then the unseen tasks and the old holdout, once,** with `direct`, plain `growing` and the winner, 4 repeats each. Whatever comes out is reported and not tuned any more.
