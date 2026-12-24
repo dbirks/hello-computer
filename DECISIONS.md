@@ -823,3 +823,22 @@ Build aa48339, four sides at the same time, siblings and regression, 72 runs a s
 **E31, not kept.** On the siblings 5.4% shorter, on the same tasks 4.0%. The hint saves about one step in twenty. Its two failures are both the invoice for the accounting team, where the recipe cannot help. Knowing the way hardly makes Mistral faster, because it takes one call per step all the same. That also explains why only `replay` gained much: it leaves the calls out.
 
 **Text that goes nowhere: a fault of ours in every design.** In one run the reply to Alex went out without its text. The log said: filled "reply body" with the text, "Small change". Reproduced in a container: the click lands one pixel to the left of the text field, on the border of the window. The field loses the cursor and the text goes nowhere. The planner aims there because it sees the cursor blinking at the far left. Counted over all recorded runs: 25 of 1,981 fields filled without replacing show no trace on the screen, nearly all of them the reply field, and in most runs the planner noticed. **Repair:** the history now says "The text did not appear on the screen: check where it went." The comparisons already queued run without it, the final ones with it.
+
+## 57. Fourth review, and replay beside the growing conversation (E35): rule (24 December 2026, 10:51)
+
+Five more experiments decided since section 49: E4, E7, E14, E31, E32. None kept. The pattern is clear by now: **only leaving out calls to Mistral saves real time.** Waiting less (E7), asking earlier (E4) and knowing more (E31) each brought 1 to 4%.
+
+**Second opinion from Gemini (gemini-4-neon-high), and what we made of it:**
+
+| It said | What we do |
+|---|---|
+| Replay was never compared with the growing conversation, and nobody knows how much change on the screen breaks it | Taken: E35, below |
+| Repeat the hard tasks, the fair test of the old chain, and speed with one run at a time | Already queued |
+| Say it more narrowly: chains steered by a small model that does not know the goal lose, not every chain | Taken for the final wording. Chains planned ahead by Mistral were tested apart: `split` (runs again as E9) and E24 |
+| Cheapest test that could still prove us wrong: Mistral names 2 to 4 obvious steps, code checks in between | That is E24. 22% of the steps could have been left out; it became 1.4% longer, because the answers grew |
+| Cut the queued tests of E10b, E12, E21, E30 and E34 | Not taken. They are built and cost only machine time. The invoice for "accounting" (E10b) is the most frequent failure of all |
+
+**E35, rule before the run.** Build 6526acb: `direct`, `growing` and `replay` (with both speed options of section 37) at the same time. Siblings and regression with 3 repeats, and the robust set with 3, where the recipe comes from the ordinary version of the task: slow pages, moved buttons, surprise panels. 108 runs a side.
+
+- **Replay beats growing** when it passes no more than 2 of 72 fewer on siblings and regression and is at least 15% shorter on tasks both pass.
+- **A recipe that does not quite fit does no harm** when replay passes no more than 2 of 36 fewer than `growing` on the robust set.
