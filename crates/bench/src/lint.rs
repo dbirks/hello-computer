@@ -84,7 +84,7 @@ fn find_css_selector(prompt: &str) -> Option<String> {
 /// Lints every system prompt the binary can build, plus the compiled-in policy.
 #[must_use]
 pub fn lint_built_in(config: &Config) -> Vec<String> {
-    let prompts = [("direct", SYSTEM_PROMPT)];
+    let prompts = [("direct", SYSTEM_PROMPT), ("growing", SYSTEM_PROMPT)];
     lint(config, &prompts)
 }
 

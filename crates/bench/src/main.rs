@@ -48,8 +48,8 @@ enum Command {
         /// Config file to build the engine from.
         #[arg(long)]
         config: Option<std::path::PathBuf>,
-        /// Policy to run: "direct" or "split". Overrides engine.policy.
-        #[arg(long, value_name = "direct|split")]
+        /// Policy to run: "direct", "split" or "growing". Overrides engine.policy.
+        #[arg(long, value_name = "direct|split|growing")]
         policy: Option<String>,
         /// Store and print totals only, for the holdout set.
         #[arg(long)]

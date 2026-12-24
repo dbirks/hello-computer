@@ -1,0 +1,211 @@
+//! A policy that keeps its conversation instead of rebuilding every prompt.
+//!
+//! The first request is the same prompt as `DirectPolicy`. Later requests
+//! retain every earlier message and add only the previous raw answer and the
+//! new turn. A fresh `DirectPolicy` request is used whenever the conversation
+//! cannot grow safely: the image limit, ledger compaction, or a corrected goal.
+
+use std::{fmt, sync::Arc};
+
+use agent_types::{
+    ChatModel, ChatPart, ChatRequest, ChatRole, ChatTurn, ModelError, Recorder, TraceEvent,
+};
+
+use crate::{
+    direct,
+    engine::goal_now::GoalState,
+    ledger::Ledger,
+    policy::{Policy, Step, StepContext},
+};
+
+pub struct GrowingPolicy {
+    model: Arc<dyn ChatModel>,
+    max_images: usize,
+    /// All messages through the last successful answer, ready to prefix the
+    /// next request. Cloning these turns clones image Arcs, never pixels.
+    conversation: Vec<ChatTurn>,
+    /// The ledger included in the last successful request. Appends can then
+    /// be sent without repeating the goal or old facts.
+    ledger_lines: Vec<String>,
+    goal_state: GoalState,
+    /// Set by a successful ledger summarization or a corrected goal; cleared
+    /// only after a fresh request has produced a parsable answer.
+    restart: bool,
+}
+
+impl fmt::Debug for GrowingPolicy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GrowingPolicy")
+            .field("model", &self.model.name())
+            .field("max_images", &self.max_images)
+            .field("conversation_turns", &self.conversation.len())
+            .finish()
+    }
+}
+
+impl GrowingPolicy {
+    /// Build a conversation that retains at most `max_images` screenshots.
+    #[must_use]
+    pub fn new(model: Arc<dyn ChatModel>, max_images: usize) -> Self {
+        Self {
+            model,
+            // A request must carry the newest screenshot. Treat a zero limit
+            // as one rather than creating requests that cannot obey it.
+            max_images: max_images.max(1),
+            conversation: Vec::new(),
+            ledger_lines: Vec::new(),
+            goal_state: GoalState::default(),
+            restart: false,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Policy for GrowingPolicy {
+    fn name(&self) -> &str {
+        "growing"
+    }
+
+    fn system_prompt(&self) -> &str {
+        direct::SYSTEM_PROMPT
+    }
+
+    async fn next_step(
+        &mut self,
+        ctx: StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) -> Result<Step, ModelError> {
+        let correction = self.goal_state.corrected(ctx.ledger);
+        let had_goal_now = self.goal_state.goal_now().is_some();
+        if correction {
+            self.goal_state
+                .restatement(&*self.model, &ctx, recorder)
+                .await;
+        }
+        // A successful restatement needs a fresh goal zone. If an older
+        // restatement is cleared by a failed new one, fresh is needed too so
+        // the old answer cannot leave contradictory goal text behind.
+        let correction_restart =
+            correction && (had_goal_now || self.goal_state.goal_now().is_some());
+        if correction_restart {
+            // Keep the fresh-request decision if this answer fails; otherwise
+            // a retry could append to a conversation with a stale restated goal.
+            self.restart = true;
+        }
+        let new_lines = self.new_ledger_lines(ctx.ledger);
+        let mut restart = self.restart || correction_restart || new_lines.is_none();
+        if self.conversation.is_empty()
+            || image_count(&self.conversation).saturating_add(1) > self.max_images
+        {
+            restart = true;
+        }
+
+        let (request, prompt) = if restart {
+            direct::planner_request(&ctx, self.goal_state.goal_now())
+        } else {
+            self.continuation_request(&ctx, new_lines.unwrap_or_default())
+        };
+        recorder.record(&TraceEvent::PlannerRequest {
+            tick: ctx.tick,
+            effort: direct::effort_name(ctx.effort).into(),
+            prompt,
+        });
+
+        let response = self.model.complete(request.clone()).await?;
+        // Match DirectPolicy's correction bookkeeping for a received answer;
+        // the conversation itself is committed only after parsing succeeds.
+        self.goal_state.decided(ctx.ledger);
+        recorder.record(&TraceEvent::PlannerResponse {
+            tick: ctx.tick,
+            text: response.text.clone(),
+            latency_ms: direct::duration_millis(response.latency),
+            usage: response.usage,
+            action_ready_ms: None,
+        });
+        let step = direct::parse_step(&response)?;
+
+        self.conversation = request.turns;
+        // response.text is the server's answer, not a re-serialized JSON value.
+        self.conversation
+            .push(ChatTurn::text(ChatRole::Assistant, response.text.clone()));
+        self.ledger_lines = ctx.ledger.lines().to_vec();
+        self.restart = false;
+        Ok(step)
+    }
+
+    async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
+        let summary = direct::summarize_with_model(&*self.model, lines).await?;
+        // The engine compacts after this call returns. The next request must
+        // not try to append a delta to a ledger whose old lines disappeared.
+        self.restart = true;
+        Ok(summary)
+    }
+}
+
+impl GrowingPolicy {
+    /// Return only lines appended since the last successful request. `None`
+    /// means the ledger was compacted or otherwise changed in place.
+    fn new_ledger_lines(&self, ledger: &Ledger) -> Option<Vec<String>> {
+        let current = ledger.lines();
+        let previous = self.ledger_lines.as_slice();
+        if !current.starts_with(previous) {
+            return None;
+        }
+        Some(current[previous.len()..].to_vec())
+    }
+
+    /// Extend the saved conversation with one new user message. The old
+    /// messages are cloned unchanged; only the delta and volatile tail are new.
+    fn continuation_request(
+        &self,
+        ctx: &StepContext<'_>,
+        new_lines: Vec<String>,
+    ) -> (ChatRequest, String) {
+        let mut parts = Vec::with_capacity(3);
+        // An empty text part is not valid for every model server.
+        if !new_lines.is_empty() {
+            parts.push(ChatPart::Text(format!(
+                "New since last turn:\n{}",
+                new_lines.join("\n")
+            )));
+        }
+        let tail = direct::volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+        parts.push(ChatPart::Text(tail));
+        parts.push(ChatPart::Image(Arc::clone(&ctx.frame.image)));
+        let mut turns = self.conversation.clone();
+        turns.push(ChatTurn {
+            role: ChatRole::User,
+            parts,
+        });
+        let request = direct::planner_request_from_turns(turns, ctx.effort);
+        let prompt = prompt_from_turns(&request.turns);
+        (request, prompt)
+    }
+}
+
+/// Trace prompts contain every text part, including earlier answers, but no
+/// image payloads. This is the same flattening DirectPolicy uses for its two
+/// user text zones.
+fn prompt_from_turns(turns: &[ChatTurn]) -> String {
+    turns
+        .iter()
+        .flat_map(|turn| turn.parts.iter())
+        .filter_map(|part| match part {
+            ChatPart::Text(text) => Some(text.as_str()),
+            ChatPart::Image(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn image_count(turns: &[ChatTurn]) -> usize {
+    turns
+        .iter()
+        .map(|turn| {
+            turn.parts
+                .iter()
+                .filter(|part| matches!(part, ChatPart::Image(_)))
+                .count()
+        })
+        .sum()
+}

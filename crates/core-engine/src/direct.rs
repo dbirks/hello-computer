@@ -99,31 +99,13 @@ impl Policy for DirectPolicy {
                 .restatement(&*self.model, &ctx, recorder)
                 .await;
         }
-        let text_a = goal_and_ledger(ctx.goal, ctx.ledger, self.goal_state.goal_now());
-        let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
-        let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
+        let (request, prompt) = planner_request(&ctx, self.goal_state.goal_now());
         recorder.record(&TraceEvent::PlannerRequest {
             tick: ctx.tick,
             effort: effort_name(ctx.effort).into(),
             prompt,
         });
 
-        let request = ChatRequest {
-            turns: vec![
-                ChatTurn::text(ChatRole::System, SYSTEM_PROMPT),
-                ChatTurn {
-                    role: ChatRole::User,
-                    parts: vec![
-                        ChatPart::Text(text_a),
-                        ChatPart::Text(text_b),
-                        ChatPart::Image(Arc::clone(&ctx.frame.image)),
-                    ],
-                },
-            ],
-            schema: Some(("next_action".into(), next_action_schema())),
-            effort: ctx.effort,
-            max_tokens: 3000,
-        };
         let response = self.model.complete(request).await?;
         // The decision is made: these corrections will not trigger another
         // restatement until a new correction arrives.
@@ -139,26 +121,69 @@ impl Policy for DirectPolicy {
     }
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
-        let request = ChatRequest {
-            turns: vec![
-                ChatTurn::text(
-                    ChatRole::System,
-                    "Summarize the facts in at most 80 words. Return plain text only.",
-                ),
-                ChatTurn::text(ChatRole::User, lines.join("\n")),
-            ],
-            schema: None,
-            effort: Effort::Low,
-            max_tokens: 200,
-        };
-        let response = self.model.complete(request).await?;
-        Ok(response
-            .text
-            .split_whitespace()
-            .take(80)
-            .collect::<Vec<_>>()
-            .join(" "))
+        summarize_with_model(&*self.model, lines).await
     }
+}
+
+/// The one planner request shared by policies that start a fresh prompt.
+/// The returned prompt is the trace representation of the same text zones.
+pub(crate) fn planner_request(
+    ctx: &StepContext<'_>,
+    goal_now: Option<&str>,
+) -> (ChatRequest, String) {
+    let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
+    let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+    let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
+    let turns = vec![
+        ChatTurn::text(ChatRole::System, SYSTEM_PROMPT),
+        ChatTurn {
+            role: ChatRole::User,
+            parts: vec![
+                ChatPart::Text(text_a),
+                ChatPart::Text(text_b),
+                ChatPart::Image(Arc::clone(&ctx.frame.image)),
+            ],
+        },
+    ];
+    let request = planner_request_from_turns(turns, ctx.effort);
+    (request, prompt)
+}
+
+/// Build a planner request with the one schema and token ceiling used by all
+/// policies, while letting a growing policy supply its retained turns.
+pub(crate) fn planner_request_from_turns(turns: Vec<ChatTurn>, effort: Effort) -> ChatRequest {
+    ChatRequest {
+        turns,
+        schema: Some(("next_action".into(), next_action_schema())),
+        effort,
+        max_tokens: 3000,
+    }
+}
+
+/// The ledger summarizer shared by policies that use the same planner.
+pub(crate) async fn summarize_with_model(
+    model: &dyn ChatModel,
+    lines: &[String],
+) -> Result<String, ModelError> {
+    let request = ChatRequest {
+        turns: vec![
+            ChatTurn::text(
+                ChatRole::System,
+                "Summarize the facts in at most 80 words. Return plain text only.",
+            ),
+            ChatTurn::text(ChatRole::User, lines.join("\n")),
+        ],
+        schema: None,
+        effort: Effort::Low,
+        max_tokens: 200,
+    };
+    let response = model.complete(request).await?;
+    Ok(response
+        .text
+        .split_whitespace()
+        .take(80)
+        .collect::<Vec<_>>()
+        .join(" "))
 }
 
 // Shared with SplitPolicy; the zone stays byte-identical. The "Goal now"
@@ -311,7 +336,7 @@ enum ActionKind {
     AskUser,
 }
 
-fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
+pub(crate) fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
     let value = match &response.json {
         Some(value) => value.clone(),
         None => response_json(&response.text)?,

@@ -11,7 +11,7 @@ use agent_types::{
     config::EnginePolicy,
 };
 use anyhow::{Result, anyhow};
-use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
+use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use tokio::sync::{broadcast, mpsc};
@@ -80,8 +80,8 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     Ok(code)
 }
 
-/// Builds the policy the config asks for: `direct`, or `split` with the
-/// decider the config names. Fails with a sentence that names the setting to
+/// Builds the policy the config asks for: `direct`, `growing`, or `split`
+/// with the decider the config names. Fails with a sentence that names the setting to
 /// fix when the config cannot produce one. The service factory uses the same
 /// function, so both entry points decide the same way.
 pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
@@ -93,6 +93,10 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
     let planner: Arc<dyn ChatModel> = Arc::new(client);
     match config.engine.policy {
         EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(planner))),
+        EnginePolicy::Growing => Ok(Box::new(GrowingPolicy::new(
+            planner,
+            config.engine.max_images,
+        ))),
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
                 anyhow!(

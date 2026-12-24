@@ -2,6 +2,7 @@
 
 pub mod direct;
 pub mod engine;
+pub mod growing;
 pub mod ledger;
 pub mod policy;
 pub mod safety;
@@ -10,6 +11,7 @@ pub mod split;
 
 pub use direct::DirectPolicy;
 pub use engine::{Engine, EngineConfig};
+pub use growing::GrowingPolicy;
 pub use ledger::Ledger;
 pub use policy::{LastAction, Policy, Step, StepContext};
 pub use split::{SplitConfig, SplitPolicy};

@@ -13,7 +13,7 @@ use agent_types::{
     config::{Config, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
+use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use os_backend::x11::X11Backend;
@@ -38,7 +38,7 @@ pub struct RunOptions {
     pub label: String,
     pub out: Option<PathBuf>,
     pub config_path: Option<PathBuf>,
-    /// `--policy` override: "direct" or "split", else the config decides.
+    /// `--policy` override: "direct", "split" or "growing", else the config decides.
     pub policy: Option<String>,
     pub hide_details: bool,
 }
@@ -270,8 +270,8 @@ async fn attempt(
     })
 }
 
-/// Builds a fresh policy for one attempt. SplitPolicy keeps plan state
-/// between ticks, so every attempt, and every retry, gets its own.
+/// Builds a fresh policy for one attempt. SplitPolicy and GrowingPolicy keep
+/// state between ticks, so every attempt, and every retry, gets its own.
 fn build_policy(
     policy: EnginePolicy,
     planner: &Arc<dyn ChatModel>,
@@ -279,6 +279,10 @@ fn build_policy(
 ) -> Result<Box<dyn Policy>> {
     match policy {
         EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(Arc::clone(planner)))),
+        EnginePolicy::Growing => Ok(Box::new(GrowingPolicy::new(
+            Arc::clone(planner),
+            config.engine.max_images,
+        ))),
         EnginePolicy::Split => {
             // The decider choice lives in model-clients, so `agent run` and
             // `agent serve` build it the same way. run_command refuses split
@@ -671,7 +675,10 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         None => Ok(from_config),
         Some("direct") => Ok(EnginePolicy::Direct),
         Some("split") => Ok(EnginePolicy::Split),
-        Some(other) => bail!("unknown policy {other:?}; expected \"direct\" or \"split\""),
+        Some("growing") => Ok(EnginePolicy::Growing),
+        Some(other) => {
+            bail!("unknown policy {other:?}; expected \"direct\", \"split\" or \"growing\"")
+        }
     }
 }
 
@@ -830,7 +837,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
 
     // The totals count the system prompt of the policy that actually ran.
     let system_prompt = match policy {
-        EnginePolicy::Direct => core_engine::direct::SYSTEM_PROMPT,
+        EnginePolicy::Direct | EnginePolicy::Growing => core_engine::direct::SYSTEM_PROMPT,
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
