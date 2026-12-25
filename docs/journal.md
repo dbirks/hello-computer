@@ -376,3 +376,13 @@ One run per task says nothing about which is better. It did show four faults in 
 
 - I started three waits at once and wondered why nothing had moved after half an hour. It had been ten minutes.
 - STATUS.md said "3 to 14% shorter" for half a day, measured only while several runs shared the server. Speed alone should have been measured before that sentence.
+
+## 25 December 2026, night (23:30 to 02:30)
+
+- **The chain won for the first time.** Saved steps, Valen checks, Mistral with its memory steps in: 142 of 144 against 138, a quarter shorter, half the calls. Same on a second round and on both robust rounds.
+- **The fresh agent earned its keep.** It recomputed 464 runs from raw files in under three minutes. All our counts were right, but our ranges answered the wrong question. They only said whether the same tasks would do it again. For other tasks the range is 8 to 38%, not 21 to 29%.
+- **Gemini was right about the handover.** It warned that telling Mistral "do not repeat" would make it trust a step that did nothing. We built a test for exactly that, and it happened. The same test showed that our own prompt forbids repeating a lost click.
+- **A test set needs reading before running.** The worker's set of lost clicks was clean code and well tested, and three of eight tasks could not be passed fairly: a page that says "sent" anyway, a form that never comes back, and a check nobody would care about. All tests were green.
+- **Qwen4 workers:** four pieces finished (unreadable answers, handover, recipes on the command line, retry once) plus the test set. The plain model name dropped out about every few minutes; the loop that resumes a worker made around 25 restarts without a hand. Two pieces were complete although the worker never got to write its report, so the diff counts and not the report.
+- **Where I did it myself:** the README example of the recipe command pointed to a file name the program would never write, and a run made from a recipe could be saved again and lose its "risky" marks. Both were found by reading, not by tests.
+- **My own slips:** first guess was that the recipes were too long; they are nearly the shortest possible. And I nearly logged that `growing` forgot a promo code, when it had redeemed one nobody asked for.
