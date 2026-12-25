@@ -1399,3 +1399,20 @@ One sentence in the instructions: "It clicks the field itself, so never click a 
 | Time on tasks both pass | does not decide | | 1.5% longer (same tasks 4% shorter to 7% longer) |
 
 **Kept.** The needless clicks are gone, but no time was saved: Mistral scrolled twice in a row more often (18 against 8) and took 606 instead of 610 calls. At 3% of the calls that was to be expected. It is a tidier way to work, not a faster one. It goes into the combination E39.
+
+## 85. Smaller pictures (E15): the offline half is met, live test planned (E15b) (25 December 2026, 07:08)
+
+150 recorded screens, Mistral, one call at a time with nothing else on the server from us, a new order of sizes for every screen. A hit is within 4% of the screen of the place the recorded passed run clicked.
+
+| Size of the picture | Hits | Share of "full again" | Median call | Prompt |
+|---|---:|---:|---:|---:|
+| Full (1st round) | 117 | 102% | 1.82 s | 2,249 tokens |
+| Full again | 115 | 100% | 1.81 s | 2,249 tokens |
+| Three quarters | 119 | 103% | 1.59 s | 1,678 tokens |
+| Half | 116 | 101% | **1.47 s** | 1,246 tokens |
+
+**Asked: at least 97% of the hits and 0.1 s shorter. Both sizes meet it**, half the size with 0.34 s (19%) less. This corrects the guess of an earlier section that smaller pictures would hardly help: *new* pictures cost time, those from the cache do not.
+
+**What this does not show.** 4% of the screen is generous, and small text in desktop programs is harder to read than our web pages. So it goes into whole tasks.
+
+**E15b, rule before the first run.** `growing` with 40 pictures at full size, three quarters and half (every picture of a run has the same size, so the cache keeps working), at the same time, build b628f63. Siblings and regression with 3 repeats (72 runs a side) and the desktop programs with 3 repeats (24 a side). **A size is kept when** it passes no more than 2 of 72 fewer and no more than 2 of 24 fewer on the desktop, and is at least 5% shorter on the 72. If both sizes meet it, the larger one wins unless half is at least another 5% shorter. A second set comes with E39. Valen keeps getting full-size pictures.
