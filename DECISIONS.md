@@ -1614,3 +1614,21 @@ Found while reviewing the removal of section 93. Since its first version a recip
 **Decision:** a recipe step is never passed over by code any more. When the target is not visible, Mistral looks; if it does what a later step says, the recipe goes on from there, as before. The price is about one more Mistral call in 1 of 22 runs. Valen no longer needs the three questions about the next step.
 
 **Lesson:** "the next thing is visible" does not mean "this thing was not needed". Buttons like Reply, Search and checkboxes are visible on almost every screen.
+
+## 97. Eighth review, with a second opinion from Gemini (25 December 2026, 12:56)
+
+**Decided since the seventh review:** E10c and E37 kept, E12 kept as an option for `direct`, E15, E15b and E15c not kept, E36 and E38 not kept, E49 waits for E50, E51 and E52 dropped offline, E39's first set nearly done.
+
+**Is this still the right approach?** Yes for recipes on ordinary tasks. Open for long tasks, and the reason so far is mostly our own code (sections 93 and 96). Everything that made a run faster by checking less has now failed at least once: smaller pictures, a cheaper planner, passing over steps. What works is letting Valen confirm a step that is already known.
+
+**Taken from Gemini (gemini-4-neon-high):**
+- Separate limits for ordinary and long tasks. Otherwise good ordinary runs hide bad long ones. **For the second set of E39 the rule is therefore stricter, set now, before it runs:** the form with a recipe may pass at most 2 fewer than plain growing over all, **and at most 2 fewer on the 24 long runs alone**, and must be at least 15% faster over all.
+- No tuning of a maximum recipe length. Six long tasks are too few; any limit would only fit these six. This replaces the idea at the end of section 95.
+- New experiment E54: the log lines of recipe steps say that a step was carried out automatically and not checked, and before "done" the partner names each part of the task and where it saw it. Only if the second set still shows wrong "done".
+
+**Not taken:**
+- "Leave the recipe for good after one or two fallbacks." The recorded runs say otherwise: on ordinary and hard tasks, runs with 3 to 5 handovers passed 137 of 139, with none 477 of 482. Only from 6 on it gets worse (6 to 10: 69 of 80; long tasks from 6 on: 10 of 17). To be looked at again without the jumps.
+- "The missing runs may hide failures." Checked: all 5 lost runs on the chain's side were server errors.
+- "Add a test with changed tasks." We have it: the sibling tasks of E39 and all of E50.
+
+**Fair criticism that stays open:** the first run that creates a recipe is not counted in the saving, and repeats of the same few tasks look surer than they are. The second is why claims quote the range for other tasks.
