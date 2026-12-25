@@ -1376,7 +1376,7 @@ Decided since section 74: E45 and E44c met, E44, E46 and E48 not, E44b dropped. 
 | Wrong "done" | | 3 | 0 |
 | Time on tasks both pass | not in the rule | | 1.6% longer (same tasks 7% shorter to 11% longer) |
 
-**Kept.** 3 cases are just enough to judge by the rule, so it is not much evidence, but this fault was the most frequent of all in earlier sections, and the last failure of the chain in two of its rounds. The second set comes with E39.
+**Kept.** 3 cases are just enough to judge by the rule, so it is not much evidence, but this fault was one of the most frequent in earlier sections. The second set comes with E39.
 
 **What it does not catch:** in one run without the check Mistral made up an address (alex.moreno@example.com). That looks like a proper address, so this check would have let it through.
 
