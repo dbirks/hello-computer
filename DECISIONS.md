@@ -1386,3 +1386,16 @@ Decided since section 74: E45 and E44c met, E44, E46 and E48 not, E44b dropped. 
 
 - Final form without a recipe: no fewer passes than plain `growing`, at most 5% longer (section 68).
 - Final form with a recipe: no more than 2 of 114 fewer than plain `growing`, at least 15% shorter.
+
+## 84. No click before typing (E37): kept (25 December 2026, 06:36)
+
+One sentence in the instructions: "It clicks the field itself, so never click a text field first just to type in it." `growing` with 40 pictures with and without it, siblings and regression, 72 runs a side at the same time, build d955909.
+
+| | Asked | Without | With |
+|---|---|---:|---:|
+| Click a field first, then type into it | at most half | 19 | **4** |
+| Passed of 72 | no more than 2 fewer | 68 | **70** |
+| Typed text lost | in no more runs | 0 | 0 |
+| Time on tasks both pass | does not decide | | 1.5% longer (same tasks 4% shorter to 7% longer) |
+
+**Kept.** The needless clicks are gone, but no time was saved: Mistral scrolled twice in a row more often (18 against 8) and took 606 instead of 610 calls. At 3% of the calls that was to be expected. It is a tidier way to work, not a faster one. It goes into the combination E39.
