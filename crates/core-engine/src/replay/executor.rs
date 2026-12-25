@@ -1,5 +1,7 @@
 //! The replay state machine: fit, check, act, and fall back to DirectPolicy.
 
+use std::sync::Arc;
+
 use agent_types::{ModelError, Recorder, TraceEvent};
 
 use crate::{
@@ -74,7 +76,10 @@ pub(crate) async fn next_step(
     // already run; anything else waits for the answer before going on.
     if policy.fit_task.is_some() {
         match early::settle(policy, &ctx, recorder).await {
-            early::Waiting::Step(step) => return Ok(step),
+            early::Waiting::Step(step) => {
+                mark_recipe_step(policy, &ctx);
+                return Ok(step);
+            }
             early::Waiting::Continue => {}
             early::Waiting::Drop(reason) => {
                 return direct_after_drop(policy, ctx, recorder, reason).await;
@@ -138,6 +143,7 @@ pub(crate) async fn next_step(
             };
             advance(policy, 1);
             mark_prev_skipped(policy, false);
+            mark_recipe_step(policy, &ctx);
             Ok(step)
         }
         Gate::Alternative { point, .. } => {
@@ -155,12 +161,16 @@ pub(crate) async fn next_step(
             // ran instead, so both are finished.
             advance(policy, 2);
             mark_prev_skipped(policy, true);
+            mark_recipe_step(policy, &ctx);
             Ok(step)
         }
         Gate::Stop { reason } => {
             if policy.look_ahead {
                 match look_ahead::skip(policy, &ctx, recorder, &response).await {
-                    Ok(Some(step)) => return Ok(step),
+                    Ok(Some(step)) => {
+                        mark_recipe_step(policy, &ctx);
+                        return Ok(step);
+                    }
                     Ok(None) => {}
                     Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
                 }
@@ -206,6 +216,17 @@ pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
     }
 }
 
+/// Remembers the picture this turn's recipe step was decided on, so the
+/// inner policy can see the screen the handover happens on. Only the
+/// option-on policy keeps it; a plain run stores nothing.
+fn mark_recipe_step(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
+    if !policy.handover {
+        return;
+    }
+    policy.last_step_from_recipe = true;
+    policy.handover_before = Some(Arc::clone(&ctx.frame.image));
+}
+
 /// Asks the inner policy for the turn's step and remembers that the step
 /// came from there, so an `action_not_run` report of the engine reaches the
 /// inner policy when it proposed the step that did not run.
@@ -214,6 +235,19 @@ async fn inner_step(
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
+    // The turn directly before was a recipe step that was carried out and
+    // the option is on: the inner policy starts its turn seeing the screen
+    // the recipe's last step was decided on. The handover stays for the one
+    // request of this call; after an inner step there is nothing left.
+    if policy.handover
+        && policy.last_step_from_recipe
+        && let Some(before) = policy.handover_before.take()
+    {
+        policy
+            .planner_policy
+            .handover(crate::policy::Handover { before });
+    }
+    policy.last_step_from_recipe = false;
     let step = policy.planner_policy.next_step(ctx, recorder).await?;
     policy.last_step_from_inner = true;
     Ok(step)

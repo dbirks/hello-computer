@@ -3,6 +3,7 @@
 use std::{fmt, sync::Arc};
 
 use agent_types::{Action, ChatModel, Decider, ModelError, Recorder};
+use image::RgbImage;
 use tokio::task::JoinHandle;
 
 use crate::{
@@ -63,6 +64,16 @@ pub struct ReplayPolicy {
     /// [`Policy::action_not_run`]; that report must reach the inner policy
     /// when it proposed the step, and only then.
     pub(crate) last_step_from_inner: bool,
+    /// `[engine] replay_handover`: hand the picture the last recipe step
+    /// was decided on to the inner policy when it takes a turn.
+    pub(crate) handover: bool,
+    /// The picture the last recipe step was decided on, kept while the next
+    /// turn may still hand it over to the inner policy.
+    pub(crate) handover_before: Option<Arc<RgbImage>>,
+    /// Whether the step the engine got last was a recipe step that this
+    /// policy itself returned. Only that step can be handed over; a step
+    /// that did not run or an inner step clears it.
+    pub(crate) last_step_from_recipe: bool,
 }
 
 impl ReplayPolicy {
@@ -91,6 +102,9 @@ impl ReplayPolicy {
             look_ahead: false,
             fit_task: None,
             last_step_from_inner: false,
+            handover: false,
+            handover_before: None,
+            last_step_from_recipe: false,
         }
     }
 
@@ -119,6 +133,16 @@ impl ReplayPolicy {
     #[must_use]
     pub fn with_look_ahead(mut self, enabled: bool) -> Self {
         self.look_ahead = enabled;
+        self
+    }
+
+    /// Turns the recipe handover on or off. `[engine] replay_handover`
+    /// sets this where the hosts build the policy. With it on, when the
+    /// inner policy takes a turn right after a recipe step that was
+    /// carried out, it hears about the screen that step was decided on.
+    #[must_use]
+    pub fn with_handover(mut self, enabled: bool) -> Self {
+        self.handover = enabled;
         self
     }
 
@@ -189,6 +213,10 @@ impl Policy for ReplayPolicy {
         if self.last_step_from_inner {
             self.planner_policy.action_not_run();
         }
+        // The step did not run: there is nothing to hand over, and the
+        // recipe goes back so the next turn proposes the same step again.
+        self.last_step_from_recipe = false;
+        self.handover_before = None;
         let Some(state) = self.state.as_mut() else {
             return;
         };

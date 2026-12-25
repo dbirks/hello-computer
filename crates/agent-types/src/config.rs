@@ -235,6 +235,14 @@ pub struct EngineConfig {
     /// default; with it off every request stays byte for byte as before.
     /// ENGINE_REPLAY_GROWING sets this too.
     pub replay_growing: bool,
+    /// When true, the replay policy hands the picture its last recipe step
+    /// was decided on to the inner policy, so the first request after the
+    /// recipe shows the screen the handover happened on. Needs
+    /// `replay_growing` to have an inner policy that can read it; a plain
+    /// direct inner policy ignores it. ENGINE_REPLAY_HANDOVER sets this
+    /// too. Off by default; with it off every request stays byte for byte
+    /// as before.
+    pub replay_handover: bool,
     /// When true, the engine takes one fresh picture right before a point
     /// action that did not go through the confirmation step, and skips the
     /// action when the screen moved in the meantime. Off by default.
@@ -290,6 +298,7 @@ impl Default for EngineConfig {
             replay_fast_fit: false,
             replay_look_ahead: false,
             replay_growing: false,
+            replay_handover: false,
             look_again: false,
             valen_aim: false,
             type_at_cursor: false,
@@ -443,6 +452,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_REPLAY_HANDOVER") {
+            self.engine.replay_handover = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_REPLAY_HANDOVER",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_LOOK_AGAIN") {
             self.engine.look_again = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_LOOK_AGAIN",
@@ -494,6 +509,7 @@ mod tests {
                 "ENGINE_REPLAY_FAST_FIT" => Some("true".into()),
                 "ENGINE_REPLAY_LOOK_AHEAD" => Some("true".into()),
                 "ENGINE_REPLAY_GROWING" => Some("true".into()),
+                "ENGINE_REPLAY_HANDOVER" => Some("true".into()),
                 "ENGINE_LOOK_AGAIN" => Some("true".into()),
                 "ENGINE_TYPE_AT_CURSOR" => Some("true".into()),
                 "ENGINE_ONE_STEP_TYPING" => Some("true".into()),
@@ -508,6 +524,7 @@ mod tests {
         assert!(config.engine.replay_fast_fit);
         assert!(config.engine.replay_look_ahead);
         assert!(config.engine.replay_growing);
+        assert!(config.engine.replay_handover);
         assert!(config.engine.look_again);
         assert!(config.engine.type_at_cursor);
         assert!(config.engine.one_step_typing);
@@ -574,6 +591,30 @@ mod tests {
             .unwrap_err();
         assert!(
             format!("{error}").contains("ENGINE_REPLAY_GROWING"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn replay_handover_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.replay_handover);
+        let on: EngineConfig = toml::from_str("replay_handover = true").unwrap();
+        assert!(on.replay_handover);
+    }
+
+    #[test]
+    fn replay_handover_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_REPLAY_HANDOVER").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.replay_handover);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_REPLAY_HANDOVER").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(
+            format!("{error}").contains("ENGINE_REPLAY_HANDOVER"),
             "{error}"
         );
     }

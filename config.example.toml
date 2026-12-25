@@ -73,6 +73,13 @@ replay_look_ahead = false
 # applies to it as well. ENGINE_REPLAY_GROWING sets this too. With the option
 # off every request stays byte for byte as before.
 replay_growing = false
+# When true, the replay policy hands the picture its last recipe step was
+# decided on to the inner policy, so the first request after the recipe
+# shows the screen the handover happened on. Needs replay_growing above to
+# have an inner policy that can read it; a plain direct inner policy
+# ignores it. ENGINE_REPLAY_HANDOVER sets this too. With the option off
+# every request stays byte for byte as before.
+replay_handover = false
 # When true, the engine takes one fresh picture right before a click, fill
 # or hover that did not go through the confirmation step, and skips the
 # action when the screen moved in the meantime. ENGINE_LOOK_AGAIN sets

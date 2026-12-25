@@ -365,7 +365,8 @@ fn build_policy_for_scenario(
             let recipe = load_recipe(recipes_dir, scenario_id)?;
             let policy = ReplayPolicy::new(Arc::clone(planner), decider, recipe)
                 .with_fast_fit(config.engine.replay_fast_fit)
-                .with_look_ahead(config.engine.replay_look_ahead);
+                .with_look_ahead(config.engine.replay_look_ahead)
+                .with_handover(config.engine.replay_handover);
             // With `[engine] replay_growing` the turns the recipe does not
             // go to a growing policy, built by the one function the growing
             // policy itself uses, so every growing option applies to it.

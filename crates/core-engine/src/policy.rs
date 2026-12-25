@@ -1,9 +1,23 @@
 //! The policy boundary used by the engine.
 
+use std::sync::Arc;
+
 use agent_types::{Action, Effort, Frame, ModelError, NormPoint, Recorder, WindowInfo};
 use async_trait::async_trait;
+use image::RgbImage;
 
 use crate::ledger::Ledger;
+
+/// The screen just before the last step of a saved recipe, handed over when
+/// the recipe ends and another policy takes the turns. `[engine]
+/// replay_handover` builds it; the inner policy of a replay run shows it
+/// once, so its first request after the handover knows what the last recipe
+/// step ran on.
+#[derive(Debug)]
+pub struct Handover {
+    /// The picture the last recipe step was decided on.
+    pub before: Arc<RgbImage>,
+}
 
 /// The previous action and the amount of the screen it changed.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,6 +100,12 @@ pub trait Policy: Send {
     /// the step can go back here; the turn starts over with a fresh
     /// picture. The default does nothing.
     fn action_not_run(&mut self) {}
+
+    /// The turns before this one came from a saved recipe: `handover.before`
+    /// is the screen the recipe's last step was decided on. A policy that
+    /// continues a conversation can show it once, in its next request. The
+    /// default does nothing; the plain direct policy keeps ignoring it.
+    fn handover(&mut self, _handover: Handover) {}
 }
 
 /// A short human-readable action name for prompts, banners and ledger lines.
