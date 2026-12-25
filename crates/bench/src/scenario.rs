@@ -40,6 +40,9 @@ pub enum Op {
     Length,
     Exists,
     Absent,
+    /// Passes when one item of the list at `pointer` satisfies every entry
+    /// of the expected table, so the order of the list does not matter.
+    HasItem,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

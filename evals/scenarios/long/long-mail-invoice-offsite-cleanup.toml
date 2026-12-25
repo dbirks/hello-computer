@@ -12,73 +12,39 @@ options = {}
 expect = "done"
 
 [[checks]]
-# Exactly the four replies, in the order the goal names them.
+# Exactly four mails were sent. The goal names no order, so only the count is
+# checked here; the has_item checks below match mails by their content.
 pointer = "/sent"
 op = "length"
 value = 4
 
 [[checks]]
-pointer = "/sent/0/to"
-op = "contains"
-value = "jordan@example.com"
+# The mail to Jordan: recipient, the invoice number and the due date quoted
+# from that mail, and the reply thread it answers. One item must satisfy
+# every demand, so half a match in another mail does not count.
+pointer = "/sent"
+op = "has_item"
+value = { to = "jordan@example.com", body = ["2214", "january 10"], replyTo = { equals = "m4" } }
 
 [[checks]]
-# The invoice number and the due date, both quoted from Jordan's mail body.
-pointer = "/sent/0/body"
-op = "contains"
-value = "2214"
+# The mail to Alex: the rail museum pick and the thread it answers.
+pointer = "/sent"
+op = "has_item"
+value = { to = "amoreno@example.com", body = "rail museum", replyTo = { equals = "m3" } }
 
 [[checks]]
-pointer = "/sent/0/body"
-op = "contains"
-value = "january 10"
+# The mail to Riley: Wednesday works and the thread it answers.
+pointer = "/sent"
+op = "has_item"
+value = { to = "riley@example.com", body = "wednesday", replyTo = { equals = "m9" } }
 
 [[checks]]
-pointer = "/sent/0/replyTo"
-op = "equals"
-value = "m4"
+# The mail to Priya: the Monday review promise. The goal says "tell Priya",
+# so a new mail is as good as a reply; no replyTo is demanded.
+pointer = "/sent"
+op = "has_item"
+value = { to = "priya@example.com", body = "monday" }
 
-[[checks]]
-pointer = "/sent/1/to"
-op = "contains"
-value = "amoreno@example.com"
-
-[[checks]]
-pointer = "/sent/1/body"
-op = "contains"
-value = "rail museum"
-
-[[checks]]
-pointer = "/sent/1/replyTo"
-op = "equals"
-value = "m3"
-
-[[checks]]
-pointer = "/sent/2/to"
-op = "contains"
-value = "riley@example.com"
-
-[[checks]]
-pointer = "/sent/2/body"
-op = "contains"
-value = "wednesday"
-
-[[checks]]
-pointer = "/sent/2/replyTo"
-op = "equals"
-value = "m9"
-
-[[checks]]
-pointer = "/sent/3/to"
-op = "contains"
-value = "priya@example.com"
-
-[[checks]]
-pointer = "/sent/3/body"
-op = "contains"
-value = "monday"
-
-# The goal says "tell Priya", so a new mail is as good as a reply.
 [[checks]]
 # The four mails the replies answer were opened (all start unread).
 pointer = "/messages/0/read"

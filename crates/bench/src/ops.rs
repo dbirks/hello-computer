@@ -41,10 +41,12 @@ pub fn evaluate(state: &Value, check: &Check) -> CheckOutcome {
         Op::Equals => actual.is_some_and(|value| equals(value, expected)),
         Op::Contains => actual.is_some_and(|value| contains(value, expected)),
         Op::Length => actual.is_some_and(|value| has_length(value, expected)),
+        Op::HasItem => actual.is_some_and(|value| has_item(value, expected)),
     };
     let detail = match (check.op, actual) {
         (Op::Absent, None) | (Op::Exists, Some(_)) => "pointer resolved as expected".into(),
         (Op::NotContains, None) => "pointer is absent; not_contains passes".into(),
+        (Op::HasItem, _) => has_item_detail(check, actual, expected),
         _ => format!(
             "{} {} expected {}, actual {}",
             check.pointer,
@@ -75,6 +77,7 @@ fn op_name(op: Op) -> &'static str {
         Op::Length => "length",
         Op::Exists => "exists",
         Op::Absent => "absent",
+        Op::HasItem => "has_item",
     }
 }
 
@@ -145,6 +148,79 @@ fn has_length(actual: &Value, expected: Option<&Value>) -> bool {
         Value::Number(number) => number.as_u64() == u64::try_from(length).ok(),
         Value::String(value) => value.parse::<usize>().ok() == Some(length),
         _ => false,
+    }
+}
+
+/// Passes when at least one item of the list satisfies every entry of the
+/// table. A pointer that is missing or does not name a list never passes.
+fn has_item(actual: &Value, expected: Option<&Value>) -> bool {
+    let Value::Array(items) = actual else {
+        return false;
+    };
+    items.iter().any(|item| item_satisfies(item, expected))
+}
+
+/// One item satisfies the table when every entry holds. A missing field does
+/// not hold; an item that is not a table does not hold either.
+fn item_satisfies(item: &Value, expected: Option<&Value>) -> bool {
+    let Some(Value::Object(table)) = expected else {
+        return false;
+    };
+    let Value::Object(fields) = item else {
+        return false;
+    };
+    table.iter().all(|(field, wanted)| {
+        fields
+            .get(field)
+            .is_some_and(|actual| entry_holds(actual, wanted))
+    })
+}
+
+/// `{ equals = "x" }` demands equality, a list of texts demands every one of
+/// them (so one field can carry several words), and anything else follows the
+/// rules of `contains`.
+fn entry_holds(actual: &Value, wanted: &Value) -> bool {
+    match wanted {
+        Value::Object(entry) if entry.len() == 1 => entry
+            .get("equals")
+            .is_some_and(|value| equals(actual, Some(value))),
+        Value::Array(texts) => {
+            !texts.is_empty() && texts.iter().all(|text| contains(actual, Some(text)))
+        }
+        other => contains(actual, Some(other)),
+    }
+}
+
+/// The has_item detail names the table and how many items match, never the
+/// items themselves: a mail body would otherwise blow the message up.
+fn has_item_detail(check: &Check, actual: Option<&Value>, expected: Option<&Value>) -> String {
+    let head = format!(
+        "{} {} expected {}",
+        check.pointer,
+        op_name(check.op),
+        display(expected)
+    );
+    match actual {
+        None => format!("{head}, actual <missing>"),
+        Some(Value::Array(items)) => {
+            let matching = items
+                .iter()
+                .filter(|item| item_satisfies(item, expected))
+                .count();
+            format!("{head}, {matching} of {} items match", items.len())
+        }
+        Some(other) => format!("{head}, actual is {}, not a list", json_kind(other)),
+    }
+}
+
+fn json_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "list",
+        Value::Object(_) => "table",
     }
 }
 
