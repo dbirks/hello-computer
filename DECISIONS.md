@@ -1599,4 +1599,18 @@ Six long tasks, 4 runs each, all sides at the same time on build 09d2d81 (still 
 - "December invoice", 3 runs. The recipe left its own path 15 to 26 times a run, mostly to ask Mistral. One run ended without one of the replies; in two, mails that should be unread were read. Plain growing failed the same task once in the same way. (Over all six tasks the turn limit ended 4 runs of `direct` and 2 on each other side.)
 - "Lead story", 1 run. The recipe was lost at the first steps, and Mistral shared the link through the browser instead of the page.
 
-**What this means.** The jumping is our bug and is being removed, so by our own rule the test is run again on the repaired build. But at most 3 of the 7 failures go away with it. The five wrong "done" are the real worry: the partner takes over in the middle, does not know for certain what the recipe has finished, and says it is complete. If the second set shows this again, recipes are only for tasks up to a certain length, and that limit needs its own rule before it is tested.
+**What this means.** The jumping is our bug and is being removed, so by our own rule the test is run again on the repaired build. But at most 3 of the 7 failures go away with it (section 96 explains two more). The five wrong "done" are the real worry: the partner takes over in the middle, does not know for certain what the recipe has finished, and says it is complete. If the second set shows this again, recipes are only for tasks up to a certain length, and that limit needs its own rule before it is tested.
+
+## 96. The older one-step jump does the same harm and goes too (E53) (25 December 2026, 12:53)
+
+Found while reviewing the removal of section 93. Since its first version a recipe has passed over **one** click or hover when its target is not visible, or cannot be located, and the next step's target is visible. It leaves no line of its own in the trace, so nobody had counted it. A first count said "never", but that counter only recognised 182 step pairs in 823 runs, so it was thrown away. The new one reads Valen's recorded answers (`evals/offline/one_step_skips.py`).
+
+**It happened 47 times, in 45 of 1,013 recorded chain runs. 38 of those 45 passed (84%).** In all recorded chain runs together about 96% pass. This is a comparison of different tasks, not a test.
+
+**What it did in the failed "December invoice" runs of section 95:**
+- Two runs: Sam Lee's mail was open and the next step was "Mark as unread". Valen did not see that button clearly (0.66 and 0.59; the limit is 0.70) but did see the next step's checkbox. The step was dropped, and mails that should be unread were read at the end.
+- One run: the step "open Priya's mail" was passed over because Mistral had already archived that mail. The next step, "Reply", was visible, but in the mail from Dana Fox. The recipe opened a reply to the wrong person. Mistral threw the empty reply away.
+
+**Decision:** a recipe step is never passed over by code any more. When the target is not visible, Mistral looks; if it does what a later step says, the recipe goes on from there, as before. The price is about one more Mistral call in 1 of 22 runs. Valen no longer needs the three questions about the next step.
+
+**Lesson:** "the next thing is visible" does not mean "this thing was not needed". Buttons like Reply, Search and checkboxes are visible on almost every screen.
