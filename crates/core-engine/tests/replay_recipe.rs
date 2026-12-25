@@ -154,3 +154,102 @@ fn from_trace_rejects_a_failed_run() {
         Err(RecipeError::NotPassed)
     ));
 }
+
+/// A trace of a run that ended with `outcome`, with an optional oracle
+/// result before the end. One action with a screen change, so the recipe
+/// keeps one step.
+fn finished_trace(outcome: &str, oracle: Option<bool>) -> Vec<TraceEvent> {
+    let mut events = vec![
+        TraceEvent::RunStarted {
+            goal: "finished goal".into(),
+            policy: "direct".into(),
+        },
+        action(
+            0,
+            Action::Click {
+                at: NormPoint::new(0.1, 0.2),
+                button: MouseButton::Left,
+                count: 1,
+            },
+            "Only button",
+        ),
+        TraceEvent::ScreenDiff {
+            tick: 0,
+            changed: 0.2,
+        },
+    ];
+    if let Some(passed) = oracle {
+        events.push(TraceEvent::OracleResult {
+            passed,
+            detail: "checked".into(),
+        });
+    }
+    events.push(TraceEvent::RunFinished {
+        outcome: outcome.into(),
+        message: "end".into(),
+    });
+    events
+}
+
+#[test]
+fn from_finished_trace_accepts_a_done_run_without_an_oracle() {
+    let (_dir, path) = write_trace(&finished_trace("done", None));
+    let recipe = Recipe::from_finished_trace(&path).unwrap();
+    assert_eq!(recipe.goal, "finished goal");
+    assert_eq!(recipe.steps.len(), 1);
+}
+
+#[test]
+fn from_finished_trace_refuses_failed_needs_user_and_cancelled_runs() {
+    for outcome in ["failed", "needs_user", "cancelled"] {
+        let (_dir, path) = write_trace(&finished_trace(outcome, None));
+        assert!(
+            matches!(
+                Recipe::from_finished_trace(&path),
+                Err(RecipeError::RunNotFinished)
+            ),
+            "a {outcome} run must be refused"
+        );
+    }
+}
+
+#[test]
+fn from_finished_trace_refuses_a_run_with_no_end_recorded() {
+    let mut events = finished_trace("done", None);
+    events.pop();
+    let (_dir, path) = write_trace(&events);
+    assert!(matches!(
+        Recipe::from_finished_trace(&path),
+        Err(RecipeError::RunNotFinished)
+    ));
+}
+
+#[test]
+fn from_finished_trace_refuses_an_oracle_that_failed() {
+    let (_dir, path) = write_trace(&finished_trace("done", Some(false)));
+    assert!(matches!(
+        Recipe::from_finished_trace(&path),
+        Err(RecipeError::NotPassed)
+    ));
+}
+
+#[test]
+fn from_finished_trace_accepts_a_passed_oracle() {
+    let (_dir, path) = write_trace(&finished_trace("done", Some(true)));
+    let recipe = Recipe::from_finished_trace(&path).unwrap();
+    assert_eq!(recipe.steps.len(), 1);
+}
+
+#[test]
+fn from_finished_trace_refuses_a_run_that_used_a_recipe() {
+    let mut events = finished_trace("done", None);
+    events[0] = TraceEvent::RunStarted {
+        goal: "finished goal".into(),
+        policy: "replay".into(),
+    };
+    let (_dir, path) = write_trace(&events);
+    assert!(matches!(
+        Recipe::from_finished_trace(&path),
+        Err(RecipeError::MadeWithRecipe)
+    ));
+}

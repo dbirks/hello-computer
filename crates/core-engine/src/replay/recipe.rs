@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use agent_types::{NormPoint, TraceEvent};
+use agent_types::{Action, NormPoint, TraceEvent};
 use serde::{Deserialize, Serialize};
 
 use crate::{direct, policy::Step};
@@ -24,6 +24,12 @@ pub enum RecipeError {
     },
     #[error("the run did not pass")]
     NotPassed,
+    #[error("the run did not end with status done, so there is nothing to replay")]
+    RunNotFinished,
+    #[error(
+        "the run itself used a recipe, so its steps do not say which ones the big model called risky; keep using that recipe"
+    )]
+    MadeWithRecipe,
     #[error("the trace has no run goal")]
     MissingGoal,
     #[error("invalid recipe step: {0}")]
@@ -85,17 +91,72 @@ impl Recipe {
     /// Builds a recipe only from a trace whose oracle result passed. Waits and
     /// actions with no measurable screen change are not useful replay steps.
     pub fn from_trace(path: impl AsRef<Path>) -> Result<Self, RecipeError> {
-        let path = path.as_ref();
+        let facts = TraceFacts::read(path.as_ref())?;
+        if facts.passed != Some(true) {
+            return Err(RecipeError::NotPassed);
+        }
+        facts.into_recipe()
+    }
+
+    /// Builds a recipe from a trace of a run that finished with status done,
+    /// even when no oracle checked the result. Refuses a trace whose oracle
+    /// result did not pass, and a run that ended in any other state than
+    /// done (failed, cancelled, needs user, or no end recorded at all).
+    pub fn from_finished_trace(path: impl AsRef<Path>) -> Result<Self, RecipeError> {
+        let facts = TraceFacts::read(path.as_ref())?;
+        // Steps the recipe ran have no planner answer in the trace, so a
+        // recipe made from them would lose the "risky" marks.
+        if facts.policy.as_deref() == Some("replay") {
+            return Err(RecipeError::MadeWithRecipe);
+        }
+        match facts.passed {
+            Some(true) => {}
+            Some(false) => return Err(RecipeError::NotPassed),
+            None if facts.finished.as_deref() == Some("done") => {}
+            None => return Err(RecipeError::RunNotFinished),
+        }
+        facts.into_recipe()
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        for step in &self.steps {
+            step.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// What one pass over a trace collects. [`Recipe::from_trace`] and
+/// [`Recipe::from_finished_trace`] read the same lines and differ only in
+/// which end of the run they accept.
+struct TraceFacts {
+    goal: Option<String>,
+    policy: Option<String>,
+    passed: Option<bool>,
+    /// The `outcome` of the `run_finished` event, when the trace has one.
+    finished: Option<String>,
+    answers: Vec<PlannerAnswer>,
+    risky_by_tick: BTreeMap<u32, bool>,
+    actions: Vec<(u32, Action, String)>,
+    diffs: BTreeMap<u32, f64>,
+}
+
+impl TraceFacts {
+    fn read(path: &Path) -> Result<Self, RecipeError> {
         let text = fs::read_to_string(path).map_err(|source| RecipeError::Read {
             path: path.display().to_string(),
             source,
         })?;
-        let mut goal = None;
-        let mut passed = None;
-        let mut answers = Vec::new();
-        let mut risky_by_tick = BTreeMap::new();
-        let mut actions = Vec::new();
-        let mut diffs = BTreeMap::new();
+        let mut facts = Self {
+            goal: None,
+            policy: None,
+            passed: None,
+            finished: None,
+            answers: Vec::new(),
+            risky_by_tick: BTreeMap::new(),
+            actions: Vec::new(),
+            diffs: BTreeMap::new(),
+        };
         for (index, line) in text.lines().enumerate() {
             let event: TraceEvent =
                 serde_json::from_str(line).map_err(|source| RecipeError::Parse {
@@ -103,14 +164,21 @@ impl Recipe {
                     source,
                 })?;
             match event {
-                TraceEvent::RunStarted { goal: value, .. } => goal = Some(value),
-                TraceEvent::OracleResult { passed: value, .. } => passed = Some(value),
+                TraceEvent::RunStarted {
+                    goal: value,
+                    policy,
+                } => {
+                    facts.goal = Some(value);
+                    facts.policy = Some(policy);
+                }
+                TraceEvent::OracleResult { passed: value, .. } => facts.passed = Some(value),
+                TraceEvent::RunFinished { outcome, .. } => facts.finished = Some(outcome),
                 TraceEvent::PlannerResponse { tick, text, .. } => {
                     if let Ok(value) = direct::response_json(&text) {
                         if let Some(risky) = value.get("risky").and_then(|value| value.as_bool()) {
-                            risky_by_tick.insert(tick, risky);
+                            facts.risky_by_tick.insert(tick, risky);
                         }
-                        collect_answers(tick, &value, &mut answers);
+                        collect_answers(tick, &value, &mut facts.answers);
                     }
                 }
                 TraceEvent::ActionExec {
@@ -118,16 +186,25 @@ impl Recipe {
                     action,
                     target,
                     ..
-                } => actions.push((tick, action, target)),
+                } => facts.actions.push((tick, action, target)),
                 TraceEvent::ScreenDiff { tick, changed } => {
-                    diffs.insert(tick, changed);
+                    facts.diffs.insert(tick, changed);
                 }
                 _ => {}
             }
         }
-        if passed != Some(true) {
-            return Err(RecipeError::NotPassed);
-        }
+        Ok(facts)
+    }
+
+    fn into_recipe(self) -> Result<Recipe, RecipeError> {
+        let TraceFacts {
+            goal,
+            answers,
+            risky_by_tick,
+            actions,
+            diffs,
+            ..
+        } = self;
         let goal = goal.ok_or(RecipeError::MissingGoal)?;
         let steps = actions
             .into_iter()
@@ -140,16 +217,9 @@ impl Recipe {
                 Some(RecipeStep::new(recipe_action, target, risky))
             })
             .collect();
-        let recipe = Self { goal, steps };
+        let recipe = Recipe { goal, steps };
         recipe.validate().map_err(RecipeError::InvalidStep)?;
         Ok(recipe)
-    }
-
-    pub fn validate(&self) -> Result<(), String> {
-        for step in &self.steps {
-            step.validate()?;
-        }
-        Ok(())
     }
 }
 
