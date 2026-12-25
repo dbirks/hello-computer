@@ -1,0 +1,113 @@
+# Long task: read six stories (lead, three most-read, the island ferry story via
+# search, the frost fair story via search), save four, share the lead by
+# copy-link, and comment on the winter cup story with the town named in the lead
+# story — Port Verdan, a detail that has to be remembered across screens.
+id = "long-news-ferry-comment"
+app = "news"
+goal = "Read the lead story and the three most-read stories, and share the lead story by copying its link. Save the lead story, the night market story, the tram extension story, and the winter cup story, and on the winter cup story leave a comment mentioning the town named in the lead story. Then find the story about the islands that voted to keep the evening ferry running and save that one too, and finish by searching for the frost fair story and reading it."
+# 29 scripted steps x 1.6, rounded up.
+max_ticks = 47
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# The cookie wall was answered: accept and reject both store a full choice
+# object, an unanswered wall has cookies = null, so a key inside it only
+# resolves once the banner was dealt with.
+pointer = "/cookies/analytics"
+op = "exists"
+
+# Six stories read. Opening another one on the way is fine.
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a01"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a02"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a03"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a04"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a05"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a30"
+
+[[checks]]
+# Five saved: the lead, the night market, the tram, the winter cup, the island
+# ferry.
+pointer = "/saved"
+op = "length"
+value = 5
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a01"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a02"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a03"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a04"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a05"
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/shared/0/id"
+op = "equals"
+value = "a01"
+
+[[checks]]
+pointer = "/shared/0/via"
+op = "equals"
+value = "copy-link"
+
+[[checks]]
+# One comment, on the winter cup story, carrying the town from the lead story.
+pointer = "/comments"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/comments/0/articleId"
+op = "equals"
+value = "a05"
+
+[[checks]]
+pointer = "/comments/0/text"
+op = "contains"
+value = "verdan"

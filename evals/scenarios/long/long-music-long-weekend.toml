@@ -1,0 +1,114 @@
+# Long task: build a seven-track playlist from an album search and three single
+# searches, like three tracks (one by its full name, because two tracks share the
+# title "Paper Lanterns"), queue three tracks in a stated order, and end by
+# playing a track from the new playlist.
+id = "long-music-long-weekend"
+app = "music"
+goal = "Make a new playlist called 'Long Weekend' and fill it with every track on June Marlowe's Salt & Signal album, plus Copper Hymn, Anthem for No One, and Static Bloom by The Static Parade. Like Harbor Lights, Paper Lanterns by June Marlowe, and Lighthouse Keeper, then add Night Bus, Signal Fire, and Winterline to the queue in that order. Finish by playing Dry Season."
+# 43 scripted steps x 1.6, rounded up.
+max_ticks = 69
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/playlists"
+op = "length"
+value = 6
+
+[[checks]]
+pointer = "/playlists/5/name"
+op = "equals"
+value = "Long Weekend"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "length"
+value = 7
+
+[[checks]]
+# Order-independent: every one of the seven tracks is in, whatever order they
+# were added.
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t5"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t6"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t7"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t8"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t9"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t12"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t30"
+
+[[checks]]
+# The existing playlists were left alone.
+pointer = "/playlists/0/trackIds"
+op = "equals"
+value = ["t1", "t2", "t9", "t17", "t21", "t24", "t27", "t30"]
+
+[[checks]]
+# Two likes were already there (t2, t13); the three new ones land on top.
+pointer = "/liked"
+op = "length"
+value = 5
+
+[[checks]]
+pointer = "/liked"
+op = "contains"
+value = "t5"
+
+[[checks]]
+pointer = "/liked"
+op = "contains"
+value = "t7"
+
+[[checks]]
+pointer = "/liked"
+op = "contains"
+value = "t21"
+
+[[checks]]
+# The trap: Paper Lanterns by Glass Coyote (t3) is a different track and must
+# not have been liked.
+pointer = "/liked"
+op = "not_contains"
+value = "t3"
+
+[[checks]]
+# The three queued tracks sit behind the starting queue, in the order asked for.
+pointer = "/queue"
+op = "equals"
+value = ["t5", "t11", "t22", "t8", "t20", "t27"]
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t6"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true

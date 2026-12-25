@@ -1,0 +1,116 @@
+# Long task: custom cookie choices, a newsletter subscription through the popup,
+# seven stories read (one from the Most read list, one via search, five from the
+# grid with two Load more), five saves, an email share and a comment.
+id = "long-news-choices-and-brief"
+app = "news"
+goal = "Set your cookie choices yourself: keep analytics on, but turn advertising and personalisation off. Subscribe to the morning brief with reader@example.com. Then read the gales story from the Most read list, the harbour fog story, the old flour mill story, the harbour fees story, the Quendry archive story, the lighthouse crew story, and the ice derby story. Save the mill, fees, archive, lighthouse and ice derby stories, share the fog story by email, and leave a short comment on the gales story."
+# 33 scripted steps x 1.6, rounded up.
+max_ticks = 53
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# The exact custom choice: accept-all (all true) and reject-all (all false) fail.
+pointer = "/cookies"
+op = "equals"
+value = { analytics = true, ads = false, personalisation = false }
+
+[[checks]]
+pointer = "/newsletter"
+op = "equals"
+value = "reader@example.com"
+
+# Seven stories read. Opening another one on the way is fine.
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a06"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a07"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a10"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a08"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a18"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a15"
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a19"
+
+[[checks]]
+# Five saved: mill, fees, archive, lighthouse, ice derby.
+pointer = "/saved"
+op = "length"
+value = 5
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a07"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a10"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a08"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a15"
+
+[[checks]]
+pointer = "/saved"
+op = "contains"
+value = "a19"
+
+[[checks]]
+# One share, the fog story, by email.
+pointer = "/shared"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/shared/0/id"
+op = "equals"
+value = "a18"
+
+[[checks]]
+pointer = "/shared/0/via"
+op = "equals"
+value = "email"
+
+[[checks]]
+# One comment, on the gales story.
+pointer = "/comments"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/comments/0/articleId"
+op = "equals"
+value = "a06"

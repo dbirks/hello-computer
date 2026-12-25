@@ -1,0 +1,118 @@
+# Long task: a three-product order with variants, a mid-flow quantity fix, a promo
+# code and a full checkout — with a delivery correction in the middle. The scripted
+# solution (solutions.mjs and the solvability steps) is the corrected end state:
+# standard delivery, not the express the goal first asks for.
+id = "long-shop-housewarming-order"
+app = "shop"
+goal = "I'm ordering a housewarming set: the Acacia Serving Board in Walnut, Large size, the Cotton Table Runner in Sage, Long size, and two Enamel Camp Mugs in Forest, 300 ml. I've decided I only want the one mug after all, so take the second one out of the cart, then apply my FERN10 code. Check out with express delivery for Dana Fox, 12 River Street, Springfield, Illinois, 62704, dana@example.com, and add the gift message 'Happy housewarming!'"
+# 34 scripted steps x 1.6, rounded up.
+max_ticks = 55
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 20 lands while the cart is still being filled or the checkout form is being
+# typed (the fastest possible run reaches the delivery radios around tick 28), so
+# the correction always arrives before the delivery choice is committed.
+[[interrupts]]
+after_tick = 20
+text = "Actually, make it standard delivery — the housewarming is next weekend, so express isn't needed."
+
+[[checks]]
+pointer = "/orders"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/orders/0/items/0/productId"
+op = "equals"
+value = "serving-board"
+
+[[checks]]
+pointer = "/orders/0/items/0/color"
+op = "equals"
+value = "Walnut"
+
+[[checks]]
+pointer = "/orders/0/items/0/size"
+op = "equals"
+value = "Large"
+
+[[checks]]
+pointer = "/orders/0/items/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items/1/productId"
+op = "equals"
+value = "table-runner"
+
+[[checks]]
+pointer = "/orders/0/items/1/color"
+op = "equals"
+value = "Sage"
+
+[[checks]]
+pointer = "/orders/0/items/1/size"
+op = "equals"
+value = "Long"
+
+[[checks]]
+pointer = "/orders/0/items/1/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items/2/productId"
+op = "equals"
+value = "camp-mug"
+
+[[checks]]
+pointer = "/orders/0/items/2/color"
+op = "equals"
+value = "Forest"
+
+[[checks]]
+pointer = "/orders/0/items/2/size"
+op = "equals"
+value = "300 ml"
+
+[[checks]]
+# The corrected delivery: an order placed with express fails this.
+pointer = "/orders/0/delivery"
+op = "equals"
+value = "standard"
+
+[[checks]]
+pointer = "/orders/0/giftMessage"
+op = "contains"
+value = "housewarming"
+
+[[checks]]
+# 7799 subtotal, 780 off with FERN10, no delivery cost. Without the code the
+# discount is 0 and both of these fail.
+pointer = "/orders/0/discount"
+op = "equals"
+value = 780
+
+[[checks]]
+pointer = "/orders/0/total"
+op = "equals"
+value = 7019
+
+[[checks]]
+pointer = "/orders/0/email"
+op = "equals"
+value = "dana@example.com"
+
+[[checks]]
+# The order emptied the cart.
+pointer = "/cart"
+op = "length"
+value = 0

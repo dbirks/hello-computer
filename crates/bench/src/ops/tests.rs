@@ -65,3 +65,127 @@ fn all_checks_report_every_failure() {
     assert!(!passed);
     assert_eq!(failed.len(), 2);
 }
+
+fn sent_state() -> Value {
+    json!({"sent": [
+        {"to": ["priya@example.com"], "body": "I'll review your Q4 report before Monday", "replyTo": null},
+        {"to": ["jordan@example.com"], "body": "Invoice 2214, payment due January 10", "replyTo": "m4"}
+    ]})
+}
+
+#[test]
+fn has_item_passes_when_one_item_satisfies_the_whole_table() {
+    let outcome = evaluate(
+        &sent_state(),
+        &check(
+            "/sent",
+            Op::HasItem,
+            json!({"to": "jordan@example.com", "body": ["2214", "january 10"], "replyTo": {"equals": "m4"}}),
+        ),
+    );
+    assert!(outcome.passed);
+    // The detail names the table and the count, never the item texts.
+    assert!(
+        outcome.detail.contains("1 of 2 items match"),
+        "{}",
+        outcome.detail
+    );
+    assert!(
+        !outcome.detail.contains("Invoice 2214"),
+        "{}",
+        outcome.detail
+    );
+}
+
+#[test]
+fn has_item_fails_when_no_item_matches() {
+    let outcome = evaluate(
+        &sent_state(),
+        &check(
+            "/sent",
+            Op::HasItem,
+            json!({"to": "nobody@example.com", "body": "2214"}),
+        ),
+    );
+    assert!(!outcome.passed);
+    assert!(
+        outcome.detail.contains("0 of 2 items match"),
+        "{}",
+        outcome.detail
+    );
+}
+
+#[test]
+fn has_item_does_not_count_half_matches_in_different_items() {
+    // Priya's mail has the recipient, Jordan's has the body word; no single
+    // item holds both, so the check must fail.
+    let outcome = evaluate(
+        &sent_state(),
+        &check(
+            "/sent",
+            Op::HasItem,
+            json!({"to": "priya@example.com", "body": "2214"}),
+        ),
+    );
+    assert!(!outcome.passed);
+}
+
+#[test]
+fn has_item_equals_demands_equality_not_substrings() {
+    let state = json!({"sent": [{"replyTo": "m10"}]});
+    assert!(
+        evaluate(
+            &state,
+            &check("/sent", Op::HasItem, json!({"replyTo": {"equals": "m10"}})),
+        )
+        .passed
+    );
+    // "m1" is only a substring of "m10", so equality must reject it.
+    assert!(
+        !evaluate(
+            &state,
+            &check("/sent", Op::HasItem, json!({"replyTo": {"equals": "m1"}})),
+        )
+        .passed
+    );
+    // The equals rules are the same case-insensitive ones as the equals op.
+    assert!(
+        evaluate(
+            &state,
+            &check("/sent", Op::HasItem, json!({"replyTo": {"equals": "M10"}})),
+        )
+        .passed
+    );
+}
+
+#[test]
+fn has_item_missing_field_does_not_hold() {
+    let outcome = evaluate(
+        &sent_state(),
+        &check(
+            "/sent",
+            Op::HasItem,
+            json!({"to": "jordan@example.com", "subject": "invoice"}),
+        ),
+    );
+    assert!(!outcome.passed);
+}
+
+#[test]
+fn has_item_needs_a_list_and_a_table() {
+    let state = json!({"sent": "not a list", "other": [{"x": 1}]});
+    let outcome = evaluate(
+        &state,
+        &check("/sent", Op::HasItem, json!({"to": "jordan@example.com"})),
+    );
+    assert!(!outcome.passed);
+    assert!(outcome.detail.contains("not a list"), "{}", outcome.detail);
+    let missing = evaluate(
+        &state,
+        &check("/nowhere", Op::HasItem, json!({"to": "jordan@example.com"})),
+    );
+    assert!(!missing.passed);
+    assert!(missing.detail.contains("<missing>"), "{}", missing.detail);
+    // An empty table has no entries, so it matches the one item of the list.
+    assert!(evaluate(&state, &check("/other", Op::HasItem, json!({})),).passed);
+}

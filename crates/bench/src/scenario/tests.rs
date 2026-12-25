@@ -109,3 +109,20 @@ fn unknown_operations_are_parse_errors() {
     let text = VALID.replace("op = \"equals\"", "op = \"contains_all\"");
     assert!(toml::from_str::<Scenario>(&text).is_err());
 }
+
+#[test]
+fn has_item_parses_with_a_nested_table_and_validates() {
+    let text = VALID
+        .replace("op = \"equals\"", "op = \"has_item\"")
+        .replace(
+            "value = \"alex@example.com\"",
+            "value = { to = \"alex@example.com\", replyTo = { equals = \"m4\" } }",
+        );
+    let scenario: Scenario = toml::from_str(&text).unwrap();
+    assert_eq!(scenario.checks[0].op, Op::HasItem);
+    assert_eq!(
+        scenario.checks[0].value.as_ref().unwrap()["replyTo"]["equals"],
+        "m4"
+    );
+    scenario.validate().unwrap();
+}

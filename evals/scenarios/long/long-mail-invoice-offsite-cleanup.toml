@@ -1,0 +1,112 @@
+# Long task: four mails to read and answer with details taken from their bodies
+# (the invoice number and due date from Jordan Blake's mail, the venue list from
+# Alex Moreno's), plus inbox clean-up. The read checks prove the mails were
+# actually opened: all four start unread except the ones marked below.
+id = "long-mail-invoice-offsite-cleanup"
+app = "mail"
+goal = "Jordan Blake's December invoice email mentions a due date — reply confirming you'll pay by then and quoting the invoice number. Alex Moreno wants a venue pick for the January offsite by Thursday — reply choosing the old rail museum. Riley Chen asked whether you can make next Wednesday's basketball game — reply that Wednesday works for you, and tell Priya Shah you'll review her Q4 report before Monday's meeting, archiving her email afterwards. When you're done, archive Dana Fox's book club email and the holiday transit alerts email, mark Alex Kim's first lunch email, Sam's hike photos email, and the Northwind analytics summary as unread, and open Alex Kim's follow-up about Friday lunch to see where the table is."
+# 30 scripted steps x 1.6, rounded up.
+max_ticks = 48
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly four mails were sent. The goal names no order, so only the count is
+# checked here; the has_item checks below match mails by their content.
+pointer = "/sent"
+op = "length"
+value = 4
+
+[[checks]]
+# The mail to Jordan: recipient, the invoice number and the due date quoted
+# from that mail, and the reply thread it answers. One item must satisfy
+# every demand, so half a match in another mail does not count.
+pointer = "/sent"
+op = "has_item"
+value = { to = "jordan@example.com", body = ["2214", "january 10"], replyTo = { equals = "m4" } }
+
+[[checks]]
+# The mail to Alex: the rail museum pick and the thread it answers.
+pointer = "/sent"
+op = "has_item"
+value = { to = "amoreno@example.com", body = "rail museum", replyTo = { equals = "m3" } }
+
+[[checks]]
+# The mail to Riley: Wednesday works and the thread it answers.
+pointer = "/sent"
+op = "has_item"
+value = { to = "riley@example.com", body = "wednesday", replyTo = { equals = "m9" } }
+
+[[checks]]
+# The mail to Priya: the Monday review promise. The goal says "tell Priya",
+# so a new mail is as good as a reply; no replyTo is demanded.
+pointer = "/sent"
+op = "has_item"
+value = { to = "priya@example.com", body = "monday" }
+
+[[checks]]
+# The four mails the replies answer were opened (all start unread).
+pointer = "/messages/0/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/2/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/3/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/messages/8/read"
+op = "equals"
+value = true
+
+[[checks]]
+# The clean-up: three archived (Priya's Q4 report included, after the reply),
+# three unread again, and Alex Kim's follow-up opened (it starts unread).
+pointer = "/messages/0/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+pointer = "/messages/5/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+pointer = "/messages/10/folder"
+op = "equals"
+value = "archive"
+
+[[checks]]
+# Alex Kim's first lunch email (starts read), Sam's hike photos (starts read),
+# the Northwind summary (starts read).
+pointer = "/messages/1/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages/4/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages/9/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages/11/read"
+op = "equals"
+value = true
+
+[[checks]]
+# Nothing was deleted: all fifteen messages are still there.
+pointer = "/messages"
+op = "length"
+value = 15

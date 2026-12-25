@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const MOCKS_ROOT = join(HERE, "..", "..", "mocks");
 const KNOWN_APPS = ["mail", "music", "news", "shop"];
-const KNOWN_OPS = ["equals", "contains", "not_contains", "length", "exists", "absent"];
+const KNOWN_OPS = ["equals", "contains", "not_contains", "length", "exists", "absent", "has_item"];
 
 // --- tiny TOML parser for the scenario subset ---------------------------------------
 // Supports: # comments, bare keys, string/number/boolean values, inline arrays and
@@ -160,6 +160,45 @@ function containsValue(value, expected) {
   return false;
 }
 
+// has_item table entries: { equals = "x" } compares like the equals op (strings
+// case-insensitive), a list of texts demands every one of them, anything else is
+// a contains demand. One item passes when it holds every entry.
+function equalsLoose(actual, expected) {
+  if (typeof actual === "string" && typeof expected === "string") {
+    return actual.toLowerCase() === expected.toLowerCase();
+  }
+  try {
+    assert.deepStrictEqual(actual, expected);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function entryHolds(actual, wanted) {
+  const isTable = wanted !== null && typeof wanted === "object" && !Array.isArray(wanted);
+  if (isTable && Object.keys(wanted).length === 1 && "equals" in wanted) {
+    return equalsLoose(actual, wanted.equals);
+  }
+  if (Array.isArray(wanted)) {
+    return wanted.length > 0 && wanted.every((text) => containsValue(actual, text));
+  }
+  return containsValue(actual, wanted);
+}
+
+function hasItemPasses(value, expected) {
+  if (!Array.isArray(value)) return false;
+  const isTable = expected !== null && typeof expected === "object" && !Array.isArray(expected);
+  if (!isTable) return false;
+  return value.some((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return false;
+    return Object.entries(expected).every(
+      ([field, wanted]) =>
+        Object.prototype.hasOwnProperty.call(item, field) && entryHolds(item[field], wanted),
+    );
+  });
+}
+
 function checkPasses(state, check) {
   const { pointer, op } = check;
   const res = resolvePointer(state, pointer);
@@ -180,6 +219,8 @@ function checkPasses(state, check) {
       }
     case "contains":
       return res.ok && containsValue(res.value, check.value);
+    case "has_item":
+      return res.ok && hasItemPasses(res.value, check.value);
     case "length":
       return (
         res.ok &&
@@ -218,7 +259,7 @@ function validateScenario(scenario, file) {
   for (const check of scenario.checks) {
     assert.ok(typeof check.pointer === "string" && check.pointer.startsWith("/"), `${scenario.id}: bad pointer`);
     assert.ok(KNOWN_OPS.includes(check.op), `${scenario.id}: bad op ${check.op}`);
-    if (["equals", "contains", "not_contains", "length"].includes(check.op)) {
+    if (["equals", "contains", "not_contains", "length", "has_item"].includes(check.op)) {
       assert.ok(check.value !== undefined, `${scenario.id}: ${check.op} needs a value`);
     }
   }
@@ -301,3 +342,35 @@ for (const folder of folders) {
     }
   }
 }
+
+// The long invoice task names no order for the four replies, so its checks
+// match by content. Send them in the reverse of the goal order and prove
+// every /sent check still passes (and fails before any mail was sent).
+test("long-mail-invoice-offsite-cleanup passes with the mails in another order", async () => {
+  const { initialState, reduce } = await loadApp("mail");
+  const mails = [
+    { to: "priya@example.com", body: "I'll review your Q4 report before Monday's meeting.", replyTo: null },
+    { to: "riley@example.com", body: "Wednesday works for me for the basketball game.", replyTo: "m9" },
+    { to: "amoreno@example.com", body: "Let's pick the old rail museum for the January offsite.", replyTo: "m3" },
+    { to: "jordan@example.com", body: "I'll pay invoice 2214 by January 10 as agreed.", replyTo: "m4" },
+  ];
+  let state = initialState({});
+  for (const mail of mails) state = reduce(state, { type: "send_message", ...mail });
+
+  const file = "long-mail-invoice-offsite-cleanup.toml";
+  const scenario = parseToml(readFileSync(join(HERE, "long", file), "utf8"));
+  assert.equal(scenario.id, file.replace(/\.toml$/, ""), "file name must equal scenario id");
+  const sentChecks = scenario.checks.filter((check) => check.pointer.startsWith("/sent"));
+  assert.ok(sentChecks.length >= 5, "expected the length check and the four has_item checks");
+  for (const check of sentChecks) {
+    assert.ok(
+      checkPasses(state, check),
+      `check failed after the reordered solution: ${JSON.stringify(check)}`,
+    );
+  }
+  const before = initialState({});
+  assert.ok(
+    sentChecks.some((check) => !checkPasses(before, check)),
+    "the /sent checks must fail before any mail was sent",
+  );
+});
