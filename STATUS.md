@@ -8,36 +8,22 @@ hello-computer controls a Linux desktop from a goal in words, typed or spoken. I
 
 The question: can a chain of fast Valen decisions, run by code, beat asking Mistral at every step without passing fewer tasks?
 
-**So far: yes for short tasks the agent has done before. No for a new task, and not yet for long ones.** The chain that wins repeats the saved steps of an earlier run. Valen finds and checks every target on the screen, and Mistral, with its memory of the conversation, steps in when something is off and says when the task is finished.
+**So far: no.** The best agent asks Mistral at every step, remembers the conversation and uses Valen only for single checks. The chain that came closest repeats the saved steps of an earlier run while Valen finds and checks every target. It is faster, but it gets fewer tasks right. One last, simpler form of it is being tested (E57).
 
-**Newest result, 25 December: everything that proved itself, put together.** 114 runs each at the same time, among them the first long tasks (25 to 60 steps). Lost runs are not counted.
+**Two full sets on 25 December**, 25 known tasks, all versions at the same time. Runs lost to the server are not counted.
 
-| | All | Of these, long tasks | Time |
+| | First set | Second set | Time, second set |
 |---|---:|---:|---:|
-| Original form (`direct`) | 82 of 109 | 14 of 21 | 16% shorter |
-| Mistral every step, with memory | 98 of 110 | 20 of 24 | |
-| **The same with all improvements, no saved steps** | **106 of 111** | 20 of 24 | the same |
-| The same with saved steps and Valen (the chain) | 96 of 111 | 16 of 23 | **40% shorter** |
+| Original form (`direct`) | 82 of 109 | not run | |
+| Mistral every step, with memory | 98 of 110 | 108 of 114 | |
+| **The same with all improvements** | **106 of 111** | **112 of 114** | **13% shorter** |
+| The same with saved steps and Valen (the chain) | 97 of 111 | 100 of 114 | 25% shorter again |
 
-- **The improvements hold up. The chain does not yet.** It is much faster but lost 10 runs to its own form without saved steps. Most of the losses on long tasks come from a fault of ours: when Valen did not see a step's button, the code went on to a later step. That is being repaired, and then everything runs again (DECISIONS.md, sections 93 to 98).
-- One set is not proof. The second one is next.
-
-Before that, on shorter tasks:
-
-| 24 known tasks, four rounds of 3 on 24 and 25 December | Mistral every step, with memory | Saved steps, Valen checks (E41) |
-|---|---:|---:|
-| Passed | 273 of 285 | **284 of 288** |
-| The same without one task that punished fast clicks | 266 of 273 | 272 of 276 |
-| Wrongly reported as done | 11 | 2 |
-| Calls to Mistral | 2,443 | **1,197** |
-| Time on tasks both pass | | **27% shorter** (25, 25, 27 and 31%); for other tasks like these probably between 12 and 40% |
-
-- **So it does not pass clearly more tasks, it is faster.** In one task a bar slides in and a quick click lands on it. That cost Mistral alone 5 of its 12 failures (DECISIONS.md, section 87).
-- **The same task again: 31% shorter (12 to 47%). A similar task: 8% shorter, but anything from 26% shorter to 19% longer is possible, so nothing is shown.** With slow pages, moved buttons and surprise panels it passed 36 of 36 and was 32% shorter.
-- **With nothing else on the server: 29% shorter** on the same task (46 of 48 passed against 47). Simple tasks take 40 to 60% of the time. Tasks where the user changes their mind, or where pages differ each time, gain nothing. For similar tasks it was 4%, so nothing certain.
-- **When a click gets lost** without a sign, the chain passed 41 of 48 and Mistral alone 34 of 47. Shown the pictures from before and after its last step and asked to compare them, Mistral takes over better: 45 of 48.
-- **A recipe is only as good as the run it was saved from.** One saved run with detours used up the turns and the task failed twice.
-- **Not known yet:** how it does on tasks nobody tuned on. That comes last.
+- **The improvements hold.** Both sets agree. Most of the gain is on long tasks (25 to 60 steps): 22 of 24 against 18 in the second set. The time gain is less certain: for other tasks anything from 24% shorter to 3% longer is possible.
+- **The chain fails in two ways.** Saved steps can miss a click that left no trace on the screen, and then the same task fails every time. And once Mistral has helped, the code loses its place. Throwing away recipes that fail would repair the first, but then only 5% of the time is left.
+- **An earlier claim was too good.** This page said the chain was 27% faster on known tasks. Some saved runs contained steps from after the user had changed their mind, which the agent could not have known. Without them it is about 10% on ordinary tasks, and that is within chance.
+- **Not known yet:** how the improved form does on tasks nobody tuned on. That comes last.
+- With nothing else on the server, or with slow pages and moved buttons, only the older forms have been measured so far.
 
 All designs tried, each measured side by side on the same build:
 
