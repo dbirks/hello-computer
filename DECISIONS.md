@@ -1759,3 +1759,12 @@ So the chain is either fast or reliable. What remains when it is made reliable i
 - "Count lost runs as failures." When the model server is gone, no design can pass. They are listed beside the result instead.
 
 **Taken for the sealed scoring:** results as tasks won, lost and even; the slowest tenth of the runs; the number of calls and tokens; wrong sends, orders and deletions; how often each safety check spoke up. Tasks and checks are fixed before.
+
+## 106. Five unseen tasks repaired before anyone was scored on them (25 December 2026, 18:54)
+
+After "December invoice" (section 104) the checks of the other sets were looked through for the same flaw: a fixed order that the goal does not name.
+
+- **Known long tasks:** two shop tasks check the cart by position. In 138 runs this never cost a pass. Left as they are.
+- **Unseen tasks (E0):** a separate agent looked, because the orchestrator must not read them. **5 of 14 tasks had the flaw and are repaired.** Correct runs in 18 of 24 tested orders would have failed. All 24 pass now, and 244 runs with one deliberate mistake still fail. No task changed, only its checks. Nothing had been scored on this set.
+- The same agent counted 14 checks in 8 tasks that are stricter than the wording of the goal, none of them clearly wrong. They stay. The sealed result may therefore be a little too low for every version alike.
+- **Old holdout:** not touched, so that it stays comparable with the first round.
