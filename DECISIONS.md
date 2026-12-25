@@ -1139,3 +1139,26 @@ The chain is 4.3% shorter than `growing`, with a range from 19% shorter to 11% l
 **E41 as a whole: rule met, kept as a candidate.** No fewer passes (71 of 72 against 70, 36 of 36 against 35, 24 of 24 against 22), 25% and 32% shorter with several runs at once. It counts as confirmed only when it holds on the second set, which runs now as part of E44.
 
 **A gap in the rule, noted now:** the runs alone only used recipes of similar tasks. How much a task's own recipe saves with nothing else running is not measured. Added to the plan as E45: the regression set, one run at a time, 2 rounds, `growing` beside the chain in the form that wins E44. **Rule:** the claim "faster when the task was done before" stands only when the chain is at least 15% shorter there too and passes no more than 1 fewer.
+
+## 74. Sixth review; the test for a step that silently failed (E46) and recipes on unseen tasks (E47): rules (25 December 2026, 00:44)
+
+Decided since section 68: E30, E34b and E41 met their rules, E35 and E40 did not. The first chain that wins needs two things: a **recipe** of an earlier run, and a partner with a **memory**. Chains without a recipe have not won in about ten designs.
+
+**Is this still the right approach? Yes, but the claim has to be narrow:** "a task that was done before goes faster", not "the agent is faster".
+
+**Second opinion from Gemini (gemini-4-neon-high), and what we made of it:**
+
+| It said | What we do |
+|---|---|
+| The gain only holds for exact repeats. The 24.7% are a mix of 48 runs with the task's own recipe and 24 with a similar one | Taken. STATUS.md gives the two numbers apart: 33% and nothing certain |
+| Several runs at once may flatter the chain, because Mistral then queues more than Valen | Taken, that is E45. No claim about speed before it is in |
+| E44 could make Mistral believe a step that did not work | Taken: E46, below. E44 is only used when E46 is met too |
+| 2 of 72 fewer passes is too generous for 5% | The rule was written before the run and stays. E39 is stricter anyway: no fewer passes than plain `growing` |
+| The unseen tasks have no recipe, so they say nothing about the chain | Taken: E47, below |
+| Qwen4 in place of Mistral (E36, E38) is a rival of the recipes, not an extra | Taken. If one of them wins, the recipe chain is compared with it too |
+| Do not ship recipes on the command line before E45 and E36/E38 | Half taken. It is being built, but goes to `main` only after E45 is met |
+| Drop the adapting of similar recipes | Not yet. It costs no passes (24 of 24). After E44 its time is looked at again |
+
+**E46, rule before the run.** A new set of 8 known tasks where the click that counts looks fine but does nothing the first time, as when a server loses a request. `growing`, the chain without and the chain with the handover, at the same time, 3 repeats, 24 runs a side. **E44 is only used** when the chain with the handover passes no more than 1 fewer than the chain without it and says a wrong "done" no more than 1 time more.
+
+**E47, rule before the run.** On the unseen tasks the same task is done twice: a first run by `growing` that passed is turned into a recipe by code, then the chain and `growing` run beside each other, 3 repeats. Nobody reads the tasks, the recipes or the runs, only totals are reported. It runs once, with the final version, after the scoring of section 68. **"A task done before goes faster" holds for unseen tasks** when the chain passes no more than 1 in 20 fewer and is at least 15% shorter on tasks both pass.
