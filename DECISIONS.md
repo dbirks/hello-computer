@@ -1255,7 +1255,7 @@ Build d955909, 16 known tasks with their own recipe, 3 rounds, 48 runs a side, n
 
 **Rule met:** 1 fewer pass (1 was allowed) and **29.2% shorter** (15% was asked). By round 22, 32 and 27%. Same tasks again: 24 to 34%. Other tasks like these: 11 to 43%. So "faster when the task was done before" also holds without other runs on the server, and more clearly than expected.
 
-**Where it is strong and where not.** Clear steps on known pages take a third to a half of the time: a song 5 instead of 9 seconds, something put into the basket 4 instead of 11, an order with a promo code 14 instead of 36, a playlist with several songs 18 instead of 48. News and mail gain nothing: there the user speaks up in the middle, or pages differ from run to run, and Valen hands over often.
+**Where it is strong and where not.** Clear steps on known pages take 40 to 60% of the time: a song 5 instead of 9 seconds, something put into the basket 4 instead of 11, an order with a promo code 14 instead of 36, a playlist with several songs 18 instead of 48. News and mail gain nothing: there the user speaks up in the middle, or pages differ from run to run, and Valen hands over often.
 
 **Both failed runs of the chain were read, same task, same cause.** The saved invoice run had detours: it searches for "accounting", finds nothing and clears the search. That recipe takes 11 of the 14 allowed turns, so none are left to ask the user for the address. Nothing wrong was sent. Other passed runs of this task need 5 steps. **A recipe is only as good as the run it was saved from.** For E47 the shortest of the passed first runs is taken; that was already planned.
 

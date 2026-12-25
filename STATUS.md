@@ -17,7 +17,7 @@ The question: can a chain of fast Valen decisions, run by code, beat asking Mist
 | Time on tasks both pass | | **25% shorter** (24.7 and 24.5%); for other tasks like these probably between 8 and 38% |
 
 - **The same task again: 31% shorter (12 to 47%). A similar task: 8% shorter, but anything from 26% shorter to 19% longer is possible, so nothing is shown.** With slow pages, moved buttons and surprise panels it passed 36 of 36 and was 32% shorter.
-- **With nothing else on the server: 29% shorter** on the same task (46 of 48 passed against 47). Simple tasks take a third to a half of the time. Tasks where the user changes their mind, or where pages differ each time, gain nothing. For similar tasks it was 4%, so nothing certain.
+- **With nothing else on the server: 29% shorter** on the same task (46 of 48 passed against 47). Simple tasks take 40 to 60% of the time. Tasks where the user changes their mind, or where pages differ each time, gain nothing. For similar tasks it was 4%, so nothing certain.
 - **When a click gets lost** without a sign, the chain passed 22 of 24 and Mistral alone 16.
 - **A recipe is only as good as the run it was saved from.** One saved run with detours used up the turns and the task failed twice.
 - **Not known yet:** how it does on tasks nobody tuned on. That comes last.
