@@ -1661,3 +1661,12 @@ Found while reviewing the removal of section 93. Since its first version a recip
 **All 48 recipes are saved anew, by one procedure:** the first passed run of a task becomes its recipe. For the 16 ordinary tasks that is today's first set (side "final form, no recipe"), for the invoice task a run on the repaired mail page, for the others the same runs as before. Until now 24 recipes dated from the first version. Some of them contained the steps *after* the user had changed their mind, saved under the goal from before. That told the recipe side something it could not know. Those steps are no longer saved. Expect fewer steps saved by recipes on tasks with a correction.
 
 **Sides:** plain growing, final form without a recipe, final form with a recipe, all at the same time. `direct` is left out: no rule of this set needs it, and it runs again in the sealed comparison. The rule is in section 98. The same 114 runs a side plus 24 on sibling tasks.
+
+## 100. The model server stops for a minute at a time (25 December 2026, 15:11)
+
+Since the second set of E39 started (14:40), about every sixth Mistral call has taken 40 to 80 seconds. A probe with two-word requests every 3 seconds, from 15:03 to 15:10, shows the same: median 0.5 s, but 5 of 51 took 42 to 82 s. All three sides stop in the same seconds. So the server stands still for everybody; it is not a matter of the pictures or of one design. Why is not known. Our own three sides may be part of the cause.
+
+**How it is handled, set before any time of this set was looked at:**
+- The rule uses the measured time as it is, as always. All sides run at the same time, so none is favoured.
+- Beside it, a second figure in which every Mistral call counts for at most 15 seconds. It shows whether a verdict hangs on the standstills. If the two disagree about the 15% limit, the time part counts as open and is measured again.
+- Lost runs and runs that failed because the time ran out are listed separately.
