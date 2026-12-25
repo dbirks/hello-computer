@@ -8,7 +8,21 @@ hello-computer controls a Linux desktop from a goal in words, typed or spoken. I
 
 The question: can a chain of fast Valen decisions, run by code, beat asking Mistral at every step without passing fewer tasks?
 
-**So far: yes, when the agent has done the task before. No for a new task.** The chain that wins repeats the saved steps of an earlier run. Valen finds and checks every target on the screen, and Mistral, with its memory of the conversation, steps in when something is off and says when the task is finished.
+**So far: yes for short tasks the agent has done before. No for a new task, and not yet for long ones.** The chain that wins repeats the saved steps of an earlier run. Valen finds and checks every target on the screen, and Mistral, with its memory of the conversation, steps in when something is off and says when the task is finished.
+
+**Newest result, 25 December: everything that proved itself, put together.** 114 runs each at the same time, among them the first long tasks (25 to 60 steps). Lost runs are not counted.
+
+| | All | Of these, long tasks | Time |
+|---|---:|---:|---:|
+| Original form (`direct`) | 82 of 109 | 14 of 21 | 16% shorter |
+| Mistral every step, with memory | 98 of 110 | 20 of 24 | |
+| **The same with all improvements, no saved steps** | **106 of 111** | 20 of 24 | the same |
+| The same with saved steps and Valen (the chain) | 96 of 111 | 16 of 23 | **40% shorter** |
+
+- **The improvements hold up. The chain does not yet.** It is much faster but lost 10 runs to its own form without saved steps. Most of the losses on long tasks come from a fault of ours: when Valen did not see a step's button, the code went on to a later step. That is being repaired, and then everything runs again (DECISIONS.md, sections 93 to 98).
+- One set is not proof. The second one is next.
+
+Before that, on shorter tasks:
 
 | 24 known tasks, four rounds of 3 on 24 and 25 December | Mistral every step, with memory | Saved steps, Valen checks (E41) |
 |---|---:|---:|
@@ -151,7 +165,7 @@ On a real desktop, nothing has been verified. In particular:
 Other gaps:
 
 - One live voice session died without an explanation. It has not happened again.
-- Long runs were not tested: every task ends within about 30 actions.
+- In the first round every task ended within about 30 actions. Tasks with up to 60 steps came in the second round, see above.
 - Only one language, English, was tested.
 
 ## Checks on the final version
