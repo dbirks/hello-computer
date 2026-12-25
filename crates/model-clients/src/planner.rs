@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
-use crate::encode::jpeg_data_url;
+use crate::encode::scaled_jpeg_data_url;
 use image_memory::ImageMemory;
 
 mod image_memory;
@@ -43,6 +43,8 @@ pub struct ChatClient {
     /// The encoded pictures this client remembers, so a growing conversation
     /// does not encode the same picture again. Clones share one list.
     image_memory: Arc<ImageMemory>,
+    /// How large pictures are sent, as a share of their width and height.
+    image_scale: f64,
 }
 
 impl fmt::Debug for ChatClient {
@@ -123,8 +125,15 @@ impl ChatClient {
     /// Build a client from the planner configuration.
     ///
     /// # Errors
-    /// Returns an error if the HTTP client cannot be constructed.
+    /// Returns an error if the HTTP client cannot be constructed or the
+    /// picture scale lies outside 0.25 to 1.0.
     pub fn new(config: &PlannerConfig) -> Result<Self, ModelError> {
+        if !(0.25..=1.0).contains(&config.image_scale) {
+            return Err(ModelError::Unsupported(format!(
+                "[planner] image_scale is {}; expected 0.25 to 1.0",
+                config.image_scale
+            )));
+        }
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(config.timeout_secs))
             .build()
@@ -145,6 +154,7 @@ impl ChatClient {
             min_p: config.min_p,
             stall_timeout: stream::DEFAULT_STALL_TIMEOUT,
             image_memory: Arc::new(ImageMemory::default()),
+            image_scale: config.image_scale,
         })
     }
 
@@ -332,9 +342,10 @@ impl ChatClient {
         for _ in &pending {
             self.image_memory.note_encode();
         }
+        let scale = self.image_scale;
         let encoded = join_all(pending.iter().map(|(image, _)| {
             let image = Arc::clone(image);
-            spawn_blocking(move || jpeg_data_url(image.as_ref(), 90))
+            spawn_blocking(move || scaled_jpeg_data_url(image.as_ref(), scale, 90))
         }))
         .await;
         for ((image, slot), result) in pending.into_iter().zip(encoded) {
@@ -527,6 +538,7 @@ mod tests {
     use image::{Rgb, RgbImage};
 
     use super::*;
+    use crate::encode::jpeg_data_url;
 
     fn picture(color: Rgb<u8>) -> Arc<RgbImage> {
         Arc::new(RgbImage::from_pixel(2, 2, color))
@@ -606,6 +618,36 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(client.image_memory.encode_count(), 2);
+    }
+
+    #[tokio::test]
+    async fn pictures_are_sent_at_the_chosen_scale() {
+        let config = PlannerConfig {
+            image_scale: 0.5,
+            ..PlannerConfig::default()
+        };
+        let client = ChatClient::new(&config).unwrap();
+        let image = Arc::new(RgbImage::from_pixel(40, 20, Rgb([9, 8, 7])));
+        let request = picture_request(vec![ChatPart::Image(Arc::clone(&image))]);
+        let body = client.make_body(&request, false).await.unwrap();
+        // A plain picture stays plain when it shrinks, so the bytes are
+        // those of the same colour at half the width and height.
+        let half = RgbImage::from_pixel(20, 10, Rgb([9, 8, 7]));
+        assert_eq!(
+            body["messages"][0]["content"][0]["image_url"]["url"],
+            jpeg_data_url(&half, 90).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_scale_out_of_range_is_refused() {
+        for image_scale in [0.0, 0.2, 1.5, f64::NAN] {
+            let config = PlannerConfig {
+                image_scale,
+                ..PlannerConfig::default()
+            };
+            assert!(ChatClient::new(&config).is_err(), "{image_scale}");
+        }
     }
 
     #[tokio::test]

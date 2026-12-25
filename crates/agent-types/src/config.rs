@@ -77,6 +77,11 @@ pub struct PlannerConfig {
     pub min_p: Option<f64>,
     pub effort: Effort,
     pub timeout_secs: u64,
+    /// How large pictures are sent, as a share of their width and height.
+    /// 1.0 (the default) sends them as they are; the client refuses values
+    /// outside 0.25 to 1.0. Positions are fractions of the screen, so they
+    /// mean the same at every size.
+    pub image_scale: f64,
 }
 
 impl Default for PlannerConfig {
@@ -90,6 +95,7 @@ impl Default for PlannerConfig {
             min_p: None,
             effort: Effort::Low,
             timeout_secs: 90,
+            image_scale: 1.0,
         }
     }
 }
@@ -474,6 +480,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("PLANNER_IMAGE_SCALE") {
+            self.planner.image_scale = value.parse().map_err(|_| ConfigError::Env {
+                name: "PLANNER_IMAGE_SCALE",
+                value,
+            })?;
+        }
         if let Some(value) = get("ENGINE_MAX_IMAGES") {
             self.engine.max_images = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_MAX_IMAGES",
@@ -728,6 +740,19 @@ mod tests {
         let on: EngineConfig = toml::from_str("keep_images = 2").unwrap();
         assert_eq!(on.keep_images, 2);
         assert_eq!(Config::default().engine.keep_images, 0);
+    }
+
+    #[test]
+    fn image_scale_defaults_to_full_size_and_the_env_overrides_it() {
+        assert_eq!(Config::default().planner.image_scale, 1.0);
+        let env = |value: &'static str| {
+            let mut config = Config::default();
+            config
+                .apply_env(|name| (name == "PLANNER_IMAGE_SCALE").then(|| value.to_owned()))
+                .map(|()| config.planner.image_scale)
+        };
+        assert_eq!(env("0.5").unwrap(), 0.5);
+        assert!(env("half").is_err());
     }
 
     #[test]

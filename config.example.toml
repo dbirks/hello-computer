@@ -12,6 +12,8 @@ top_p = 1.0
 # min_p = 0.005
 effort = "low"
 timeout_secs = 90
+# How large screenshots are sent, as a share of their width and height (0.25 to 1.0).
+image_scale = 1.0
 
 [decider]
 # "off": the planner picks every action. "chat": the planner model also answers the fast
