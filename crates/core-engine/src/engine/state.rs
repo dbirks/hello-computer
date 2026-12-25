@@ -117,6 +117,10 @@ pub(super) struct RunState {
     /// acts anyway, so a page that keeps moving cannot block the run.
     pub(super) look_again_target: Option<String>,
     pub(super) look_again_streak: u32,
+    /// Turns in a row that ended with two unreadable model answers. One
+    /// readable answer resets it; `BAD_TURN_LIMIT` of them end the run
+    /// (see decide.rs).
+    pub(super) bad_turns: u32,
     pub(super) revision: u64,
     pub(super) paused: bool,
     pub(super) commands_open: bool,
@@ -151,6 +155,7 @@ impl RunState {
             last_stale_target: None,
             look_again_target: None,
             look_again_streak: 0,
+            bad_turns: 0,
             revision: 0,
             paused: false,
             commands_open: true,
@@ -183,6 +188,10 @@ pub(super) enum PolicyOutcome {
     Paused,
     Cancelled,
     Failed(String),
+    /// The model answered twice with unreadable responses in one turn:
+    /// decide.rs wrote the ledger line and counted the turn, and the
+    /// loop starts the next turn with a fresh picture.
+    NoAction,
 }
 
 #[derive(PartialEq, Eq)]
