@@ -111,6 +111,15 @@ pub(crate) async fn next_step(
     if current.risky || current.deterministic_risky() {
         return fallback(policy, ctx, recorder, "risky_step").await;
     }
+    // The small model has nothing it could check about typing at the
+    // cursor, and a step without a target has none at all: both go to the
+    // inner policy. Typing at the cursor keeps its own reason.
+    if current.action.kind == "type_at_cursor" {
+        return fallback(policy, ctx, recorder, "typing_at_cursor").await;
+    }
+    if current.target.trim().is_empty() {
+        return fallback(policy, ctx, recorder, "step_without_target").await;
+    }
 
     let response = match policy
         .decider

@@ -253,3 +253,71 @@ fn from_finished_trace_refuses_a_run_that_used_a_recipe() {
         Err(RecipeError::MadeWithRecipe)
     ));
 }
+
+#[test]
+fn a_key_press_without_a_target_makes_a_recipe() {
+    // A third of the passed desktop runs used to be refused because the key
+    // press has no target. Now it saves as a step without one.
+    let events = vec![
+        TraceEvent::RunStarted {
+            goal: "save the file".into(),
+            policy: "direct".into(),
+        },
+        action(
+            0,
+            Action::Press {
+                combo: "ctrl+s".parse().unwrap(),
+            },
+            "",
+        ),
+        TraceEvent::ScreenDiff {
+            tick: 0,
+            changed: 0.2,
+        },
+        TraceEvent::OracleResult {
+            passed: true,
+            detail: "passed".into(),
+        },
+    ];
+    let (_dir, path) = write_trace(&events);
+    let recipe = Recipe::from_trace(&path).unwrap();
+    assert_eq!(recipe.steps.len(), 1);
+    assert_eq!(recipe.steps[0].action.kind, "key");
+    assert_eq!(recipe.steps[0].target, "");
+    assert_eq!(recipe.steps[0].action.keys, "ctrl+s");
+}
+
+#[test]
+fn typing_at_the_cursor_in_a_trace_saves_its_own_kind() {
+    let events = vec![
+        TraceEvent::RunStarted {
+            goal: "write a line".into(),
+            policy: "direct".into(),
+        },
+        action(
+            0,
+            Action::Type {
+                text: "hello".into(),
+            },
+            "",
+        ),
+        TraceEvent::ScreenDiff {
+            tick: 0,
+            changed: 0.2,
+        },
+        TraceEvent::OracleResult {
+            passed: true,
+            detail: "passed".into(),
+        },
+    ];
+    let (_dir, path) = write_trace(&events);
+    let recipe = Recipe::from_trace(&path).unwrap();
+    assert_eq!(recipe.steps.len(), 1);
+    assert_eq!(recipe.steps[0].action.kind, "type_at_cursor");
+    assert_eq!(recipe.steps[0].action.text, "hello");
+    assert_eq!(recipe.steps[0].target, "");
+    // The saved recipe reads back the same action through JSON.
+    let json = serde_json::to_string(&recipe).unwrap();
+    let parsed: Recipe = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed, recipe);
+}

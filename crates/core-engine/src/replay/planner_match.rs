@@ -65,10 +65,27 @@ fn matches_action(action: &RecipeAction, target: &str, step: &RecipeStep) -> boo
     let planner_text = action_text(action);
     let saved_text = action_text(&step.action);
     if is_text_action(action) {
-        return same_nonempty_text(planner_text, saved_text) || targets_match(target, &step.target);
+        if same_nonempty_text(planner_text, saved_text) {
+            return true;
+        }
+        // An empty target says nothing: only the same text can match two
+        // steps that both lack a target.
+        return !target.trim().is_empty()
+            && !step.target.trim().is_empty()
+            && targets_match(target, &step.target);
     }
     if !planner_text.is_empty() || !saved_text.is_empty() {
         return planner_text == saved_text;
+    }
+    if is_scroll(&action.kind) && target.trim().is_empty() && step.target.trim().is_empty() {
+        // same_kind has already checked the direction: a scroll without a
+        // target matches a saved scroll without a target of the same kind.
+        return true;
+    }
+    if target.trim().is_empty() || step.target.trim().is_empty() {
+        // Neither side carries keys or text, so an empty target alone
+        // cannot tell the two steps apart.
+        return false;
     }
     targets_match(target, &step.target)
 }
@@ -76,12 +93,20 @@ fn matches_action(action: &RecipeAction, target: &str, step: &RecipeStep) -> boo
 fn same_kind(left: &str, right: &str) -> bool {
     left == right
         || (matches!(left, "click" | "double_click") && matches!(right, "click" | "double_click"))
-        || (matches!(left, "type" | "fill") && matches!(right, "type" | "fill"))
+        || (matches!(left, "type" | "fill" | "type_at_cursor")
+            && matches!(right, "type" | "fill" | "type_at_cursor"))
         || (matches!(left, "key" | "press") && matches!(right, "key" | "press"))
 }
 
 fn is_text_action(action: &RecipeAction) -> bool {
-    matches!(action.kind.as_str(), "type" | "fill")
+    matches!(action.kind.as_str(), "type" | "fill" | "type_at_cursor")
+}
+
+fn is_scroll(kind: &str) -> bool {
+    matches!(
+        kind,
+        "scroll_down" | "scroll_up" | "scroll_left" | "scroll_right"
+    )
 }
 
 fn same_nonempty_text(left: &str, right: &str) -> bool {
@@ -89,7 +114,7 @@ fn same_nonempty_text(left: &str, right: &str) -> bool {
 }
 
 fn action_text(action: &RecipeAction) -> &str {
-    if matches!(action.kind.as_str(), "type" | "fill") {
+    if matches!(action.kind.as_str(), "type" | "fill" | "type_at_cursor") {
         &action.text
     } else if matches!(action.kind.as_str(), "key" | "press") {
         &action.keys
@@ -147,6 +172,27 @@ mod tests {
 
     fn saved_click(target: &str) -> RecipeStep {
         RecipeStep::new(RecipeAction::new("click"), target, false)
+    }
+
+    fn saved_key(keys: &str, target: &str) -> RecipeStep {
+        RecipeStep::new(
+            RecipeAction {
+                keys: keys.into(),
+                ..RecipeAction::new("key")
+            },
+            target,
+            false,
+        )
+    }
+
+    fn press(keys: &str) -> Action {
+        Action::Press {
+            combo: keys.parse().unwrap(),
+        }
+    }
+
+    fn typed(text: &str) -> Action {
+        Action::Type { text: text.into() }
     }
 
     #[test]
@@ -264,6 +310,73 @@ mod tests {
         assert!(targets_match("Add to cart button", "add, TO cart"));
         assert!(!targets_match("Add to cart", "Add now"));
         assert!(!targets_match("Place order", "Delete cart"));
+    }
+
+    #[test]
+    fn two_empty_targets_match_only_on_the_same_keys() {
+        let saved = saved_key("ctrl+s", "");
+        let action = RecipeAction::from_action(&press("ctrl+s")).unwrap();
+        assert!(matches_action(&action, "", &saved));
+        let other = RecipeAction::from_action(&press("ctrl+c")).unwrap();
+        assert!(!matches_action(&other, "", &saved));
+        // The same keys still match when one side carries a target.
+        let with_target = RecipeAction::from_action(&Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: agent_types::MouseButton::Left,
+            count: 1,
+        })
+        .unwrap();
+        assert!(!matches_action(&with_target, "", &saved));
+    }
+
+    #[test]
+    fn a_scroll_without_a_target_matches_a_saved_scroll_of_the_same_kind() {
+        let saved = RecipeStep::new(RecipeAction::new("scroll_down"), "", false);
+        let down = RecipeAction::from_action(&Action::Scroll {
+            at: NormPoint::new(0.5, 0.5),
+            dx: 0,
+            dy: 3,
+        })
+        .unwrap();
+        assert!(matches_action(&down, "", &saved));
+        let up = RecipeAction::from_action(&Action::Scroll {
+            at: NormPoint::new(0.5, 0.5),
+            dx: 0,
+            dy: -3,
+        })
+        .unwrap();
+        assert!(!matches_action(&up, "", &saved));
+    }
+
+    #[test]
+    fn two_empty_targets_of_text_steps_need_the_same_text() {
+        let saved = RecipeStep::new(
+            RecipeAction {
+                text: "hello".into(),
+                ..RecipeAction::new("type_at_cursor")
+            },
+            "",
+            false,
+        );
+        let same = RecipeAction::from_action(&typed("hello")).unwrap();
+        assert_eq!(same.kind, "type_at_cursor");
+        assert!(matches_action(&same, "", &saved));
+        let other = RecipeAction::from_action(&typed("goodbye")).unwrap();
+        assert!(!matches_action(&other, "", &saved));
+    }
+
+    #[test]
+    fn an_empty_target_click_never_matches_another_empty_target_click() {
+        let saved = saved_click("");
+        let action = RecipeAction::from_action(&click("ignored")).unwrap();
+        assert!(!matches_action(&action, "", &saved));
+    }
+
+    #[test]
+    fn find_match_needs_the_same_keys_for_targetless_key_steps() {
+        let steps = vec![saved_key("ctrl+s", "")];
+        assert_eq!(find_match(&press("ctrl+s"), "", &steps, 0), Some(0));
+        assert_eq!(find_match(&press("ctrl+c"), "", &steps, 0), None);
     }
 
     #[test]

@@ -11,6 +11,25 @@ use crate::{
 
 use super::recipe::RecipeStep;
 
+/// Whether the small model has anything it could check about this step: a
+/// target to find on the screen. A step without a target, and typing at the
+/// cursor, has none; the executor sends those turns to the inner policy and
+/// the check never asks about them, not even as the next step.
+pub(crate) fn checkable(step: &RecipeStep) -> bool {
+    !step.target.trim().is_empty() && step.action.kind != "type_at_cursor"
+}
+
+/// How a step reads in a prompt: `click on "Send button"`, or just its kind
+/// when it has no target, so a targetless step reads `key`, never
+/// `key on ""`.
+pub(crate) fn describe(step: &RecipeStep) -> String {
+    if step.target.trim().is_empty() {
+        step.action.kind.clone()
+    } else {
+        format!("{} on \"{}\"", step.action.kind, step.target)
+    }
+}
+
 pub(crate) fn request(
     ctx: &StepContext<'_>,
     current: &RecipeStep,
@@ -20,13 +39,14 @@ pub(crate) fn request(
         .window
         .map(|window| window.title.as_str())
         .unwrap_or("unknown");
-    let next_state = next.map_or_else(
-        || "none".into(),
-        |step| format!("{} on \"{}\"", step.action.kind, step.target),
-    );
+    // A step the small model has nothing to check reads as no next step.
+    let next = next.filter(|step| checkable(step));
+    let next_state = next.map_or_else(|| "none".into(), describe);
     let state = format!(
-        "Goal: {}\nWindow: {}\nCurrent step: {} on \"{}\"\nNext step: {next_state}",
-        ctx.goal, window, current.action.kind, current.target
+        "Goal: {}\nWindow: {}\nCurrent step: {}\nNext step: {next_state}",
+        ctx.goal,
+        window,
+        describe(current)
     );
     let mut questions = Vec::new();
     add_questions(&mut questions, "", current);
@@ -61,6 +81,8 @@ pub(crate) fn interpret(
     config: &SplitConfig,
     look_ahead: bool,
 ) -> Result<decide::Gate, ModelError> {
+    // A step the small model has nothing to check is never an alternative.
+    let next = next.filter(|step| checkable(step));
     let visible = decide::probability(response, "visible")?;
     let blocker = decide::probability(response, "blocker")?;
     if blocker >= config.blocker_threshold {

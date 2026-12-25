@@ -154,7 +154,7 @@ fn build(old: &Recipe, new_goal: &str, answer: &FitAnswer) -> Result<Recipe, Mod
 }
 
 fn types_text(kind: &str) -> bool {
-    matches!(kind, "type" | "fill")
+    matches!(kind, "type" | "fill" | "type_at_cursor")
 }
 
 pub(crate) fn fast_fit_schema() -> Value {

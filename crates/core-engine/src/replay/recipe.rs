@@ -80,9 +80,8 @@ impl RecipeStep {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.target.trim().is_empty() {
-            return Err("target cannot be empty".into());
-        }
+        // A step without a target is fine: a key press or a scroll has no
+        // target to find on the screen. The action itself is still checked.
         self.action.validate()
     }
 }
@@ -267,8 +266,8 @@ fn risky_for(
         answer.target == target
             && answer.tick <= tick
             && (answer.kind == action.kind
-                || (matches!(answer.kind.as_str(), "type" | "fill")
-                    && matches!(action.kind.as_str(), "type" | "fill")))
+                || (matches!(answer.kind.as_str(), "type" | "fill" | "type_at_cursor")
+                    && matches!(action.kind.as_str(), "type" | "fill" | "type_at_cursor")))
     };
     if let Some(answer) = answers
         .iter()
@@ -278,4 +277,35 @@ fn risky_for(
         return answer.risky;
     }
     risky_by_tick.get(&tick).copied().unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    // Test fixtures use unwrap to keep validation assertions readable.
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_step_without_a_target_is_valid_when_its_action_is() {
+        // A key press and a scroll can be saved without a target; the old
+        // "target cannot be empty" refusal is gone.
+        let key = RecipeStep::new(
+            RecipeAction {
+                keys: "ctrl+s".into(),
+                ..RecipeAction::new("key")
+            },
+            "",
+            false,
+        );
+        assert!(key.validate().is_ok());
+        let scroll = RecipeStep::new(RecipeAction::new("scroll_down"), "  ", false);
+        assert!(scroll.validate().is_ok());
+        // Everything else stays refused: a click without its keys is still
+        // an invalid action.
+        let broken = RecipeStep::new(RecipeAction::new("key"), "Some field", false);
+        assert!(broken.validate().is_err());
+        let unknown = RecipeStep::new(RecipeAction::new("fly"), "x", false);
+        assert!(unknown.validate().is_err());
+    }
 }

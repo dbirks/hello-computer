@@ -14,7 +14,7 @@ use crate::{
     split::{SplitConfig, decide},
 };
 
-use super::{executor, policy::ReplayPolicy, recipe::RecipeStep};
+use super::{check, executor, policy::ReplayPolicy, recipe::RecipeStep};
 
 /// Recorded runs: a target this visible, with nothing covering it, is safe
 /// to act on even when the located point is less sure than the normal limit.
@@ -105,17 +105,27 @@ pub(crate) async fn skip(
     if first_step.risky || first_step.deterministic_risky() {
         return Ok(None);
     }
+    // A step the small model has nothing to check is never skipped to; the
+    // first check never asked about it either.
+    if !check::checkable(first_step) {
+        return Ok(None);
+    }
     // The first check already asked about this step; its `next_` answers
     // decide it, so it is never asked about a second time.
     if let Some(point) = strict_point(first, "next_", first_step, &config)? {
         return take(policy, recorder, ctx, first_step, point, 1);
     }
     // Only the steps beyond it need the second question set, and only
-    // while every step before a candidate is plain.
+    // while every step before a candidate is plain. A step the small model
+    // has nothing to check ends the window: it is never asked about and
+    // never skipped over, and neither are the steps behind it.
     if following.len() < 2 || !is_plain(first_step) {
         return Ok(None);
     }
-    let rest: Vec<&RecipeStep> = following[1..].iter().collect();
+    let rest: Vec<&RecipeStep> = following[1..]
+        .iter()
+        .take_while(|step| check::checkable(step))
+        .collect();
     let response = decider.decide(request(ctx, current, &rest)).await?;
     recorder.record(&TraceEvent::DeciderTick {
         tick: ctx.tick,
@@ -175,19 +185,14 @@ fn request(ctx: &StepContext<'_>, current: &RecipeStep, rest: &[&RecipeStep]) ->
     let ahead = rest
         .iter()
         .enumerate()
-        .map(|(index, step)| {
-            format!(
-                "s{}: {} on \"{}\"",
-                index + 2,
-                step.action.kind,
-                step.target
-            )
-        })
+        .map(|(index, step)| format!("s{}: {}", index + 2, check::describe(step)))
         .collect::<Vec<_>>()
         .join("\n");
     let state = format!(
-        "Goal: {}\nWindow: {}\nCurrent step: {} on \"{}\"\nLooking ahead:\n{ahead}",
-        ctx.goal, window, current.action.kind, current.target
+        "Goal: {}\nWindow: {}\nCurrent step: {}\nLooking ahead:\n{ahead}",
+        ctx.goal,
+        window,
+        check::describe(current)
     );
     let mut questions = Vec::new();
     for (index, step) in rest.iter().enumerate() {

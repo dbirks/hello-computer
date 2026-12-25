@@ -398,3 +398,35 @@ async fn a_dropped_wait_does_not_lose_the_fitted_steps() {
     assert_eq!(target(&step), "Archive button");
     assert_eq!(planner.fit_requests(), 1);
 }
+
+#[tokio::test]
+async fn a_step_without_a_target_never_runs_early() {
+    // A plain click with no target is neutral by kind, but the small model
+    // has nothing it could check about it, so it never runs while the
+    // fitting call is in flight.
+    let planner = SlowFitModel::new(json!({"usable": true}), vec![direct_answer("done", "")]);
+    let decider = ScriptedDecider::new(Vec::new());
+    let old = recipe(
+        "Send the report",
+        vec![
+            RecipeStep::new(RecipeAction::new("click"), "", false),
+            recipe_step("Archive button", false),
+        ],
+    );
+    let mut policy =
+        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let frame = frame(0);
+    let ledger = Ledger::new();
+    let recorder = FakeRecorder::default();
+    let step = next(
+        &mut policy,
+        context("Send the summary", &ledger, &frame, 0, None),
+        &recorder,
+    )
+    .await;
+    // The decider was never asked about the targetless step: the turn
+    // waited for the fitting answer, then the inner policy answered.
+    assert!(decider.requests().is_empty());
+    assert!(matches!(step, Step::Done { .. }));
+    assert!(escalations(&recorder).contains(&"step_without_target".to_string()));
+}

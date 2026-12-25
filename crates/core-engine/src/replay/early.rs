@@ -210,6 +210,12 @@ async fn try_early_step(
     let current = state.recipe.steps[state.next].clone();
     let next = state.recipe.steps.get(state.next + 1).cloned();
     let old_goal = state.recipe.goal.clone();
+    if !check::checkable(&current) {
+        // The small model has nothing it could check about this step, so
+        // it never runs early: the turn waits for the fitting answer like
+        // any other blocked step.
+        return None;
+    }
     if current.risky || current.deterministic_risky() || !is_neutral(&current, &old_goal) {
         return None;
     }
