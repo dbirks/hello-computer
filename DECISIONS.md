@@ -1548,3 +1548,15 @@ Before 17,000 lines go to `main`, an agent that did not know our reasoning read 
 **None of our tests had seen this.** They use our own recipes on our own pages, and no user there says no twice. The review took three and a half minutes.
 
 **Effect on the measurements.** Eight of about 60 Enter steps in our recipes (promo code, playlist name and the like) will ask Mistral from now on. So the chain gets slightly slower. E39 is running on the build before the repair and counts as the first set. The second set, E50 and the unseen tasks run on the repaired build, and only those say how the final version does.
+
+## 92. A bug in our mail page: a mail found by search never opened (25 December 2026, 10:56)
+
+While reading failed runs of E39: Mistral searches, clicks the right mail, and nothing happens. It clicks again, double-clicks, reloads. Several failed runs of E38 look the same.
+
+**Cause.** As long as there was text in the search box, our mail page always drew the list of results. A click on a result marked the mail as read and changed the address, but the mail was never shown. A click on "Inbox" did not help either. No real mail program does this. Shown before and after the repair in a real browser without a network: the same click now opens the mail, "Back" returns to the results, and a click on a folder ends the search. The other three pages do not have the fault. Fixed in 3ea2b0d.
+
+**How much did it cost?** 226 of our recorded runs searched for mail. In 7 of them Mistral clicked a result at least twice without effect, and all 7 failed. The other runs found a way round it (clearing the search, reloading), which cost turns. All sides had the same page at the same time, so no comparison was unfair, but every side looks a little worse on mail tasks than it is, above all on "forward the invoice to accounting".
+
+**No old number is changed.** E39's first set still runs on the old page. From its second set on, everything runs on the repaired one, and recipes of mail tasks that contain a search are made anew. The unseen tasks have not been scored yet, so they are not affected.
+
+**E39 so far, hard tasks (42 runs a side, old page):** direct 31, `growing` with 40 pictures 38, the final form without a recipe **42**, the chain 36 (32% shorter). The chain lost 3 on the invoice, whose recipe is nothing but detours, 2 on a mail search that did not open, 1 on a change of mind.
