@@ -1194,3 +1194,25 @@ Second fresh set, build 77a41e4, 40 pictures, three sides at the same time, sibl
 At the end it does what it was built for: "Add Signal Fire" went from 29 to 12 seconds, its sibling from 32 to 13. In the middle, where it was sent 135 times, it only adds a picture and a sentence that does not fit.
 
 **E44b, rule before the run:** the same, but only when the recipe is finished. Build d955909. Beside the chain without it, 72 runs a side. The gain can only be about 4% overall, so the rule looks at where it should help. **Kept** when it passes no more than 2 of 72 fewer, needs at least 20% fewer calls to Mistral after the end of the recipe, and is no longer than the chain without it on tasks both pass. E46 must be met too, and it now runs with this form.
+
+## 76. A fresh agent recomputed the recipe chain; our ranges were too narrow (25 December 2026, 01:23)
+
+A fresh agent got only the raw files of E41 and E44, 464 runs, and none of our numbers. **All pass counts, calls and time savings match ours** (24.7 and 24.5%, robust 31.7%, alone 4.3%). No run is missing or counted twice, all sides had the same tasks, build and settings, and the sides started within a second of each other.
+
+**It found one mistake of ours, in every range published since section 45.** Our script drew only the *runs* again. That answers "would the same tasks give this again?". It does not answer "would other tasks like these give this?", and that range is much wider. `spread.py` now prints both.
+
+| `growing` to chain | Shorter by | Same tasks again (90%) | **Other tasks like these (90%)** |
+|---|---:|---:|---:|
+| Both sets, 24 tasks | 25.0% | 21 to 29% | **8 to 38%** |
+| The task's own recipe, 16 tasks | 31.4% | 26 to 36% | **12 to 47%** |
+| The recipe of a similar task, 8 tasks | 7.9% | 1 to 14% | **26% shorter to 19% longer** |
+| Robust set, 12 tasks | 31.7% | 20 to 42% | **16 to 47%** |
+| Alone, similar tasks, 8 tasks | 4.3% | 19% shorter to 11% longer | **23% shorter to 27% longer** |
+
+No verdict changes, because the rules went by the measured saving and not by the range. But the claims do: the recipe chain **is** shorter on the same task, and how much depends strongly on the task. For similar tasks nothing is shown. Ranges in sections 45 to 75 are to be read as "same tasks again".
+
+**Other points it raised, all true:**
+- The "second fresh set" means fresh runs of the same 24 tasks on another build, not new tasks. New tasks come with E47.
+- One stall of the server cost `direct` and `growing` about 75 seconds each in the robust set, when the chain was already finished. With every call capped at 10 seconds the chain is still 28% shorter there.
+- In the runs alone, `growing` was always the side in the middle. E45 has the same flaw for the chain without the handover.
+- Adding a song from a similar recipe was slower with the chain (35 to 52 s against 15 to 31). That is the double work E44b is meant to cure.

@@ -10,14 +10,14 @@ The question: can a chain of fast Valen decisions, run by code, beat asking Mist
 
 **So far: yes, when the agent has done the task before. No for a new task.** The chain that wins repeats the saved steps of an earlier run. Valen finds and checks every target on the screen, and Mistral, with its memory of the conversation, steps in when something is off and says when the task is finished.
 
-| 144 runs a side, two separate sets | Mistral every step, with memory | Saved steps, Valen checks (E41) |
+| 144 runs a side: 24 known tasks, two rounds of 3 | Mistral every step, with memory | Saved steps, Valen checks (E41) |
 |---|---:|---:|
 | Passed | 138 | **142** |
 | Calls to Mistral | 1,211 | **596** |
-| Time on tasks both pass | | **25% shorter** (24.7 and 24.5%) |
+| Time on tasks both pass | | **25% shorter** (24.7 and 24.5%); for other tasks like these probably between 8 and 38% |
 
-- **The same task again: 29 to 33% shorter. A similar task: 3 to 14%.** With slow pages, moved buttons and surprise panels it passed 36 of 36 and was 32% shorter.
-- **Not known yet:** how much it saves when nothing else runs on the server. For similar tasks run alone it was 4% (19% shorter to 11% longer), so nothing certain. The same task run alone is being measured. Unseen tasks come last.
+- **The same task again: 31% shorter (12 to 47%). A similar task: 8% shorter, but anything from 26% shorter to 19% longer is possible, so nothing is shown.** With slow pages, moved buttons and surprise panels it passed 36 of 36 and was 32% shorter.
+- **Not known yet:** how much it saves when nothing else runs on the server. For similar tasks run alone it was 4%, so nothing certain. The same task run alone is being measured. Unseen tasks come last.
 
 All designs tried, each measured side by side on the same build:
 
