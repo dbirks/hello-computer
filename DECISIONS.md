@@ -1294,3 +1294,5 @@ Build 521f3a9, 40 pictures, four sides at the same time. In the first minutes th
 **Terms for the second round, set before the robust result was known:** the same four sides again on lost clicks and ordinary tasks. Both rounds are counted together, with the same limits: E48 needs at least 12 percentage points more passes on lost clicks (3 of 24), no more than 4 of 144 fewer on ordinary tasks and at most 3% more time. Nothing is run a third time for this.
 
 **An order that got lost is a hard case for every design** (3 of 12 passed). Mistral does not want to order twice, looks at the basket, sees the candle still in it, and says "done" anyway. In one run it asked the user whether a confirmation had arrived. For a person that is the right answer, but the check counts it as failed.
+
+**The robust set of the first round (04:10), 36 runs a side:** `growing` 35, with "repeat once" 34 (6.5% longer), the chain 35 (26% shorter than `growing`), with the new handover 36 (25% shorter). Both changes stay within their limit of 2 fewer. The chain has now run three rounds on this set: 106 of 108 against 106 of 108 for `growing`.
