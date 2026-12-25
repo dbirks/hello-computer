@@ -1712,7 +1712,7 @@ The 10 failures: "Garden Party" 6 of 6, "Invoice to accounting" 3, "most read" 1
 
 **E56, rule written now:** a recipe that fails should not fail forever. How the runs of this set would have gone with that rule is worked out afterwards, before anything is built.
 
-## 104. The answer to the main question: no (25 December 2026, 18:30)
+## 104. Recipes in this form are not kept: 100 of 114 against 112 (heading softened, see section 105) (25 December 2026, 18:30)
 
 **Second full set of E39**, build d03e495, 114 runs a side at the same time, none lost:
 
@@ -1740,4 +1740,22 @@ So the chain is either fast or reliable. What remains when it is made reliable i
 
 **What stays from the chain:** Valen as a checker inside the normal form. It looks before a mail goes to a bare name, and code takes a second look before a click.
 
-**What happens to the code:** recipes go out of the version for `main`. They have broken in three places through our own code in one day, some of them about sending mail. The branch `exp/recipes` keeps them.
+**What happens to the code** *(put off until E57 is decided, section 105)*: recipes go out of the version for `main`. They have broken in three places through our own code in one day, some of them about sending mail. The branch `exp/recipes` keeps them.
+
+## 105. Ninth review: one last, simpler try for recipes (E57) (25 December 2026, 18:33)
+
+**Decided since the eighth review:** E39 (without recipes kept, with recipes not), E47, E49, E54, E55, E56 dropped or not kept, E53 done.
+
+**Gemini's objection, taken:** "No chain wins" is too strong for one way of building it and 25 tasks. All 14 failures come from two causes that can be named: a click that was not saved, and code that loses its place after Mistral has helped. A fair reader would ask for a test without these two. Its proposal: save every executed click, and never go back to the recipe after a handover.
+
+**Checked before building anything** (`evals/offline/one_way.py`): if every run of the second set had left its recipe for good at the first help and then gone on at the speed of the form without recipes, it would have taken 18.0% less time. If Mistral may be asked about risky steps without ending the recipe, 19.7%. This is kind to the idea: it assumes that Mistral loses no time when it takes over. The limit is 15%, so it is worth a run. The simpler version is built. 9 of 38 recipes lack a click today; some only place the text cursor, which matters for the typing after it.
+
+**It is also less code:** matching Mistral's actions to later steps, counting its turns and finding the way back all go.
+
+**The rule, written now:** beside the final form without recipes, 114 runs a side at the same time. Kept only with at most 2 fewer passes over all, at most 2 fewer on the 24 long runs, and at least 15% less time. If it meets that, it gets a second set. If not, recipes leave the version for `main`, with no further repair, whatever the failures look like.
+
+**Not taken:**
+- "Checking before mailing a bare name is a patch for a test trap." It stops mail that cannot be delivered, in any mail program. How often it speaks up will be reported, though.
+- "Count lost runs as failures." When the model server is gone, no design can pass. They are listed beside the result instead.
+
+**Taken for the sealed scoring:** results as tasks won, lost and even; the slowest tenth of the runs; the number of calls and tokens; wrong sends, orders and deletions; how often each safety check spoke up. Tasks and checks are fixed before.
