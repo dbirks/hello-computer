@@ -18,7 +18,7 @@ The question: can a chain of fast Valen decisions, run by code, beat asking Mist
 | Calls to Mistral | 2,443 | **1,197** |
 | Time on tasks both pass | | **27% shorter** (25, 25, 27 and 31%); for other tasks like these probably between 12 and 40% |
 
-- **So it does not pass clearly more tasks, it is faster.** In one task a bar slides in and a quick click lands on it. That cost Mistral alone most of its failures (DECISIONS.md, section 87).
+- **So it does not pass clearly more tasks, it is faster.** In one task a bar slides in and a quick click lands on it. That cost Mistral alone 5 of its 12 failures (DECISIONS.md, section 87).
 - **The same task again: 31% shorter (12 to 47%). A similar task: 8% shorter, but anything from 26% shorter to 19% longer is possible, so nothing is shown.** With slow pages, moved buttons and surprise panels it passed 36 of 36 and was 32% shorter.
 - **With nothing else on the server: 29% shorter** on the same task (46 of 48 passed against 47). Simple tasks take 40 to 60% of the time. Tasks where the user changes their mind, or where pages differ each time, gain nothing. For similar tasks it was 4%, so nothing certain.
 - **When a click gets lost** without a sign, the chain passed 41 of 48 and Mistral alone 34 of 47. Shown the pictures from before and after its last step and asked to compare them, Mistral takes over better: 45 of 48.
