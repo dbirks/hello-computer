@@ -10,12 +10,12 @@ use std::{
 };
 
 use agent_types::{
-    Action, Answer, ChatPart, ChatRequest, ChatRole, Decider, DecisionResponse, Effort, Frame,
-    ModelError, MouseButton, NormPoint, TraceEvent, Usage,
+    Answer, ChatPart, ChatRequest, ChatRole, Decider, DecisionResponse, Effort, Frame, ModelError,
+    NormPoint, TraceEvent, Usage,
 };
 use async_trait::async_trait;
 use common::*;
-use core_engine::{GrowingPolicy, LastAction, Ledger, Policy, StepContext};
+use core_engine::{GrowingPolicy, Ledger, Policy, StepContext};
 use serde_json::{Value, json};
 
 /// The text that stands in place of a dropped picture; it must match the
@@ -401,14 +401,6 @@ fn located(x: f64, y: f64) -> DecisionResponse {
     }
 }
 
-fn click_action(at: NormPoint) -> Action {
-    Action::Click {
-        at,
-        button: MouseButton::Left,
-        count: 1,
-    }
-}
-
 /// One planner click on a named target, the shape the aim check refines.
 fn click_answer() -> Value {
     json!({
@@ -423,56 +415,6 @@ fn click_answer() -> Value {
         "submit": false,
         "risky": false
     })
-}
-
-#[tokio::test]
-async fn the_senior_still_takes_its_turn_with_keep_images_on() {
-    // The senior is configured and the last action left the screen
-    // unchanged, so the senior takes the turn. The picture dropping runs
-    // too: max 1 with keep 1 removes the old picture every turn.
-    let planner = Arc::new(FakeChatModel::from_json(vec![answer("planner-answer")]));
-    let senior = Arc::new(FakeChatModel::from_json(vec![answer("senior-answer")]));
-    let mut policy = GrowingPolicy::new(Arc::clone(&planner) as Arc<dyn agent_types::ChatModel>, 1)
-        .with_keep_images(1)
-        .with_senior(Some(Arc::clone(&senior) as Arc<dyn agent_types::ChatModel>));
-    let ledger = Ledger::new();
-    let recorder = FakeRecorder::default();
-
-    // Turn 0: no last action, the planner drives.
-    let first = frame(0);
-    policy
-        .next_step(context(&ledger, &first, 0), &recorder)
-        .await
-        .unwrap();
-
-    // Turn 1: the last action left the screen unchanged, the senior drives.
-    let second = frame(1);
-    let last = LastAction::new(click_action(NormPoint::new(0.5, 0.5)), "button", 0.0);
-    let ctx = StepContext {
-        goal: "test goal",
-        ledger: &ledger,
-        frame: &second,
-        window: None,
-        tick: 1,
-        last: Some(&last),
-        effort: Effort::Low,
-        turn_limit: Some(20),
-    };
-    policy.next_step(ctx, &recorder).await.unwrap();
-
-    // The planner answered turn 0 only; the senior took turn 1.
-    assert_eq!(planner.requests().len(), 1);
-    assert_eq!(senior.requests().len(), 1);
-    // The picture was dropped and the senior took its turn.
-    let reasons = escalations(&recorder.events());
-    assert!(
-        reasons.contains(&"senior (unchanged)".to_owned()),
-        "{reasons:?}"
-    );
-    assert!(
-        reasons.contains(&"pictures_removed (1)".to_owned()),
-        "{reasons:?}"
-    );
 }
 
 #[tokio::test]

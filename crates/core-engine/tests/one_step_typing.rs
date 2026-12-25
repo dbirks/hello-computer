@@ -24,7 +24,7 @@ fn the_option_off_prompt_is_byte_identical_for_both_policies() {
 #[test]
 fn the_option_on_prompt_ends_the_type_line_for_both_policies() {
     let model: Arc<dyn ChatModel> = Arc::new(FakeChatModel::new(vec![]));
-    let expected = direct::system_prompt(false, true, false);
+    let expected = direct::system_prompt(false, true);
     let direct_policy = DirectPolicy::new(model.clone()).with_one_step_typing(true);
     assert_eq!(direct_policy.system_prompt(), expected);
     let growing_policy = GrowingPolicy::new(model, 4).with_one_step_typing(true);
@@ -46,7 +46,7 @@ fn the_option_on_prompt_ends_the_type_line_for_both_policies() {
 #[test]
 fn with_type_at_cursor_both_texts_keep_their_order_for_both_policies() {
     let model: Arc<dyn ChatModel> = Arc::new(FakeChatModel::new(vec![]));
-    let expected = direct::system_prompt(true, true, false);
+    let expected = direct::system_prompt(true, true);
     let direct_policy = DirectPolicy::new(model.clone())
         .with_type_at_cursor(true)
         .with_one_step_typing(true);

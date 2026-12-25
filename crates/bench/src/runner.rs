@@ -345,8 +345,7 @@ fn build_policy_for_scenario(
                     .with_refuse_repeats(config.engine.refuse_repeats)
                     .with_valen_aim(aim, config.engine.valen_aim)
                     .with_type_at_cursor(config.engine.type_at_cursor)
-                    .with_one_step_typing(config.engine.one_step_typing)
-                    .with_retry_once(config.engine.retry_once),
+                    .with_one_step_typing(config.engine.one_step_typing),
             ))
         }
         EnginePolicy::Growing => Ok(Box::new(growing_policy(planner, config)?)),
@@ -380,25 +379,19 @@ fn build_policy_for_scenario(
     }
 }
 
-/// The growing policy one run uses: the aim check and the senior both
-/// optional, every growing option wired from the config. The replay policy
-/// with `[engine] replay_growing` builds its inner policy with this same
-/// function, so the two can never drift apart.
+/// The growing policy one run uses: the aim check optional, every growing
+/// option wired from the config. The replay policy with `[engine]
+/// replay_growing` builds its inner policy with this same function, so the
+/// two can never drift apart.
 fn growing_policy(planner: &Arc<dyn ChatModel>, config: &Config) -> Result<GrowingPolicy> {
     // The aim check is optional: without a decider it builds, off.
     let aim = aim_decider(config, Arc::clone(planner))?;
-    // The senior is optional: an empty `[engine] senior_model`
-    // leaves the policy without one, and the planner drives every
-    // turn.
-    let senior = senior_model(config)?;
     Ok(
         GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
             .with_keep_images(config.engine.keep_images)
             .with_type_at_cursor(config.engine.type_at_cursor)
             .with_one_step_typing(config.engine.one_step_typing)
-            .with_retry_once(config.engine.retry_once)
-            .with_valen_aim(aim, config.engine.valen_aim)
-            .with_senior(senior),
+            .with_valen_aim(aim, config.engine.valen_aim),
     )
 }
 
@@ -412,21 +405,6 @@ fn aim_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Ar
     Ok(Some(decider_from_config(config, planner).map_err(
         |error| anyhow!("could not build the decider client: {error}"),
     )?))
-}
-
-/// The senior the growing policy takes the decisive turns with: a second
-/// client from the same `[planner]` config with only the model name
-/// replaced, when `[engine] senior_model` names one; `None` when the option
-/// is empty, which keeps the policy plain growing.
-fn senior_model(config: &Config) -> Result<Option<Arc<dyn ChatModel>>> {
-    if config.engine.senior_model.is_empty() {
-        return Ok(None);
-    }
-    let mut senior = config.planner.clone();
-    senior.model = config.engine.senior_model.clone();
-    let client = ChatClient::new(&senior)
-        .map_err(|error| anyhow!("could not set up the senior client: {error}"))?;
-    Ok(Some(Arc::new(client)))
 }
 
 /// The decider the recipient look asks when `[engine] check_recipient`

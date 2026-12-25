@@ -12,7 +12,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use super::{
     FailureClass, UserPlan, build_policy, classify_reason, count_escalations, counts_towards_score,
-    play_user, recipient_look_decider, selected_policy, senior_model, shard_filter, unit_in_shard,
+    play_user, recipient_look_decider, selected_policy, shard_filter, unit_in_shard,
 };
 
 #[test]
@@ -43,39 +43,6 @@ fn each_attempt_gets_a_policy_that_matches_the_config() {
     config.decider.kind = DeciderKind::Off;
     assert!(build_policy(EnginePolicy::Split, &planner, &config).is_err());
     assert!(build_policy(EnginePolicy::Replay, &planner, &config).is_err());
-}
-
-#[test]
-fn the_growing_policy_builds_the_senior_from_the_config() {
-    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
-    // The option off: plain growing builds, as before.
-    let plain = build_policy(EnginePolicy::Growing, &planner, &Config::default()).unwrap();
-    assert_eq!(plain.name(), "growing");
-    // The option on: the build sets up a second client from the same
-    // planner config with only the model name replaced, and the policy
-    // builds with it. Building makes no request.
-    let mut config = Config::default();
-    config.engine.senior_model = "big-slow-senior".into();
-    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
-    assert_eq!(policy.name(), "growing");
-}
-
-#[test]
-fn the_senior_client_replaces_only_the_model_name() {
-    // The option off: no senior client.
-    assert!(senior_model(&Config::default()).unwrap().is_none());
-    // The option on: a client from a copy of the planner config with the
-    // model name replaced; every other setting stays the planner's. The
-    // client's Debug shows the model name.
-    let mut config = Config::default();
-    config.planner.base_url = "http://127.0.0.1:9/v1".into();
-    config.planner.temperature = 0.5;
-    config.engine.senior_model = "big-slow-senior".into();
-    let senior = senior_model(&config).unwrap().unwrap();
-    // The client is named after the model the config gives the senior.
-    assert_eq!(senior.name(), "big-slow-senior");
-    // The planner config itself stays untouched.
-    assert_ne!(config.planner.model, "big-slow-senior");
 }
 
 #[test]
@@ -116,12 +83,12 @@ fn the_one_step_typing_option_wires_into_the_direct_and_growing_prompts() {
     let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
     assert_eq!(
         built.system_prompt(),
-        core_engine::direct::system_prompt(false, true, false)
+        core_engine::direct::system_prompt(false, true)
     );
     let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
     assert_eq!(
         built.system_prompt(),
-        core_engine::direct::system_prompt(false, true, false)
+        core_engine::direct::system_prompt(false, true)
     );
     let line = built
         .system_prompt()
@@ -129,19 +96,6 @@ fn the_one_step_typing_option_wires_into_the_direct_and_growing_prompts() {
         .find(|line| line.starts_with("- \"type\" fills a text field"))
         .unwrap();
     assert!(line.ends_with(core_engine::direct::ONE_STEP_TYPING_TEXT));
-    // The retry-once option wires into both policies the same way.
-    config.engine.one_step_typing = false;
-    config.engine.retry_once = true;
-    let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
-    assert_eq!(
-        built.system_prompt(),
-        core_engine::direct::system_prompt(false, false, true)
-    );
-    let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
-    assert_eq!(
-        built.system_prompt(),
-        core_engine::direct::system_prompt(false, false, true)
-    );
 }
 
 /// Builds each `ModelError` variant, formats it the way the engine does

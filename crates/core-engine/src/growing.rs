@@ -4,8 +4,7 @@
 //! retain every earlier message and add only the previous raw answer and the
 //! new turn. A fresh `DirectPolicy` request is used whenever the conversation
 //! cannot grow safely: the image limit, ledger compaction, or a corrected
-//! goal. The senior never reads the conversation: every senior call carries
-//! a fresh request with one picture.
+//! goal.
 
 use std::{fmt, sync::Arc};
 
@@ -20,7 +19,6 @@ use crate::{
     engine::goal_now::GoalState,
     ledger::Ledger,
     policy::{Handover, Policy, Step, StepContext},
-    senior,
 };
 
 /// The text that stands in place of a picture the growing conversation
@@ -76,28 +74,16 @@ pub struct GrowingPolicy {
     /// instructions carry the one-step-typing sentence at the end of the
     /// "type" line. Off, the prompt stays exactly as before.
     one_step_typing: bool,
-    /// Whether the retry-once option is on. With it on, the planner
-    /// instructions replace the "did not work, try a different way" line
-    /// with the retry-once line. Off, the prompt stays exactly as before.
-    retry_once: bool,
     /// The system prompt the first request of a conversation carries: the
-    /// base instructions, or the variant the three options build together.
+    /// base instructions, or the variant the two options build together.
     /// Later requests keep it by retaining the conversation.
     system_prompt: String,
     /// The Valen aim check; off unless `[engine] valen_aim` is on and a
     /// decision model is configured. See the `aim` module.
     aim: aim::Aim,
-    /// The senior model that takes the decisive turns, or `None` when the
-    /// option is off and the planner drives every turn. The hosts build it
-    /// from `[engine] senior_model`; see the `senior` module for the rules.
-    senior: Option<Arc<dyn ChatModel>>,
-    /// The last steps this policy returned, newest last and at most
-    /// [`senior::REPEAT_MEMORY`] of them: the history the repeat rule
-    /// looks back over. Only the senior reads it.
-    recent_steps: Vec<Step>,
     /// The screen the recipe's last step was decided on, handed over by the
     /// replay policy through [`Policy::handover`]. It stays for exactly one
-    /// request, the next one, fresh or continued; the senior never sees it.
+    /// request, the next one, fresh or continued.
     pending_handover: Option<Arc<RgbImage>>,
 }
 
@@ -108,7 +94,6 @@ impl fmt::Debug for GrowingPolicy {
             .field("max_images", &self.max_images)
             .field("keep_images", &self.keep_images)
             .field("conversation_turns", &self.conversation.len())
-            .field("senior", &self.senior.as_ref().map(|senior| senior.name()))
             .finish()
     }
 }
@@ -129,11 +114,8 @@ impl GrowingPolicy {
             restart: false,
             type_at_cursor: false,
             one_step_typing: false,
-            retry_once: false,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
             aim: aim::Aim::default(),
-            senior: None,
-            recent_steps: Vec::new(),
             pending_handover: None,
         }
     }
@@ -163,26 +145,11 @@ impl GrowingPolicy {
         self
     }
 
-    /// Turns the retry-once option on or off. The engine reads `[engine]
-    /// retry_once` for this; the hosts wire it where they build the policy.
-    /// With it on, the planner instructions replace the "did not work, try
-    /// a different way" line with the retry-once line: one repeat when an
-    /// action had no effect, then a different way, and a check first before
-    /// anything that sends, orders or pays. Off, the prompt stays
-    /// byte-for-byte as before.
-    #[must_use]
-    pub fn with_retry_once(mut self, enabled: bool) -> Self {
-        self.retry_once = enabled;
-        self.refresh_system_prompt();
-        self
-    }
-
-    /// Recomputes the system prompt from all three options, so the three
-    /// builders can run in any order and every request carries the prompt
-    /// the config asks for.
+    /// Recomputes the system prompt from both options, so the two builders
+    /// can run in any order and every request carries the prompt the config
+    /// asks for.
     fn refresh_system_prompt(&mut self) {
-        self.system_prompt =
-            direct::system_prompt(self.type_at_cursor, self.one_step_typing, self.retry_once);
+        self.system_prompt = direct::system_prompt(self.type_at_cursor, self.one_step_typing);
     }
 
     /// Turns the picture dropping on or off. The engine reads `[engine]
@@ -222,19 +189,6 @@ impl GrowingPolicy {
         self.aim = aim::Aim::new(decider, enabled);
         self
     }
-
-    /// Turns the senior on or off. The engine reads `[engine]
-    /// senior_model` for this; the hosts build the second client from the
-    /// planner config and wire it here. With a senior, the rules of the
-    /// [`senior`] module decide every turn: it takes the turns a new
-    /// correction, an unchanged screen, an end, a risky step and a repeat
-    /// mark, and the planner drives the rest. Off — `None` — every
-    /// request, event and action stays byte-for-byte as before.
-    #[must_use]
-    pub fn with_senior(mut self, senior: Option<Arc<dyn ChatModel>>) -> Self {
-        self.senior = senior;
-        self
-    }
 }
 
 #[async_trait::async_trait]
@@ -257,15 +211,9 @@ impl Policy for GrowingPolicy {
         let handover = self.pending_handover.take();
         let correction = self.goal_state.corrected(ctx.ledger);
         let had_goal_now = self.goal_state.goal_now().is_some();
-        // The restatement after a correction is asked from the senior too,
-        // when a senior is configured; from the planner as before otherwise.
-        let restatement: &dyn ChatModel = match &self.senior {
-            Some(senior) => &**senior,
-            None => &*self.model,
-        };
         if correction {
             self.goal_state
-                .restatement(restatement, &ctx, recorder)
+                .restatement(&*self.model, &ctx, recorder)
                 .await;
         }
         // A successful restatement needs a fresh goal zone. If an older
@@ -291,17 +239,10 @@ impl Policy for GrowingPolicy {
         if self.keep_images > 0 && assistant_turn_count(&self.conversation) > MAX_RETAINED_TURNS {
             restart = true;
         }
-        // The senior takes the turn INSTEAD of the planner, before anyone
-        // else is asked, when a new user correction arrived with this turn
-        // or the last action left the screen unchanged. Without a senior
-        // the planner is asked as it is today. The senior never sees the
-        // handover, so when it takes the turn the handover is lost.
-        let senior_reason =
-            senior::before_planner(correction, ctx.last).filter(|_| self.senior.is_some());
         // The handover needs room for two pictures: the extra one and the
         // one of this turn. With max_images 1 the sentences and the extra
         // picture stay out.
-        let handover = handover.filter(|_| self.max_images >= 2 && senior_reason.is_none());
+        let handover = handover.filter(|_| self.max_images >= 2);
         // The next picture would exceed the limit. Off, the conversation
         // starts afresh, exactly as before. On, the older pictures are
         // dropped instead, so the answers and the order of the texts stay and
@@ -330,11 +271,6 @@ impl Policy for GrowingPolicy {
         } else {
             self.continuation_request(&ctx, new_lines.unwrap_or_default(), handover.as_ref())
         };
-        if let Some(reason) = senior_reason {
-            return self
-                .senior_instead(&ctx, recorder, request, senior::escalation_reason(reason))
-                .await;
-        }
         recorder.record(&TraceEvent::PlannerRequest {
             tick: ctx.tick,
             effort: direct::effort_name(ctx.effort).into(),
@@ -353,69 +289,20 @@ impl Policy for GrowingPolicy {
             action_ready_ms: None,
             waited_ms: None,
         });
-        let mut step = direct::parse_step_with(&response, self.type_at_cursor)?;
-        // The answer the conversation and the run keep. The senior's answer
-        // replaces the planner's when the senior takes a thrown-away answer;
-        // the planner's stands while the senior fails.
-        let mut used = response;
-        let mut from_planner = true;
-        if let Some(senior_model) = self.senior.as_deref()
-            && let Some(reason) = senior::after_planner(&step, &self.recent_steps)
-        {
-            recorder.record(&TraceEvent::Escalation {
-                tick: ctx.tick,
-                reason: senior::escalation_reason(reason),
-            });
-            // The senior gets a fresh request with one picture, never the
-            // growing conversation: it has none of it in its cache, and a
-            // request without it is the fast call it was built for. The
-            // senior never sees the handover either.
-            let senior_request = self.fresh_request(&ctx, None);
-            match ask_senior(
-                senior_model,
-                &senior_request.0,
-                &ctx,
-                recorder,
-                self.type_at_cursor,
-            )
-            .await
-            {
-                Ok((senior_response, senior_step)) => {
-                    // The senior's answer is final, also when it says the
-                    // same; the planner's answer is thrown away.
-                    used = senior_response;
-                    step = senior_step;
-                    from_planner = false;
-                }
-                Err(error) => {
-                    // The senior failed: the planner's answer stands when
-                    // there is one, and the run goes on with it.
-                    tracing::warn!("the senior failed: {error}");
-                    recorder.record(&TraceEvent::Escalation {
-                        tick: ctx.tick,
-                        reason: senior::error_reason(),
-                    });
-                }
-            }
-        }
-        // used.text is the server's answer that was kept, not a
+        let step = direct::parse_step_with(&response, self.type_at_cursor)?;
+        // response.text is the server's answer that was kept, not a
         // re-serialized JSON value.
-        let conversation = conversation_with(request.turns, &used);
+        let conversation = conversation_with(request.turns, &response);
 
         // The planner decided; the decision model aims the point of a
         // click, fill or hover when it can, and keeps the planner's point
-        // for every other answer. Only steps that come from the planner are
-        // aimed, never the senior's: the senior chose the point itself. This
-        // runs after the final step of the turn is known, and the
-        // conversation above keeps the answer word for word: only the
-        // action that is carried out gets the aimed point.
-        let step = if from_planner {
-            self.aim.refine(step, &ctx, recorder).await
-        } else {
-            step
-        };
+        // for every other answer. This runs after the final step of the
+        // turn is known, and the conversation above keeps the answer word
+        // for word: only the action that is carried out gets the aimed
+        // point.
+        let step = self.aim.refine(step, &ctx, recorder).await;
 
-        self.finish_turn(&ctx, conversation, &step);
+        self.finish_turn(&ctx, conversation);
         Ok(step)
     }
 
@@ -438,11 +325,9 @@ impl GrowingPolicy {
     /// The request the policy sends when it starts its conversation again:
     /// the fresh request with the system prompt, the goal zone and one
     /// picture of this turn, built from the one [`direct::planner_request`].
-    /// Both the restart branch of `next_step` and every senior call build
-    /// from it, so the senior always sees exactly what a fresh conversation
-    /// would see, and the planner's own requests keep their shape. With a
-    /// handover the two sentences and the extra picture sit directly before
-    /// the volatile tail; the senior always passes `None`.
+    /// The restart branch of `next_step` builds from it, so the planner's
+    /// requests keep their shape. With a handover the two sentences and the
+    /// extra picture sit directly before the volatile tail.
     fn fresh_request(
         &self,
         ctx: &StepContext<'_>,
@@ -480,113 +365,12 @@ impl GrowingPolicy {
         (request, prompt)
     }
 
-    /// The senior takes the turn INSTEAD of the planner: it is asked with a
-    /// fresh request — the one the policy sends when it starts its
-    /// conversation again — and its answer is the turn's decision, word for
-    /// word. It never sees the growing conversation: the senior has none of
-    /// it in its cache, and a request without it is the fast call it was
-    /// built for. The planner's conversation keeps growing as before: the
-    /// request the planner would have got, with the senior's answer word
-    /// for word appended to it. When the senior fails, there is no planner
-    /// answer to fall back to, so the planner is asked with its normal
-    /// request; the run fails only when both fail.
-    async fn senior_instead(
-        &mut self,
-        ctx: &StepContext<'_>,
-        recorder: &dyn Recorder,
-        request: ChatRequest,
-        reason: String,
-    ) -> Result<Step, ModelError> {
-        recorder.record(&TraceEvent::Escalation {
-            tick: ctx.tick,
-            reason,
-        });
-        let senior_request = self.fresh_request(ctx, None);
-        match self.ask_the_senior(&senior_request.0, ctx, recorder).await {
-            Ok((response, step)) => {
-                // The decision is made: these corrections will not trigger
-                // another restatement until a new correction arrives.
-                self.goal_state.decided(ctx.ledger);
-                let conversation = conversation_with(request.turns, &response);
-                self.finish_turn(ctx, conversation, &step);
-                Ok(step)
-            }
-            Err(error) => {
-                tracing::warn!("the senior failed: {error}");
-                recorder.record(&TraceEvent::Escalation {
-                    tick: ctx.tick,
-                    reason: senior::error_reason(),
-                });
-                // The planner is asked with its normal request, the one
-                // this turn built for it.
-                self.planner_fallback(ctx, recorder, request).await
-            }
-        }
-    }
-
-    /// The senior call of an instead-of turn: the fresh request, traced
-    /// like any other call. The `Err` is the failed call or the unreadable
-    /// answer; the caller decides what stands.
-    async fn ask_the_senior(
-        &self,
-        request: &ChatRequest,
-        ctx: &StepContext<'_>,
-        recorder: &dyn Recorder,
-    ) -> Result<(ChatResponse, Step), ModelError> {
-        let Some(senior) = self.senior.as_deref() else {
-            // The caller filters on a senior being set; this cannot happen.
-            return Err(ModelError::BadResponse("no senior configured".into()));
-        };
-        ask_senior(senior, request, ctx, recorder, self.type_at_cursor).await
-    }
-
-    /// The planner call of the turn the senior failed to take: the request
-    /// is asked of the planner, traced like any other, and its answer is
-    /// the turn's decision. The run fails when this call fails, as it does
-    /// without the senior.
-    async fn planner_fallback(
-        &mut self,
-        ctx: &StepContext<'_>,
-        recorder: &dyn Recorder,
-        request: ChatRequest,
-    ) -> Result<Step, ModelError> {
-        recorder.record(&TraceEvent::PlannerRequest {
-            tick: ctx.tick,
-            effort: direct::effort_name(ctx.effort).into(),
-            prompt: prompt_from_turns(&request.turns),
-        });
-        let response = self.model.complete(request.clone()).await?;
-        self.goal_state.decided(ctx.ledger);
-        recorder.record(&TraceEvent::PlannerResponse {
-            tick: ctx.tick,
-            text: response.text.clone(),
-            latency_ms: direct::duration_millis(response.latency),
-            usage: response.usage,
-            action_ready_ms: None,
-            waited_ms: None,
-        });
-        let step = direct::parse_step_with(&response, self.type_at_cursor)?;
-        // The step comes from the planner; the aim check refines it.
-        let step = self.aim.refine(step, ctx, recorder).await;
-        let conversation = conversation_with(request.turns, &response);
-        self.finish_turn(ctx, conversation, &step);
-        Ok(step)
-    }
-
     /// Commit one finished turn: the conversation, the ledger lines and the
-    /// restart flag, plus the step in the repeat history the senior's rules
-    /// look back over. The history only fills with a senior configured; the
-    /// option-off policy keeps no state the option-on policy reads.
-    fn finish_turn(&mut self, ctx: &StepContext<'_>, conversation: Vec<ChatTurn>, step: &Step) {
+    /// restart flag.
+    fn finish_turn(&mut self, ctx: &StepContext<'_>, conversation: Vec<ChatTurn>) {
         self.conversation = conversation;
         self.ledger_lines = ctx.ledger.lines().to_vec();
         self.restart = false;
-        if self.senior.is_some() {
-            self.recent_steps.push(step.clone());
-            if self.recent_steps.len() > senior::REPEAT_MEMORY {
-                self.recent_steps.remove(0);
-            }
-        }
     }
 }
 
@@ -645,36 +429,6 @@ fn conversation_with(request_turns: Vec<ChatTurn>, answer: &ChatResponse) -> Vec
     let mut turns = request_turns;
     turns.push(ChatTurn::text(ChatRole::Assistant, answer.text.clone()));
     turns
-}
-
-/// Ask the senior with the request the caller gives it — a fresh request in
-/// every call, never the growing conversation — traced like any other call:
-/// one `PlannerRequest` before the call and one `PlannerResponse` after it.
-/// The `Err` is the failed call or the unreadable answer; the caller decides
-/// which answer stands.
-async fn ask_senior(
-    senior: &dyn ChatModel,
-    request: &ChatRequest,
-    ctx: &StepContext<'_>,
-    recorder: &dyn Recorder,
-    type_at_cursor: bool,
-) -> Result<(ChatResponse, Step), ModelError> {
-    recorder.record(&TraceEvent::PlannerRequest {
-        tick: ctx.tick,
-        effort: direct::effort_name(ctx.effort).into(),
-        prompt: prompt_from_turns(&request.turns),
-    });
-    let response = senior.complete(request.clone()).await?;
-    recorder.record(&TraceEvent::PlannerResponse {
-        tick: ctx.tick,
-        text: response.text.clone(),
-        latency_ms: direct::duration_millis(response.latency),
-        usage: response.usage,
-        action_ready_ms: None,
-        waited_ms: None,
-    });
-    let step = direct::parse_step_with(&response, type_at_cursor)?;
-    Ok((response, step))
 }
 
 /// Trace prompts contain every text part, including earlier answers, but no

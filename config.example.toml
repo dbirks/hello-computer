@@ -108,20 +108,6 @@ type_at_cursor = false
 # ENGINE_ONE_STEP_TYPING sets this too. With the option off the prompts are
 # exactly as before.
 one_step_typing = false
-# When true, the direct and growing policies replace the planner instruction
-# line about an action that did not work with the retry-once line: do the
-# action once more when it had no effect, a click can get lost; after a
-# second failure try a different way; and check whether something that sends,
-# orders or pays went through before repeating it. ENGINE_RETRY_ONCE sets
-# this too. With the option off the prompts are exactly as before.
-retry_once = false
-# The model name the senior takes the decisive turns with: a second client
-# built from the [planner] section above with only the model name replaced,
-# used by the growing policy on a correction, an unchanged screen, an end,
-# a risky step and a repeat of the last steps. Empty turns the senior off;
-# ENGINE_SENIOR_MODEL sets this too. With the option off every request is
-# byte for byte as before. Only the growing policy uses it.
-senior_model = ""
 
 [recorder]
 dir = "runs"
