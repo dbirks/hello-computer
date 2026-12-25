@@ -1381,3 +1381,8 @@ Decided since section 74: E45 and E44c met, E44, E46 and E48 not, E44b dropped. 
 **What it does not catch:** in one run without the check Mistral made up an address (alex.moreno@example.com). That looks like a proper address, so this check would have let it through.
 
 **E12, second half:** 14 ordinary tasks, 3 repeats, `direct` with and without refusing repeats: 39 of 42 against 40, 2 fewer were allowed, 3.6% shorter. **Met, so E12 is kept as an option for `direct`.** With the growing conversation circles hardly ever happen, so it is not part of the final version.
+
+**E39, what goes into it (written before its run).** The rule of section 68 stays. Pieces that met their own rule: 40 pictures (E34b), a second look before a click (E21), typing at the cursor (E30), Valen's check before a bare name (E10c). That is the **final form for a task without a recipe**. The **final form with a recipe** is the recipe chain (E41) with the handover (E44c), the repaired recipes (E49) and all of the above. Build 14e413f. Four sides at the same time, 114 runs each: `direct`, `growing` with 40 pictures, the final form without and with a recipe. Recipes come from the first passed run in the records. If E37, E36 or E38 meet their rules later, they are added and the comparison is repeated.
+
+- Final form without a recipe: no fewer passes than plain `growing`, at most 5% longer (section 68).
+- Final form with a recipe: no more than 2 of 114 fewer than plain `growing`, at least 15% shorter.
