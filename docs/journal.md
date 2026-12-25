@@ -386,3 +386,13 @@ One run per task says nothing about which is better. It did show four faults in 
 - **Qwen4 workers:** four pieces finished (unreadable answers, handover, recipes on the command line, retry once) plus the test set. The plain model name dropped out about every few minutes; the loop that resumes a worker made around 25 restarts without a hand. Two pieces were complete although the worker never got to write its report, so the diff counts and not the report.
 - **Where I did it myself:** the README example of the recipe command pointed to a file name the program would never write, and a run made from a recipe could be saved again and lose its "risky" marks. Both were found by reading, not by tests.
 - **My own slips:** first guess was that the recipes were too long; they are nearly the shortest possible. And I nearly logged that `growing` forgot a promo code, when it had redeemed one nobody asked for.
+
+## 25 December 2026, early morning (02:30 to 07:30)
+
+- **The third wording of the handover worked.** The first two told Mistral what not to do. The third shows it the picture from before the last step and the current one and asks it to compare: 45 of 48 on lost clicks against 41, and a third fewer calls after the recipe ends. Asking for a look beat giving a rule.
+- **One idea missed its limit by two points** (repeat a lost click once: 10 percentage points better, 12 asked). It stays out. The limit was written before the run, and moving it afterwards would make every other limit worthless.
+- **Small pieces that passed:** Valen looks before a mail goes to a bare name (48 of 48 against 45), and one sentence that stops needless clicks into text fields (4 instead of 19). The second one saved no time at all.
+- **Smaller pictures were written off too early.** We had reasoned that the server's cache makes picture size irrelevant. Measured on 150 screens, half the size hits just as well and saves 0.34 seconds a call, because the new picture is never in the cache.
+- **Seventh review with Gemini.** Its main objection (our opponent carries 40 pictures and is slow for that reason) did not hold: the version with one picture is slower still. Its point about desktop programs did, so the last test there reports time as well.
+- **Qwen4 workers:** two pieces, both right at the first attempt. Recipes from every passed run took 18 minutes, taking the rejected `loops` design out took about 10 (2,515 lines). No dropouts of the server this time.
+- **My own slips:** one claim about bare names in the log was wrong and was corrected a few minutes later; and I counted needless clicks with a new script that found nothing, although a working one already existed.
