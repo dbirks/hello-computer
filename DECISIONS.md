@@ -1063,3 +1063,9 @@ Build 6526acb, siblings and regression, 72 runs a side, three sides at the same 
 
 **Rule before the run,** the same as for E35: beside `growing` and `direct` at the same time, siblings and regression with 3 repeats, 72 runs a side. The chain **beats asking Mistral at every step** when it passes no more than 2 of 72 fewer than `growing` and is at least 15% shorter on tasks both pass, and also shorter when running alone. On the robust set, where the recipe does not quite fit, no more than 2 of 36 fewer. `growing` runs with the memory setting that wins E34b and E40.
 **What would still be open even then:** it needs a recipe, so it only helps with tasks that were done before.
+
+**E35, second half: met (19:00).** Robust set, 36 runs a side: slow pages, moved buttons, surprise panels, with the recipe of the ordinary task. Replay 35 of 36, `growing` 36, `direct` 34. Replay is 29.9% shorter than `growing` (range 14 to 42%) and needs 178 calls to Mistral instead of 333. **A recipe that does not quite fit does no harm.** The one failure is again after the handover: a mail to a bare name.
+
+**E35 as a whole: missed**, because of the first half. As a chain with `direct` behind it, replay stays an option.
+
+**E41 built, build 70dc9f7.** A trial run of the three tasks replay had failed: all three passed. Valen decided 8 to 12 steps in a row, then Mistral took over with its memory.
