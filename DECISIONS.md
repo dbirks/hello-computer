@@ -1480,6 +1480,8 @@ Rule of section 62. Both sides at the same time, siblings and regression, 72 run
 | Passed of 72 | no more than 2 fewer | 68 | 66 |
 | The same without the trap task (section 87) | | 68 of 69 | 63 of 69 |
 | Time on tasks both pass | at least 15% shorter | | **91% longer** (other tasks 70 to 121%) |
+| One run at a time, passed | | 21 of 24 | 24 of 24 |
+| One run at a time, time | at least 15% shorter | | **65% longer** (other tasks 40 to 104%) |
 | Calls | | 613 | **881** |
 | Median call | | 1.6 s | 2.1 s |
 
