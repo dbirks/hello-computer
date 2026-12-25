@@ -1,4 +1,5 @@
 //! Convert a passing trace into the JSON recipe consumed by `bench run`.
+//! A trace whose run ended in a state other than done is refused.
 
 use std::{fs, path::Path};
 

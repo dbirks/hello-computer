@@ -407,10 +407,9 @@ fn a_run_with_only_steps_after_a_correction_is_refused() {
 }
 
 #[test]
-fn key_combos_and_home_end_are_kept_without_a_screen_change() {
-    // Copying, selecting and moving to the end show nothing on screen, but
-    // the keys are still useful steps. A plain key with no change is still
-    // dropped.
+fn key_combos_are_kept_without_a_screen_change() {
+    // Copying and selecting show nothing on screen, but the combinations
+    // are still useful steps. A plain key with no change is still dropped.
     let events = vec![
         TraceEvent::RunStarted {
             goal: "copy the text".into(),
@@ -426,14 +425,9 @@ fn key_combos_and_home_end_are_kept_without_a_screen_change() {
             tick: 1,
             changed: 0.0,
         },
-        press(2, "end"),
+        press(2, "a"),
         TraceEvent::ScreenDiff {
             tick: 2,
-            changed: 0.0,
-        },
-        press(3, "a"),
-        TraceEvent::ScreenDiff {
-            tick: 3,
             changed: 0.0,
         },
         TraceEvent::OracleResult {
@@ -443,7 +437,199 @@ fn key_combos_and_home_end_are_kept_without_a_screen_change() {
     ];
     let (_dir, path) = write_trace(&events);
     let recipe = Recipe::from_trace(&path).unwrap();
-    assert_eq!(recipe.steps.len(), 3);
+    let keys: Vec<_> = recipe
+        .steps
+        .iter()
+        .map(|step| step.action.keys.as_str())
+        .collect();
+    assert_eq!(keys, ["ctrl+a", "ctrl+c"]);
+}
+
+#[test]
+fn a_plain_home_or_end_without_a_change_before_a_click_is_dropped() {
+    // The press moved the cursor but nothing is typed after it, so the
+    // recipe does not need the step.
+    for key in ["home", "end"] {
+        let events = vec![
+            TraceEvent::RunStarted {
+                goal: "send the message".into(),
+                policy: "direct".into(),
+            },
+            press(0, key),
+            TraceEvent::ScreenDiff {
+                tick: 0,
+                changed: 0.0,
+            },
+            click(1, "Send button"),
+            TraceEvent::ScreenDiff {
+                tick: 1,
+                changed: 0.2,
+            },
+            TraceEvent::OracleResult {
+                passed: true,
+                detail: "passed".into(),
+            },
+        ];
+        let (_dir, path) = write_trace(&events);
+        let recipe = Recipe::from_trace(&path).unwrap();
+        let targets: Vec<_> = recipe
+            .steps
+            .iter()
+            .map(|step| step.target.as_str())
+            .collect();
+        assert_eq!(targets, ["Send button"], "a {key} press must be dropped");
+    }
+}
+
+#[test]
+fn a_plain_home_or_end_before_typed_text_is_kept() {
+    // The press matters: the text goes to the end of the line.
+    for key in ["home", "end"] {
+        let events = vec![
+            TraceEvent::RunStarted {
+                goal: "write a line".into(),
+                policy: "direct".into(),
+            },
+            press(0, key),
+            TraceEvent::ScreenDiff {
+                tick: 0,
+                changed: 0.0,
+            },
+            action(
+                1,
+                Action::Type {
+                    text: "hello".into(),
+                },
+                "",
+            ),
+            TraceEvent::ScreenDiff {
+                tick: 1,
+                changed: 0.2,
+            },
+            TraceEvent::OracleResult {
+                passed: true,
+                detail: "passed".into(),
+            },
+        ];
+        let (_dir, path) = write_trace(&events);
+        let recipe = Recipe::from_trace(&path).unwrap();
+        let kinds: Vec<_> = recipe
+            .steps
+            .iter()
+            .map(|step| step.action.kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["key", "type_at_cursor"], "a {key} press must stay");
+    }
+}
+
+#[test]
+fn ctrl_c_without_a_change_is_kept() {
+    // Copying shows nothing on screen; the combination is a step whatever
+    // comes after it.
+    let events = vec![
+        TraceEvent::RunStarted {
+            goal: "copy the selection".into(),
+            policy: "direct".into(),
+        },
+        press(0, "ctrl+c"),
+        TraceEvent::ScreenDiff {
+            tick: 0,
+            changed: 0.0,
+        },
+        click(1, "Next field"),
+        TraceEvent::ScreenDiff {
+            tick: 1,
+            changed: 0.2,
+        },
+        TraceEvent::OracleResult {
+            passed: true,
+            detail: "passed".into(),
+        },
+    ];
+    let (_dir, path) = write_trace(&events);
+    let recipe = Recipe::from_trace(&path).unwrap();
+    assert_eq!(recipe.steps.len(), 2);
+    assert_eq!(recipe.steps[0].action.kind, "key");
+    assert_eq!(recipe.steps[0].action.keys, "ctrl+c");
+    assert_eq!(recipe.steps[1].action.kind, "click");
+}
+
+#[test]
+fn a_home_or_end_survives_a_dropped_click_before_typed_text() {
+    // The click changed nothing and is dropped; "next" is the step that is
+    // really saved, so the End press stays.
+    let events = vec![
+        TraceEvent::RunStarted {
+            goal: "write a line".into(),
+            policy: "direct".into(),
+        },
+        press(0, "end"),
+        TraceEvent::ScreenDiff {
+            tick: 0,
+            changed: 0.0,
+        },
+        click(1, "Dead spot"),
+        TraceEvent::ScreenDiff {
+            tick: 1,
+            changed: 0.0,
+        },
+        action(
+            2,
+            Action::Type {
+                text: "hello".into(),
+            },
+            "",
+        ),
+        TraceEvent::ScreenDiff {
+            tick: 2,
+            changed: 0.2,
+        },
+        TraceEvent::OracleResult {
+            passed: true,
+            detail: "passed".into(),
+        },
+    ];
+    let (_dir, path) = write_trace(&events);
+    let recipe = Recipe::from_trace(&path).unwrap();
+    let kinds: Vec<_> = recipe
+        .steps
+        .iter()
+        .map(|step| step.action.kind.as_str())
+        .collect();
+    assert_eq!(kinds, ["key", "type_at_cursor"]);
+    assert_eq!(recipe.steps[0].action.keys, "end");
+}
+
+#[test]
+fn a_passed_run_that_ended_with_a_question_is_refused_by_both_functions() {
+    // The oracle says passed, but the run asked the user something: the
+    // recipe would repeat the attempt that led to the question.
+    let mut events = trace();
+    events.push(TraceEvent::RunFinished {
+        outcome: "needs_user".into(),
+        message: "which one?".into(),
+    });
+    let (_dir, path) = write_trace(&events);
+    assert!(matches!(
+        Recipe::from_trace(&path),
+        Err(RecipeError::RunNotFinished)
+    ));
+    assert!(matches!(
+        Recipe::from_finished_trace(&path),
+        Err(RecipeError::RunNotFinished)
+    ));
+}
+
+#[test]
+fn a_done_run_is_saved_by_both_functions() {
+    let mut events = trace();
+    events.push(TraceEvent::RunFinished {
+        outcome: "done".into(),
+        message: "done".into(),
+    });
+    let (_dir, path) = write_trace(&events);
+    assert_eq!(Recipe::from_trace(&path).unwrap().steps.len(), 2);
+    assert_eq!(Recipe::from_finished_trace(&path).unwrap().steps.len(), 2);
 }
 
 #[test]
@@ -560,4 +746,50 @@ fn a_click_with_a_small_change_is_kept() {
         .map(|step| step.target.as_str())
         .collect();
     assert_eq!(targets, ["Like heart"]);
+}
+
+#[test]
+fn an_end_press_before_a_fill_or_a_click_is_dropped_whatever_comes_last() {
+    // The step right after decides, not the last one of the recipe: here
+    // that is typing. A fill clicks into its own field, so the End before
+    // it moves a cursor nobody uses.
+    let quiet = |tick| TraceEvent::ScreenDiff { tick, changed: 0.0 };
+    let seen = |tick| TraceEvent::ScreenDiff { tick, changed: 0.2 };
+    let fill = Action::Fill {
+        at: NormPoint::new(0.3, 0.4),
+        text: "Copper Hymn".into(),
+        replace: true,
+        submit: false,
+    };
+    let text = Action::Type {
+        text: "hello".into(),
+    };
+    let events = vec![
+        TraceEvent::RunStarted {
+            goal: "find a song and write a line".into(),
+            policy: "direct".into(),
+        },
+        press(0, "end"),
+        quiet(0),
+        action(1, fill, "Search field"),
+        seen(1),
+        press(2, "home"),
+        quiet(2),
+        click(3, "Play button"),
+        seen(3),
+        action(4, text, ""),
+        seen(4),
+        TraceEvent::OracleResult {
+            passed: true,
+            detail: "passed".into(),
+        },
+    ];
+    let (_dir, path) = write_trace(&events);
+    let recipe = Recipe::from_trace(&path).unwrap();
+    let kinds: Vec<_> = recipe
+        .steps
+        .iter()
+        .map(|step| step.action.kind.as_str())
+        .collect();
+    assert_eq!(kinds, ["fill", "click", "type_at_cursor"]);
 }

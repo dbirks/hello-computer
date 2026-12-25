@@ -154,10 +154,23 @@ fn target_words(target: &str) -> Vec<String> {
 }
 
 impl Recipe {
-    /// Builds a recipe only from a trace whose oracle result passed. Waits and
-    /// actions with no measurable screen change are not useful replay steps.
+    /// Builds a recipe only from a trace whose oracle result passed and
+    /// whose run ended with status done. A trace without a `run_finished`
+    /// event keeps the old rule: the oracle result decides. Waits and
+    /// actions with no measurable screen change are not useful replay
+    /// steps.
     pub fn from_trace(path: impl AsRef<Path>) -> Result<Self, RecipeError> {
         let facts = TraceFacts::read(path.as_ref())?;
+        // A run that ended in any other state than done left a recipe that
+        // repeats the attempt that led to the end state, so it is refused
+        // even when the oracle says passed.
+        if facts
+            .finished
+            .as_deref()
+            .is_some_and(|outcome| outcome != "done")
+        {
+            return Err(RecipeError::RunNotFinished);
+        }
         if facts.passed != Some(true) {
             return Err(RecipeError::NotPassed);
         }
@@ -167,13 +180,24 @@ impl Recipe {
     /// Builds a recipe from a trace of a run that finished with status done,
     /// even when no oracle checked the result. Refuses a trace whose oracle
     /// result did not pass, and a run that ended in any other state than
-    /// done (failed, cancelled, needs user, or no end recorded at all).
+    /// done (failed, cancelled, needs user, or no end recorded at all),
+    /// even when the oracle says passed.
     pub fn from_finished_trace(path: impl AsRef<Path>) -> Result<Self, RecipeError> {
         let facts = TraceFacts::read(path.as_ref())?;
         // Steps the recipe ran have no planner answer in the trace, so a
         // recipe made from them would lose the "risky" marks.
         if facts.policy.as_deref() == Some("replay") {
             return Err(RecipeError::MadeWithRecipe);
+        }
+        // Checked before the oracle: a recipe from a run that did not end
+        // with done repeats the attempt that led to the end state, whatever
+        // the oracle says about the result.
+        if facts
+            .finished
+            .as_deref()
+            .is_some_and(|outcome| outcome != "done")
+        {
+            return Err(RecipeError::RunNotFinished);
         }
         match facts.passed {
             Some(true) => {}
@@ -315,48 +339,77 @@ impl TraceFacts {
             ..
         } = self;
         let goal = goal.ok_or(RecipeError::MissingGoal)?;
-        let steps: Vec<RecipeStep> = actions
-            .into_iter()
-            .filter_map(|(tick, action, target)| {
-                // An interrupted fill or typing stopped part way and never
-                // finished, so it is not a usable step.
-                if interrupted_ticks.contains(&tick) {
-                    return None;
+        let mut steps: Vec<RecipeStep> = Vec::new();
+        // Whether each saved step is a plain Home or End press the screen
+        // did not change. The second pass below decides whether it stays.
+        let mut bare_navigation: Vec<bool> = Vec::new();
+        for (tick, action, target) in actions {
+            // An interrupted fill or typing stopped part way and never
+            // finished, so it is not a usable step.
+            if interrupted_ticks.contains(&tick) {
+                continue;
+            }
+            // A key combination with ctrl, shift or alt shows nothing on
+            // screen (copying, selecting) but is still a useful step. Every
+            // other action that changed nothing is dropped, with one
+            // exception kept for the second pass: a plain Home or End press
+            // is useful only when text is typed or another key is pressed
+            // right after it, which the collected steps cannot say yet.
+            // The threshold is the engine's own, so saving a run cannot
+            // disagree with the engine about whether it changed anything. A
+            // click the engine called a small change did something and is
+            // kept.
+            let changed_nothing = diffs
+                .get(&tick)
+                .is_some_and(|changed| *changed < LAST_ACTION_CHANGED_FRACTION);
+            let small_click =
+                matches!(action, Action::Click { .. }) && small_change_ticks.contains(&tick);
+            let navigation = changed_nothing && is_bare_home_or_end(&action);
+            if !small_click && !keeps_without_change(&action) && !navigation && changed_nothing {
+                continue;
+            }
+            let Some(recipe_action) = RecipeAction::from_action(&action) else {
+                continue;
+            };
+            let risky = risky_for(&answers, &risky_by_tick, tick, &target, &recipe_action);
+            steps.push(RecipeStep::new(recipe_action, target, risky));
+            bare_navigation.push(navigation);
+        }
+        // Second pass over the collected steps, from the end: a plain Home
+        // or End press is kept only when the next step that is really saved
+        // types at the cursor or presses a key. Walking from the end, the kept steps
+        // are exactly the ones after the current one, so a step dropped
+        // here never counts as the next one.
+        let mut kept: Vec<RecipeStep> = Vec::new();
+        for (index, step) in steps.into_iter().enumerate().rev() {
+            if bare_navigation[index] {
+                // `kept` runs backwards here, so its last entry is the step
+                // right after this one. A fill clicks into its own field,
+                // so the place of the cursor before it does not matter.
+                let cursor_matters = kept.last().is_some_and(|next| {
+                    matches!(next.action.kind.as_str(), "type_at_cursor" | "key")
+                });
+                if !cursor_matters {
+                    continue;
                 }
-                // A key combination with ctrl, shift or alt, and the keys
-                // Home and End, show nothing on screen (copying, selecting,
-                // moving to the end) but are still useful steps. Every other
-                // action that changed nothing is dropped. The threshold is
-                // the engine's own, so saving a run cannot disagree with the
-                // engine about whether it changed anything. A click the
-                // engine called a small change did something and is kept.
-                let small_click =
-                    matches!(action, Action::Click { .. }) && small_change_ticks.contains(&tick);
-                if !small_click
-                    && !keeps_without_change(&action)
-                    && diffs
-                        .get(&tick)
-                        .is_some_and(|changed| *changed < LAST_ACTION_CHANGED_FRACTION)
-                {
-                    return None;
-                }
-                let recipe_action = RecipeAction::from_action(&action)?;
-                let risky = risky_for(&answers, &risky_by_tick, tick, &target, &recipe_action);
-                Some(RecipeStep::new(recipe_action, target, risky))
-            })
-            .collect();
-        if steps.is_empty() {
+            }
+            kept.push(step);
+        }
+        kept.reverse();
+        if kept.is_empty() {
             return Err(RecipeError::NoUsableSteps);
         }
-        let recipe = Recipe { goal, steps };
+        let recipe = Recipe { goal, steps: kept };
         recipe.validate().map_err(RecipeError::InvalidStep)?;
         Ok(recipe)
     }
 }
 
 /// Whether a key press is worth saving even when the screen did not change:
-/// a combination with ctrl, shift or alt, or the keys Home and End. Copying,
-/// selecting and moving to the end show nothing on screen.
+/// a combination with ctrl, shift or alt. Copying and selecting show nothing
+/// on screen. Plain Home and End are not kept here; the second pass in
+/// [`TraceFacts::into_recipe`] keeps them only when text is typed or another
+/// key is pressed right after them.
 fn keeps_without_change(action: &Action) -> bool {
     let Action::Press { combo } = action else {
         return false;
@@ -365,7 +418,20 @@ fn keeps_without_change(action: &Action) -> bool {
         .modifiers
         .iter()
         .any(|modifier| matches!(modifier, Modifier::Ctrl | Modifier::Shift | Modifier::Alt))
-        || matches!(combo.key, Key::Home | Key::End)
+}
+
+/// Whether the action is a press of Home or End without ctrl, shift or alt.
+/// Such a press shows nothing on screen and matters only when text is typed
+/// or another key is pressed right after it.
+fn is_bare_home_or_end(action: &Action) -> bool {
+    let Action::Press { combo } = action else {
+        return false;
+    };
+    let plain = !combo
+        .modifiers
+        .iter()
+        .any(|modifier| matches!(modifier, Modifier::Ctrl | Modifier::Shift | Modifier::Alt));
+    plain && matches!(combo.key, Key::Home | Key::End)
 }
 
 #[derive(Debug)]
