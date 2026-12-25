@@ -1653,3 +1653,11 @@ Found while reviewing the removal of section 93. Since its first version a recip
 **So for the second set, fixed now, before it runs, on the repaired build:** the form with a recipe is compared with the final form **without** one: at most 2 fewer passes over all, at most 2 fewer on the 24 long runs, at least 15% faster over all. The form without a recipe is compared with plain growing as before.
 
 **Void:** the sibling tasks for the recipe side. While they were still to come, the orchestrator changed the settings file they read, so they started with the old recipe form. Stopped after 7 runs and set aside; the other three sides are not affected. The second set brings siblings for all four. New rule for the orchestrator: files a running plan reads are not touched until it is done.
+
+## 99. Second set of E39: what is different, written before the run (25 December 2026, 14:36)
+
+**Build 4065401.** New since the first set: the mail page shows a mail found by search (section 92), the ten safety points (section 94), only one form of the recipe policy is left, and a step that is not seen always goes to Mistral (sections 93 and 96). Qwen4 wrote the first three, Mistral the last. 739 tests pass.
+
+**All 48 recipes are saved anew, by one procedure:** the first passed run of a task becomes its recipe. For the 16 ordinary tasks that is today's first set (side "final form, no recipe"), for the invoice task a run on the repaired mail page, for the others the same runs as before. Until now 24 recipes dated from the first version. Some of them contained the steps *after* the user had changed their mind, saved under the goal from before. That told the recipe side something it could not know. Those steps are no longer saved. Expect fewer steps saved by recipes on tasks with a correction.
+
+**Sides:** plain growing, final form without a recipe, final form with a recipe, all at the same time. `direct` is left out: no rule of this set needs it, and it runs again in the sealed comparison. The rule is in section 98. The same 114 runs a side plus 24 on sibling tasks.
