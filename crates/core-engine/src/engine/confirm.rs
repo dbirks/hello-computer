@@ -26,6 +26,10 @@ pub(super) enum Confirmation {
     Approved { frame: Frame },
     /// The action is skipped and the loop goes on with the next turn.
     Skipped,
+    /// The user said no: the action is skipped, and the step is spent —
+    /// the policy hears [`crate::policy::Policy::action_refused`] so it
+    /// does not propose it again.
+    Refused,
 }
 
 #[allow(clippy::too_many_arguments)] // the action to confirm, the screen it was planned on, and the run plumbing
@@ -89,7 +93,7 @@ pub(super) async fn confirm_before_act(
                 target: target.to_owned(),
             });
             state.tick = state.tick.saturating_add(1);
-            Ok(Confirmation::Skipped)
+            Ok(Confirmation::Refused)
         }
         Ok(ConfirmOutcome::Approved) => {
             let fresh = match capture_with_controls(backend, commands, io, takeover, state).await {

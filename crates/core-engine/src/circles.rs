@@ -345,6 +345,14 @@ impl CircleMemory {
         }
     }
 
+    /// The engine reported that the proposed action did not run: a skip
+    /// or a refusal. The proposal is dropped here, so a later [`ran`]
+    /// cannot match an older action that did run and count this one as
+    /// done.
+    pub(crate) fn not_run(&mut self) {
+        self.pending = None;
+    }
+
     /// How many earlier actions match this proposal: the same action, from
     /// a screen that looks like the screen an earlier copy ran on. The
     /// proposal itself is not counted; the caller adds one.
@@ -696,6 +704,25 @@ mod tests {
         let older = click(NormPoint::new(0.2, 0.2));
         memory.ran(Some(&LastAction::new(older, "older", 0.0)));
         assert_eq!(memory.matches(&action, "button", &screen), 0);
+    }
+
+    #[test]
+    fn a_skipped_proposal_is_not_confirmed_by_an_older_action() {
+        let mut memory = CircleMemory::new();
+        let screen = frame(100);
+        let action = click(NormPoint::new(0.5, 0.5));
+        // The same click ran earlier and is in the memory.
+        memory.propose(&action, "button", &screen);
+        memory.ran(Some(&LastAction::new(action.clone(), "button", 0.0)));
+        assert_eq!(memory.matches(&action, "button", &screen), 1);
+        // The planner proposes it again, but the engine reports the action
+        // did not run: the skip drops the proposal.
+        memory.propose(&action, "button", &screen);
+        memory.not_run();
+        // The older action that ran cannot confirm the skipped proposal:
+        // the click never ran, so it is not counted as done.
+        memory.ran(Some(&LastAction::new(action.clone(), "button", 0.0)));
+        assert_eq!(memory.matches(&action, "button", &screen), 1);
     }
 
     #[test]

@@ -101,6 +101,17 @@ pub trait Policy: Send {
     /// picture. The default does nothing.
     fn action_not_run(&mut self) {}
 
+    /// The engine refused the step it returned: the recipient check
+    /// refused a send on a bare recipient, or the user said no to the
+    /// confirmation. Unlike a look-again skip the step is spent: the
+    /// policy must not propose it again, and the planner takes the next
+    /// turn. The default treats a refusal as a step that did not run, so
+    /// a policy that only overrides [`Policy::action_not_run`] still
+    /// hears about it.
+    fn action_refused(&mut self) {
+        self.action_not_run();
+    }
+
     /// The turns before this one came from a saved recipe: `handover.before`
     /// is the screen the recipe's last step was decided on. A policy that
     /// continues a conversation can show it once, in its next request. The
@@ -264,8 +275,10 @@ fn clip_typed_text(text: &str) -> String {
 
 /// The fraction at or above which the "Last action" line reports the screen
 /// as changed. Kept at the engine's old 0.001: the wording change must not
-/// also change what the policies consider a change.
-const LAST_ACTION_CHANGED_FRACTION: f64 = 0.001;
+/// also change what the policies consider a change. The recipe saver uses
+/// the same threshold so saving a run cannot disagree with the engine about
+/// whether an action changed anything.
+pub(crate) const LAST_ACTION_CHANGED_FRACTION: f64 = 0.001;
 
 /// Whether the last action changed the screen enough to count as a change.
 /// Shared so the wording and the split policy's follow-up gate cannot

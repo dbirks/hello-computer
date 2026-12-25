@@ -377,6 +377,48 @@ async fn a_risky_step_waits_and_asks_as_usual() {
 }
 
 #[tokio::test]
+async fn a_dangerous_fill_waits_and_asks_as_usual() {
+    // The leading fill on a target that would be risky as a click is
+    // deterministically risky even without submit: it never runs early,
+    // and the planner takes the turn with the risky_step reason.
+    let planner = SlowFitModel::new(
+        json!({"usable": true, "change": [{"step": 2, "target": "Archive folder"}]}),
+        vec![direct_answer("done", "")],
+    );
+    let decider = ScriptedDecider::new(Vec::new());
+    let old = recipe(
+        "Send the report",
+        vec![
+            RecipeStep::new(
+                RecipeAction {
+                    text: "buy".into(),
+                    ..RecipeAction::new("fill")
+                },
+                "Place order button",
+                false,
+            ),
+            RecipeStep::new(RecipeAction::new("click"), "Drafts folder", false),
+        ],
+    );
+    let mut policy =
+        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let frame = frame(0);
+    let ledger = Ledger::new();
+    let recorder = FakeRecorder::default();
+    let step = next(
+        &mut policy,
+        context("Send the summary", &ledger, &frame, 0, None),
+        &recorder,
+    )
+    .await;
+    assert!(matches!(step, Step::Done { .. }));
+    // The early path never asked the decider about the fill.
+    assert!(decider.requests().is_empty());
+    assert_eq!(planner.fit_requests(), 1);
+    assert_eq!(escalations(&recorder), vec!["risky_step".to_string()]);
+}
+
+#[tokio::test]
 async fn a_dropped_wait_does_not_lose_the_fitted_steps() {
     let planner = SlowFitModel::new(
         json!({"usable": true, "change": [{"step": 1, "target": "Archive button"}]}),

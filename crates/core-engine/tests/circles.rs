@@ -166,6 +166,89 @@ async fn the_third_identical_action_is_refused_and_the_second_answer_is_used() {
 }
 
 #[tokio::test]
+async fn a_skipped_click_is_not_counted_as_done() {
+    let model = Arc::new(FakeChatModel::from_json(vec![
+        answer("click", "Clear filters button", 500, 563),
+        answer("click", "Clear filters button", 500, 563),
+        answer("click", "Clear filters button", 500, 563),
+        answer("click", "Search products field", 250, 354),
+    ]));
+    let mut policy = DirectPolicy::new(model.clone()).with_refuse_repeats(true);
+    let recorder = FakeRecorder::default();
+    let frame = screen(100);
+    let action = click_action(500, 563);
+    let last = LastAction::new(action.clone(), "Clear filters button", 0.0);
+
+    // Turn 1: the first proposal; it runs, and the next decision counts it.
+    let mut ledger = Ledger::new();
+    let first = policy
+        .next_step(context(&ledger, &frame, None, 0), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(act_target(&first), "Clear filters button");
+    ledger.push("Did: click \"Clear filters button\". Screen unchanged.");
+    let second = policy
+        .next_step(context(&ledger, &frame, Some(&last), 1), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(act_target(&second), "Clear filters button");
+    // The engine skips the second proposal before it runs.
+    policy.action_not_run();
+    // Turn 3: the engine's last action is still the older one that ran.
+    // The skipped proposal must not be confirmed by it: the memory still
+    // holds one copy, so the third identical proposal is not a refused
+    // repeat and the planner's own answer stands.
+    ledger.push("Did: click \"Clear filters button\". Screen unchanged.");
+    let third = policy
+        .next_step(context(&ledger, &frame, Some(&last), 2), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(act_target(&third), "Clear filters button");
+    assert!(escalations(&recorder).is_empty());
+    assert_eq!(model.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn a_refused_click_is_not_counted_as_done() {
+    let model = Arc::new(FakeChatModel::from_json(vec![
+        answer("click", "Clear filters button", 500, 563),
+        answer("click", "Clear filters button", 500, 563),
+        answer("click", "Clear filters button", 500, 563),
+        answer("click", "Search products field", 250, 354),
+    ]));
+    let mut policy = DirectPolicy::new(model.clone()).with_refuse_repeats(true);
+    let recorder = FakeRecorder::default();
+    let frame = screen(100);
+    let action = click_action(500, 563);
+    let last = LastAction::new(action.clone(), "Clear filters button", 0.0);
+
+    // The same run as above, but the engine refuses the second proposal
+    // instead of skipping it: a refused click never ran either, and its
+    // proposal must be dropped the same way.
+    let mut ledger = Ledger::new();
+    let first = policy
+        .next_step(context(&ledger, &frame, None, 0), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(act_target(&first), "Clear filters button");
+    ledger.push("Did: click \"Clear filters button\". Screen unchanged.");
+    let second = policy
+        .next_step(context(&ledger, &frame, Some(&last), 1), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(act_target(&second), "Clear filters button");
+    policy.action_refused();
+    ledger.push("Did: click \"Clear filters button\". Screen unchanged.");
+    let third = policy
+        .next_step(context(&ledger, &frame, Some(&last), 2), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(act_target(&third), "Clear filters button");
+    assert!(escalations(&recorder).is_empty());
+    assert_eq!(model.requests().len(), 3);
+}
+
+#[tokio::test]
 async fn a_repeat_on_a_different_looking_screen_is_allowed() {
     let model = Arc::new(FakeChatModel::from_json(vec![
         answer("click", "Clear filters button", 500, 563),

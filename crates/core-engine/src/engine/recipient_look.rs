@@ -15,12 +15,12 @@
 use std::sync::Arc;
 
 use agent_types::{
-    Action, Decider, DecisionRequest, Frame, Key, Question, QuestionKind, TraceEvent,
+    Action, Decider, DecisionRequest, Frame, Key, Question, QuestionKind, Recorder, TraceEvent,
 };
 
 use crate::{direct::duration_millis, recipient, split::questions};
 
-use super::state::RunIo;
+use super::state::EventRecorder;
 
 /// The question key the look asks on.
 const LIST_QUESTION: &str = "list";
@@ -43,10 +43,13 @@ pub(super) fn is_bare_enter_or_tab(action: &Action) -> bool {
 /// One look on the frame the decision was made on. Returns true when the
 /// open name must stay open across the press. Every path traces exactly
 /// one escalation, and a call that came back traces its
-/// [`TraceEvent::DeciderTick`] like the aim check does.
+/// [`TraceEvent::DeciderTick`] like the aim check does. It takes an
+/// [`EventRecorder`] and not the `RunIo`, so the engine can run this
+/// future while commands, takeovers and the deadline stay watched over
+/// the `io`.
 pub(super) async fn look(
     decider: &dyn Decider,
-    io: &mut RunIo<'_>,
+    recorder: &EventRecorder,
     tick: u32,
     frame: &Frame,
     name: &str,
@@ -56,14 +59,14 @@ pub(super) async fn look(
             // A timeout or an error never fails the run: the name
             // resolves as today.
             tracing::warn!("the recipient look failed: {error}");
-            io.trace(TraceEvent::Escalation {
+            recorder.record(&TraceEvent::Escalation {
                 tick,
                 reason: recipient::look_reason("error"),
             });
             false
         }
         Ok(response) => {
-            io.trace(TraceEvent::DeciderTick {
+            recorder.record(&TraceEvent::DeciderTick {
                 tick,
                 answers: response.answers.clone(),
                 latency_ms: duration_millis(response.latency),
@@ -71,14 +74,14 @@ pub(super) async fn look(
             });
             match questions::probability(&response, LIST_QUESTION) {
                 Ok(probability) if probability >= LOOK_MIN => {
-                    io.trace(TraceEvent::Escalation {
+                    recorder.record(&TraceEvent::Escalation {
                         tick,
                         reason: recipient::look_reason("list"),
                     });
                     false
                 }
                 Ok(_) => {
-                    io.trace(TraceEvent::Escalation {
+                    recorder.record(&TraceEvent::Escalation {
                         tick,
                         reason: recipient::look_reason("no list"),
                     });
@@ -87,7 +90,7 @@ pub(super) async fn look(
                 Err(_) => {
                     // A missing or unreadable answer is treated like an
                     // error: the name resolves as today.
-                    io.trace(TraceEvent::Escalation {
+                    recorder.record(&TraceEvent::Escalation {
                         tick,
                         reason: recipient::look_reason("error"),
                     });

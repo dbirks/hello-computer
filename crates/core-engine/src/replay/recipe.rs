@@ -1,11 +1,13 @@
 //! Coordinate-free actions saved from a passing run.
 
-use std::{collections::BTreeMap, fs, path::Path};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+use std::{collections::BTreeMap, collections::BTreeSet, fs, io::Write, path::Path};
 
-use agent_types::{Action, NormPoint, TraceEvent};
+use agent_types::{Action, Key, Modifier, MouseButton, NormPoint, TraceEvent};
 use serde::{Deserialize, Serialize};
 
-use crate::{direct, policy::Step};
+use crate::{direct, policy::LAST_ACTION_CHANGED_FRACTION, policy::Step};
 
 mod action;
 pub use action::RecipeAction;
@@ -32,6 +34,8 @@ pub enum RecipeError {
     MadeWithRecipe,
     #[error("the trace has no run goal")]
     MissingGoal,
+    #[error("the run left no steps worth saving, so there is nothing to replay")]
+    NoUsableSteps,
     #[error("invalid recipe step: {0}")]
     InvalidStep(String),
 }
@@ -74,9 +78,42 @@ impl RecipeStep {
     }
 
     pub(crate) fn deterministic_risky(&self) -> bool {
-        self.action
-            .to_action(Some(NormPoint::new(0.5, 0.5)))
-            .is_ok_and(|action| crate::safety::is_risky(&self.target, &action))
+        let Ok(action) = self.action.to_action(Some(NormPoint::new(0.5, 0.5))) else {
+            return false;
+        };
+        // The planner's own gate still applies: a click, an Enter press or
+        // a submitting fill on a risky target.
+        if crate::safety::is_risky(&self.target, &action) {
+            return true;
+        }
+        match &action {
+            // A recipe step is stricter than a planner step: a fill whose
+            // target would be risky as a click cannot run, even without a
+            // submit; a submit outside a search field can send or buy;
+            // and a line break in the text lands in the wrong place
+            // unless the target is a text area.
+            Action::Fill { text, submit, .. } => {
+                if crate::safety::is_risky(
+                    &self.target,
+                    &Action::Click {
+                        at: NormPoint::new(0.5, 0.5),
+                        button: MouseButton::Left,
+                        count: 1,
+                    },
+                ) || (*submit && !holds_word(&self.target, "search"))
+                {
+                    return true;
+                }
+                holds_break(text) && !holds_safe_word(&self.target)
+            }
+            Action::Press { combo } if combo.key == Key::Enter => {
+                // Enter with a modifier always goes to the planner; a
+                // plain Enter only when the target is not a search field.
+                !combo.modifiers.is_empty() || !holds_word(&self.target, "search")
+            }
+            Action::Type { text } => holds_break(text) && !holds_safe_word(&self.target),
+            _ => false,
+        }
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -84,6 +121,36 @@ impl RecipeStep {
         // target to find on the screen. The action itself is still checked.
         self.action.validate()
     }
+}
+
+/// Targets a line break may go into: whole words, any case.
+const MULTI_LINE_SAFE_WORDS: &[&str] = &[
+    "body", "message", "note", "notes", "comment", "document", "editor",
+];
+
+fn holds_word(target: &str, word: &str) -> bool {
+    target_words(target).iter().any(|held| held == word)
+}
+
+fn holds_safe_word(target: &str) -> bool {
+    MULTI_LINE_SAFE_WORDS
+        .iter()
+        .any(|word| holds_word(target, word))
+}
+
+fn holds_break(text: &str) -> bool {
+    text.contains('\n') || text.contains('\r')
+}
+
+/// Lower-case whole words of the target, split the same way as
+/// `safety.rs` splits them.
+fn target_words(target: &str) -> Vec<String> {
+    target
+        .to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 impl Recipe {
@@ -125,6 +192,21 @@ impl Recipe {
     }
 }
 
+/// Writes `bytes` to `path`, refusing a file that already exists and, on
+/// Unix, keeping the new file readable only by its owner. A recipe keeps
+/// every typed text of a run, so every writer of a recipe uses this one
+/// helper; a caller that may overwrite removes the old file first.
+pub fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // A recipe keeps every typed text; only the owner may read it.
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    Ok(())
+}
+
 /// What one pass over a trace collects. [`Recipe::from_trace`] and
 /// [`Recipe::from_finished_trace`] read the same lines and differ only in
 /// which end of the run they accept.
@@ -138,6 +220,12 @@ struct TraceFacts {
     risky_by_tick: BTreeMap<u32, bool>,
     actions: Vec<(u32, Action, String)>,
     diffs: BTreeMap<u32, f64>,
+    /// The ticks whose ledger line says a fill or typing stopped part way.
+    /// Those actions did not finish and are not saved.
+    interrupted_ticks: BTreeSet<u32>,
+    /// The ticks whose ledger line says "Small change.": too little to count
+    /// as progress, but a like heart or a checkbox changes no more than that.
+    small_change_ticks: BTreeSet<u32>,
 }
 
 impl TraceFacts {
@@ -155,7 +243,12 @@ impl TraceFacts {
             risky_by_tick: BTreeMap::new(),
             actions: Vec::new(),
             diffs: BTreeMap::new(),
+            interrupted_ticks: BTreeSet::new(),
+            small_change_ticks: BTreeSet::new(),
         };
+        // Steps after the first user correction served the corrected goal,
+        // not the one the recipe is saved under, so they are not collected.
+        let mut saw_user_update = false;
         for (index, line) in text.lines().enumerate() {
             let event: TraceEvent =
                 serde_json::from_str(line).map_err(|source| RecipeError::Parse {
@@ -180,14 +273,29 @@ impl TraceFacts {
                         collect_answers(tick, &value, &mut facts.answers);
                     }
                 }
+                TraceEvent::UserUpdate { .. } => saw_user_update = true,
                 TraceEvent::ActionExec {
                     tick,
                     action,
                     target,
                     ..
-                } => facts.actions.push((tick, action, target)),
+                } => {
+                    if !saw_user_update {
+                        facts.actions.push((tick, action, target));
+                    }
+                }
                 TraceEvent::ScreenDiff { tick, changed } => {
                     facts.diffs.insert(tick, changed);
+                }
+                TraceEvent::Ledger { tick, line } => {
+                    if line.starts_with("Fill interrupted")
+                        || line.starts_with("Typing interrupted")
+                    {
+                        facts.interrupted_ticks.insert(tick);
+                    }
+                    if line.starts_with("Did: ") && line.contains("\". Small change.") {
+                        facts.small_change_ticks.insert(tick);
+                    }
                 }
                 _ => {}
             }
@@ -202,13 +310,34 @@ impl TraceFacts {
             risky_by_tick,
             actions,
             diffs,
+            interrupted_ticks,
+            small_change_ticks,
             ..
         } = self;
         let goal = goal.ok_or(RecipeError::MissingGoal)?;
-        let steps = actions
+        let steps: Vec<RecipeStep> = actions
             .into_iter()
             .filter_map(|(tick, action, target)| {
-                if diffs.get(&tick).is_some_and(|changed| *changed < 0.001) {
+                // An interrupted fill or typing stopped part way and never
+                // finished, so it is not a usable step.
+                if interrupted_ticks.contains(&tick) {
+                    return None;
+                }
+                // A key combination with ctrl, shift or alt, and the keys
+                // Home and End, show nothing on screen (copying, selecting,
+                // moving to the end) but are still useful steps. Every other
+                // action that changed nothing is dropped. The threshold is
+                // the engine's own, so saving a run cannot disagree with the
+                // engine about whether it changed anything. A click the
+                // engine called a small change did something and is kept.
+                let small_click =
+                    matches!(action, Action::Click { .. }) && small_change_ticks.contains(&tick);
+                if !small_click
+                    && !keeps_without_change(&action)
+                    && diffs
+                        .get(&tick)
+                        .is_some_and(|changed| *changed < LAST_ACTION_CHANGED_FRACTION)
+                {
                     return None;
                 }
                 let recipe_action = RecipeAction::from_action(&action)?;
@@ -216,10 +345,27 @@ impl TraceFacts {
                 Some(RecipeStep::new(recipe_action, target, risky))
             })
             .collect();
+        if steps.is_empty() {
+            return Err(RecipeError::NoUsableSteps);
+        }
         let recipe = Recipe { goal, steps };
         recipe.validate().map_err(RecipeError::InvalidStep)?;
         Ok(recipe)
     }
+}
+
+/// Whether a key press is worth saving even when the screen did not change:
+/// a combination with ctrl, shift or alt, or the keys Home and End. Copying,
+/// selecting and moving to the end show nothing on screen.
+fn keeps_without_change(action: &Action) -> bool {
+    let Action::Press { combo } = action else {
+        return false;
+    };
+    combo
+        .modifiers
+        .iter()
+        .any(|modifier| matches!(modifier, Modifier::Ctrl | Modifier::Shift | Modifier::Alt))
+        || matches!(combo.key, Key::Home | Key::End)
 }
 
 #[derive(Debug)]
@@ -285,6 +431,93 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    fn step(action: RecipeAction, target: &str) -> RecipeStep {
+        RecipeStep::new(action, target, false)
+    }
+
+    #[test]
+    fn a_fill_on_a_risky_target_goes_to_the_planner_even_without_submit() {
+        // The old rule only asked is_risky, which lets a fill without
+        // submit through. A fill on a target that would be risky as a
+        // click must go to the planner.
+        let filled = step(
+            RecipeAction {
+                text: "buy".into(),
+                ..RecipeAction::new("fill")
+            },
+            "Place order button",
+        );
+        assert!(filled.deterministic_risky());
+    }
+
+    #[test]
+    fn text_with_a_line_break_goes_to_the_planner_outside_a_safe_target() {
+        let typed = step(
+            RecipeAction {
+                text: "ls -la\n".into(),
+                ..RecipeAction::new("fill")
+            },
+            "Terminal window",
+        );
+        assert!(typed.deterministic_risky());
+    }
+
+    #[test]
+    fn enter_with_a_modifier_always_goes_to_the_planner() {
+        let combo = step(
+            RecipeAction {
+                keys: "ctrl+enter".into(),
+                ..RecipeAction::new("key")
+            },
+            "message body",
+        );
+        assert!(combo.deterministic_risky());
+    }
+
+    #[test]
+    fn plain_enter_and_submit_go_to_the_planner_unless_the_target_is_a_search() {
+        // A search field keeps running from the recipe.
+        let search = step(
+            RecipeAction {
+                keys: "enter".into(),
+                ..RecipeAction::new("key")
+            },
+            "Search songs field",
+        );
+        assert!(!search.deterministic_risky());
+        // A plain Enter anywhere else does not.
+        let enter = step(
+            RecipeAction {
+                keys: "enter".into(),
+                ..RecipeAction::new("key")
+            },
+            "Reply body",
+        );
+        assert!(enter.deterministic_risky());
+        // A submit fill outside a search field does not.
+        let submit = step(
+            RecipeAction {
+                text: "SAVE20".into(),
+                submit: true,
+                ..RecipeAction::new("fill")
+            },
+            "Promo code field",
+        );
+        assert!(submit.deterministic_risky());
+    }
+
+    #[test]
+    fn a_two_line_text_still_runs_into_a_body_target() {
+        let typed = step(
+            RecipeAction {
+                text: "hello\nworld".into(),
+                ..RecipeAction::new("fill")
+            },
+            "Reply body",
+        );
+        assert!(!typed.deterministic_risky());
+    }
 
     #[test]
     fn a_step_without_a_target_is_valid_when_its_action_is() {

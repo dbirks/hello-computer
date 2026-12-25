@@ -169,7 +169,11 @@ impl RecipientGuard {
                 }
             }
             Action::Click { .. } => {
-                if self.click_closes(target) {
+                // A send click that ran while the name is open was asked
+                // about and approved: every refused or skipped send never
+                // runs, so an observed send can only be the user's yes.
+                // The approval resolves the name.
+                if self.click_closes(target) || is_send(action, target) {
                     self.open = None;
                 }
             }
@@ -196,10 +200,14 @@ impl RecipientGuard {
             return SendCheck::Run;
         };
         open.refusals += 1;
-        if open.refusals <= MAX_REFUSALS {
-            let recipient = open.text.clone();
-            let stayed_open = open.stayed_open;
-            self.open = Some(open);
+        let recipient = open.text.clone();
+        let stayed_open = open.stayed_open;
+        let spent = open.refusals > MAX_REFUSALS;
+        // The open name stays open until the send it was asked about has
+        // run: a refusal leaves it open with its spent refusals, so the
+        // next send asks the user again and never runs by itself.
+        self.open = Some(open);
+        if !spent {
             return SendCheck::Refuse {
                 recipient,
                 stayed_open,
@@ -208,8 +216,8 @@ impl RecipientGuard {
         // The user has made the call; the check stands down so the engine
         // can never wedge on this recipient.
         SendCheck::AskUser {
-            recipient: open.text.clone(),
-            stayed_open: open.stayed_open,
+            recipient,
+            stayed_open,
         }
     }
 

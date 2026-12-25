@@ -3,7 +3,7 @@
 use std::{fs, path::Path};
 
 use anyhow::{Context, Result};
-use core_engine::replay::Recipe;
+use core_engine::replay::{Recipe, recipe::write_new};
 
 pub(crate) fn command(trace: &Path, out: &Path) -> Result<()> {
     let recipe = Recipe::from_trace(trace).map_err(|error| {
@@ -15,7 +15,12 @@ pub(crate) fn command(trace: &Path, out: &Path) -> Result<()> {
     }
     let json = serde_json::to_vec_pretty(&recipe)
         .map_err(|error| anyhow::anyhow!("could not encode the recipe: {error}"))?;
-    fs::write(out, json).with_context(|| format!("could not write {}", out.display()))?;
+    // bench recipe may overwrite today, but the shared helper refuses an
+    // existing file: the old one goes first.
+    if out.exists() {
+        fs::remove_file(out).with_context(|| format!("could not remove {}", out.display()))?;
+    }
+    write_new(out, &json).with_context(|| format!("could not write {}", out.display()))?;
     eprintln!("recipe written to {}", out.display());
     Ok(())
 }

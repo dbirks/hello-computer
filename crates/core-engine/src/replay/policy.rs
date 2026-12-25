@@ -220,10 +220,42 @@ impl Policy for ReplayPolicy {
         let Some(state) = self.state.as_mut() else {
             return;
         };
+        // The pending planner match that awaited the engine's
+        // confirmation is dropped with the step: an older action that
+        // ran cannot confirm it and count the skipped click as done.
+        state.pending = None;
         // Go back to the position before the last advance so the next turn
         // asks for the same step again. A normal next turn forgets this.
         if let Some(previous) = state.last_advance_from.take() {
             state.next = previous;
         }
+    }
+
+    fn action_refused(&mut self) {
+        // The step was refused: the recipient check refused a bare send,
+        // or the user said no to the confirmation. A refused step is not
+        // tried again. A look-again skip comes through action_not_run and
+        // keeps the step.
+        self.last_step_from_recipe = false;
+        self.handover_before = None;
+        if self.last_step_from_inner {
+            // The inner policy proposed this step, so it hears the refusal
+            // and the recipe goes on the way action_not_run treats it:
+            // the recipe does not end and the next turn asks for the same
+            // step again.
+            self.planner_policy.action_refused();
+            let Some(state) = self.state.as_mut() else {
+                return;
+            };
+            state.pending = None;
+            if let Some(previous) = state.last_advance_from.take() {
+                state.next = previous;
+            }
+            return;
+        }
+        // A refused step of the recipe itself is spent: the recipe ends
+        // here, and the planner takes the turns that follow with the
+        // refusal on the ledger.
+        self.state = None;
     }
 }

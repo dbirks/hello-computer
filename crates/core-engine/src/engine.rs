@@ -37,10 +37,12 @@ use crate::{
 };
 use action::perform_action;
 use confirm::{Confirmation, confirm_before_act};
+use control::{Watched, watch};
 use control::{capture_with_controls, push_ledger, wait_until_resumed};
 use look_again::{Recheck, look_again_before_act, looks_again};
 use state::{
-    PolicyOutcome, RunIo, RunState, StepInput, failed, outcome_name, record_frame, status_message,
+    EventRecorder, PolicyOutcome, RunIo, RunState, StepInput, failed, outcome_name, record_frame,
+    status_message,
 };
 
 pub struct Engine {
@@ -261,7 +263,9 @@ impl Engine {
                             reason: BARE_RECIPIENT.into(),
                         });
                         state.tick = state.tick.saturating_add(1);
-                        self.policy.action_not_run();
+                        // The send is refused, not lost: the step is spent
+                        // and the planner takes the next turn.
+                        self.policy.action_refused();
                         continue;
                     }
                     SendCheck::AskUser {
@@ -303,6 +307,12 @@ impl Engine {
                     }
                     Ok(Confirmation::Skipped) => {
                         self.policy.action_not_run();
+                        continue;
+                    }
+                    Ok(Confirmation::Refused) => {
+                        // The user said no: the step is spent and the
+                        // planner takes the next turn.
+                        self.policy.action_refused();
                         continue;
                     }
                     Err(status) => return status,
@@ -365,8 +375,34 @@ impl Engine {
                 && let Some(open) = state.recipient.open()
             {
                 let name = open.to_owned();
-                let keep =
-                    recipient_look::look(decider, io, state.tick, &decision_frame, &name).await;
+                // The look is run the way the policy call is run: commands,
+                // takeovers and the deadline are watched while it waits on
+                // the decider. A user who corrects, pauses, takes over or
+                // cancels ends the turn before the key goes down. The
+                // recorder is passed instead of the `io` so the look future
+                // does not hold it while the watch drives the `io`.
+                let recorder = EventRecorder {
+                    recorder: Arc::clone(&self.recorder),
+                    events: io.events.clone(),
+                };
+                let keep = match watch(
+                    recipient_look::look(decider, &recorder, state.tick, &decision_frame, &name),
+                    commands,
+                    io,
+                    takeover,
+                    &mut state,
+                )
+                .await
+                {
+                    Watched::Done(keep) => keep,
+                    Watched::Cancelled => return SessionStatus::Cancelled,
+                    Watched::Paused | Watched::Corrected => {
+                        // The key never went down, so the step did not run.
+                        self.policy.action_not_run();
+                        continue;
+                    }
+                    Watched::Failed(reason) => return failed(io, reason),
+                };
                 state.recipient.keep_open_on_press(keep);
             }
 

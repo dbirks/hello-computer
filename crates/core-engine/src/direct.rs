@@ -393,6 +393,19 @@ impl Policy for DirectPolicy {
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
         summarize_with_model(&*self.model, lines).await
     }
+
+    fn action_not_run(&mut self) {
+        // The proposed action did not run: drop the repeat-memory
+        // proposal, so an older action that ran cannot confirm it and
+        // count the skipped click as done.
+        self.circles.not_run();
+    }
+
+    fn action_refused(&mut self) {
+        // A refused click never ran either: the proposal is dropped the
+        // same way, so it is not counted as done later.
+        self.circles.not_run();
+    }
 }
 
 /// The one planner request shared by policies that start a fresh prompt.

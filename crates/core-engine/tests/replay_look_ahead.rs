@@ -289,6 +289,38 @@ async fn a_risky_step_in_between_goes_to_the_planner() {
 }
 
 #[tokio::test]
+async fn a_dangerous_fill_in_between_goes_to_the_planner() {
+    // A fill on a target that would be risky as a click is deterministically
+    // risky even without submit: neither the check nor the look-ahead may
+    // skip to it, and the planner takes the turn.
+    let (planner, decider, mut policy) = look_policy(
+        vec![direct_answer("done", "")],
+        vec![decision_with_next(0.0, 0.0, 1.0, Some((0.4, 0.0, 1.0)))],
+        recipe(
+            "same",
+            vec![
+                recipe_step("One", false),
+                fill_step("Place order button", "buy"),
+                recipe_step("Three", false),
+            ],
+        ),
+    );
+    let frame = frame(0);
+    let ledger = Ledger::new();
+    let recorder = FakeRecorder::default();
+    let step = next(
+        &mut policy,
+        context("same", &ledger, &frame, 0, None),
+        &recorder,
+    )
+    .await;
+    assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 1);
+    assert_eq!(escalations(&recorder), vec!["risky_step".to_string()]);
+}
+
+#[tokio::test]
 async fn no_candidate_goes_to_the_planner_with_todays_reason() {
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],

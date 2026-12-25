@@ -12,12 +12,12 @@ use std::{
 
 use agent_types::{
     Action, Answer, Decider, DecisionRequest, DecisionResponse, Key, ModelError, Modifier,
-    SessionCommand, SessionEvent, SessionStatus, TraceEvent, Usage,
+    Recorder, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent, TraceEvent, Usage,
 };
 use async_trait::async_trait;
 use common::*;
 use core_engine::recipient::{is_recipient_look_reason, not_sent_line, not_sent_line_stayed_open};
-use core_engine::{Engine, EngineConfig, Policy, Step};
+use core_engine::{Engine, EngineConfig, Policy, Step, StepContext};
 use tokio::{
     sync::{broadcast, mpsc},
     task::JoinHandle,
@@ -538,4 +538,221 @@ async fn after_removal_a_new_name_and_enter_asks_again() {
     assert_eq!(escalations_with(&recorder, "recipient_look (no list)"), 2);
     assert!(refusal_lines(&recorder).is_empty());
     assert_eq!(escalations_with(&recorder, "bare_recipient"), 0);
+}
+
+// The look must notice the user: commands, takeovers and the deadline are
+// watched while it waits on the decider, and an interrupt ends the turn
+// before the key goes down, the way the policy call is watched.
+
+/// A decider that tells the test it was asked and then never answers, so
+/// the look waits on it until the engine drops the call.
+struct HangingDecider {
+    entered: mpsc::Sender<()>,
+}
+
+#[async_trait]
+impl Decider for HangingDecider {
+    fn name(&self) -> &str {
+        "hanging-decider"
+    }
+
+    async fn decide(&self, _request: DecisionRequest) -> Result<DecisionResponse, ModelError> {
+        let _ = self.entered.send(()).await;
+        std::future::pending().await
+    }
+}
+
+/// Spawns a run whose recipient look hangs on the decider, and waits until
+/// the decider has been asked, so the test can interrupt mid-look.
+fn spawn_hanging_look(
+    backend: Arc<FakeBackend>,
+    recorder: Arc<FakeRecorder>,
+) -> (Spawned, mpsc::Receiver<()>) {
+    let (entered_tx, entered_rx) = mpsc::channel(1);
+    let decider = HangingDecider {
+        entered: entered_tx,
+    };
+    let spawned = spawn(
+        backend,
+        recorder,
+        scripted(vec![
+            fill_step("To field", NAME, false),
+            press_step("enter", "To field"),
+            click("Send button"),
+            done(),
+        ]),
+        true,
+        Some(Arc::new(decider) as Arc<dyn Decider>),
+    );
+    (spawned, entered_rx)
+}
+
+fn enter_pressed(backend: &FakeBackend) -> bool {
+    backend
+        .actions()
+        .iter()
+        .any(|action| matches!(action, Action::Press { combo } if combo.key == Key::Enter))
+}
+
+#[tokio::test]
+async fn a_cancel_during_the_look_does_not_press_the_key() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let (spawned, mut entered_rx) = spawn_hanging_look(backend.clone(), recorder.clone());
+    tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+        .await
+        .expect("the look never reached the decider")
+        .expect("the entered channel closed");
+    spawned.commands.send(SessionCommand::Cancel).await.unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(5), spawned.handle)
+        .await
+        .expect("the run never ended after the cancel")
+        .unwrap();
+    assert!(matches!(status, SessionStatus::Cancelled));
+    assert!(
+        !enter_pressed(&backend),
+        "the key went down despite the cancel"
+    );
+}
+
+#[tokio::test]
+async fn a_pause_during_the_look_ends_the_turn_without_pressing() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let (spawned, mut entered_rx) = spawn_hanging_look(backend.clone(), recorder.clone());
+    tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+        .await
+        .expect("the look never reached the decider")
+        .expect("the entered channel closed");
+    // The pause ends the turn and the run waits; the cancel ends it. The
+    // command channel is first in, so the pause is applied before the
+    // cancel is read.
+    spawned.commands.send(SessionCommand::Pause).await.unwrap();
+    spawned.commands.send(SessionCommand::Cancel).await.unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(5), spawned.handle)
+        .await
+        .expect("the run never ended after the pause and cancel")
+        .unwrap();
+    assert!(matches!(status, SessionStatus::Cancelled));
+    assert!(
+        !enter_pressed(&backend),
+        "the key went down despite the pause"
+    );
+}
+
+#[tokio::test]
+async fn a_correction_during_the_look_does_not_press_the_key() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let (spawned, mut entered_rx) = spawn_hanging_look(backend.clone(), recorder.clone());
+    tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+        .await
+        .expect("the look never reached the decider")
+        .expect("the entered channel closed");
+    spawned
+        .commands
+        .send(SessionCommand::Correct {
+            text: "email the summary instead".into(),
+        })
+        .await
+        .unwrap();
+    // The correction ends the turn before the key; the scripted policy
+    // still holds the send and done steps, so the run finishes.
+    let status = tokio::time::timeout(Duration::from_secs(5), spawned.handle)
+        .await
+        .expect("the run never ended after the correction")
+        .unwrap();
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    assert!(
+        !enter_pressed(&backend),
+        "the key went down despite the correction"
+    );
+}
+
+#[tokio::test]
+async fn a_takeover_during_the_look_does_not_press_the_key() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let (spawned, mut entered_rx) = spawn_hanging_look(backend.clone(), recorder.clone());
+    tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+        .await
+        .expect("the look never reached the decider")
+        .expect("the entered channel closed");
+    // A double escape takes over and cancels the run.
+    backend.send_takeover(TakeoverEvent::DoubleEscape);
+    let status = tokio::time::timeout(Duration::from_secs(5), spawned.handle)
+        .await
+        .expect("the run never ended after the takeover")
+        .unwrap();
+    assert!(matches!(status, SessionStatus::Cancelled));
+    assert!(
+        !enter_pressed(&backend),
+        "the key went down despite the takeover"
+    );
+}
+
+/// A scripted policy that counts how often it hears that a step did not run.
+struct NotRunCounter {
+    inner: ScriptedPolicy,
+    not_run: Arc<Mutex<usize>>,
+}
+
+#[async_trait]
+impl Policy for NotRunCounter {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn system_prompt(&self) -> &str {
+        self.inner.system_prompt()
+    }
+
+    async fn next_step(
+        &mut self,
+        ctx: StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) -> Result<Step, ModelError> {
+        self.inner.next_step(ctx, recorder).await
+    }
+
+    async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
+        self.inner.summarize(lines).await
+    }
+
+    fn action_not_run(&mut self) {
+        *self.not_run.lock().unwrap() += 1;
+    }
+}
+
+#[tokio::test]
+async fn a_pause_during_the_look_tells_the_policy_that_the_step_did_not_run() {
+    // Without this a recipe would go on as if Enter had been pressed.
+    let (entered_tx, mut entered_rx) = mpsc::channel(1);
+    let not_run = Arc::new(Mutex::new(0));
+    let spawned = spawn(
+        Arc::new(FakeBackend::new(0)),
+        Arc::new(FakeRecorder::default()),
+        NotRunCounter {
+            inner: scripted(vec![
+                fill_step("To field", NAME, false),
+                press_step("enter", "To field"),
+                done(),
+            ]),
+            not_run: Arc::clone(&not_run),
+        },
+        true,
+        Some(Arc::new(HangingDecider {
+            entered: entered_tx,
+        }) as Arc<dyn Decider>),
+    );
+    tokio::time::timeout(Duration::from_secs(5), entered_rx.recv())
+        .await
+        .expect("the look never reached the decider");
+    spawned.commands.send(SessionCommand::Pause).await.unwrap();
+    spawned.commands.send(SessionCommand::Cancel).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), spawned.handle)
+        .await
+        .expect("the run never ended")
+        .unwrap();
+    assert_eq!(*not_run.lock().unwrap(), 1);
 }

@@ -20,6 +20,19 @@ pub(crate) async fn next_step(
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
+    // A fill or typing that was interrupted stopped part way: the step is
+    // not finished and the recipe must not treat it as done. When the
+    // recipe's own step was the one interrupted, go back to where the
+    // recipe stood before it and let the planner take the turn, the way it
+    // does after every other planner turn.
+    if policy.state.is_some() && !policy.last_step_from_inner && interrupted_last(&ctx) {
+        if let Some(state) = policy.state.as_mut()
+            && let Some(previous) = state.last_advance_from.take()
+        {
+            state.next = previous;
+        }
+        return fallback(policy, ctx, recorder, "interrupted_fill").await;
+    }
     // A new decision means the turn went on. The engine only calls
     // action_not_run when a step did not run, so an advance that survived
     // to here was carried out and the way back is forgotten. The step of
@@ -127,7 +140,10 @@ pub(crate) async fn next_step(
         .await
     {
         Ok(response) => response,
-        Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
+        Err(error) => {
+            tracing::warn!("the recipe check failed: {error}");
+            return fallback(policy, ctx, recorder, "decider_error").await;
+        }
     };
     recorder.record(&TraceEvent::DeciderTick {
         tick: ctx.tick,
@@ -143,7 +159,10 @@ pub(crate) async fn next_step(
         policy.look_ahead,
     ) {
         Ok(gate) => gate,
-        Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
+        Err(error) => {
+            tracing::warn!("the recipe answer could not be read: {error}");
+            return fallback(policy, ctx, recorder, "decider_error").await;
+        }
     };
     match gate {
         Gate::Go { point } => {
@@ -182,7 +201,10 @@ pub(crate) async fn next_step(
                         return Ok(step);
                     }
                     Ok(None) => {}
-                    Err(_) => return fallback(policy, ctx, recorder, "decider_error").await,
+                    Err(error) => {
+                        tracing::warn!("the look-ahead failed: {error}");
+                        return fallback(policy, ctx, recorder, "decider_error").await;
+                    }
                 }
             }
             fallback(policy, ctx, recorder, &reason).await
@@ -331,6 +353,17 @@ fn refusal_since(pending: &PendingPlannerStep, ctx: &StepContext<'_>) -> bool {
                 || line.starts_with("Typing interrupted")
                 || line.starts_with("Fill interrupted")
         })
+}
+
+/// Whether the most recent ledger line says a fill or typing stopped part
+/// way. `record_turn` writes one of these lines for an interrupted action
+/// and returns right after, so the line is the last word on the action
+/// before this turn. The wording is the exact one the recipient check and
+/// the ledger already use.
+fn interrupted_last(ctx: &StepContext) -> bool {
+    ctx.ledger.lines().last().is_some_and(|line| {
+        line.starts_with("Fill interrupted") || line.starts_with("Typing interrupted")
+    })
 }
 
 fn unmatched(policy: &mut ReplayPolicy) {

@@ -196,6 +196,75 @@ fn the_chip_remove_button_closes_the_name() {
 }
 
 #[test]
+fn the_asked_name_stays_open_until_the_send_runs() {
+    let mut guard = RecipientGuard::default();
+    guard.observe(&typed_action(NAME, false), "To field");
+    // Two refusals, then the user is asked.
+    assert!(matches!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::Refuse { .. }
+    ));
+    assert!(matches!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::Refuse { .. }
+    ));
+    // The ask keeps the name open: it is not dropped while the user decides.
+    assert_eq!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::AskUser {
+            recipient: NAME.into(),
+            stayed_open: false,
+        }
+    );
+    assert_eq!(guard.open(), Some(NAME));
+    // A refusal never runs, so the name stays open with its spent
+    // refusals: the next send asks the user again, and again, and never
+    // runs by itself.
+    assert_eq!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::AskUser {
+            recipient: NAME.into(),
+            stayed_open: false,
+        }
+    );
+    assert_eq!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::AskUser {
+            recipient: NAME.into(),
+            stayed_open: false,
+        }
+    );
+    assert_eq!(guard.open(), Some(NAME));
+}
+
+#[test]
+fn the_approved_send_closes_the_asked_name() {
+    let mut guard = RecipientGuard::default();
+    guard.observe(&typed_action(NAME, false), "To field");
+    assert!(matches!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::Refuse { .. }
+    ));
+    assert!(matches!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::Refuse { .. }
+    ));
+    assert!(matches!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::AskUser { .. }
+    ));
+    // The user said yes and the send ran: the engine observed it, and
+    // the approval resolves the name.
+    guard.observe(&click_action(), "Send button");
+    assert_eq!(guard.open(), None);
+    // The next send runs without the check.
+    assert_eq!(
+        guard.send_check(&click_action(), "Send button"),
+        SendCheck::Run
+    );
+}
+
+#[test]
 fn a_look_for_a_press_that_never_ran_does_not_decide_the_next_one() {
     let mut guard = RecipientGuard::default();
     guard.observe(&typed_action(NAME, false), "To field");

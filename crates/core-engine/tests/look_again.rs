@@ -613,15 +613,18 @@ async fn option_off_runs_the_click_without_looking_again() {
     assert_eq!(ledger_lines(&recorder).len(), 1);
 }
 
-/// Counts how often the engine reports that a returned action did not run.
+/// Counts how often the engine reports that a returned action did not
+/// run, and how often it reports the action was refused.
 struct NotRunPolicy {
     responses: Arc<Mutex<std::collections::VecDeque<Result<Step, ModelError>>>>,
     not_run: Arc<Mutex<usize>>,
+    refused: Arc<Mutex<usize>>,
 }
 
 impl NotRunPolicy {
-    fn new(responses: Vec<Result<Step, String>>) -> (Self, Arc<Mutex<usize>>) {
+    fn new(responses: Vec<Result<Step, String>>) -> (Self, Arc<Mutex<usize>>, Arc<Mutex<usize>>) {
         let not_run = Arc::new(Mutex::new(0));
+        let refused = Arc::new(Mutex::new(0));
         let policy = Self {
             responses: Arc::new(Mutex::new(
                 responses
@@ -630,8 +633,9 @@ impl NotRunPolicy {
                     .collect(),
             )),
             not_run: Arc::clone(&not_run),
+            refused: Arc::clone(&refused),
         };
-        (policy, not_run)
+        (policy, not_run, refused)
     }
 }
 
@@ -662,6 +666,10 @@ impl Policy for NotRunPolicy {
 
     fn action_not_run(&mut self) {
         *self.not_run.lock().unwrap() += 1;
+    }
+
+    fn action_refused(&mut self) {
+        *self.refused.lock().unwrap() += 1;
     }
 }
 
@@ -784,10 +792,10 @@ async fn replay_runs_both_steps_when_look_again_is_off() {
 }
 
 #[tokio::test]
-async fn a_skipped_confirmation_tells_the_policy_the_action_did_not_run() {
+async fn a_refused_confirmation_tells_the_policy_the_step_was_refused() {
     let backend = Arc::new(FakeBackend::new(0));
     backend.set_change_on_action(false);
-    let (policy, not_run) = NotRunPolicy::new(vec![Ok(click("Send button")), Ok(done())]);
+    let (policy, not_run, refused) = NotRunPolicy::new(vec![Ok(click("Send button")), Ok(done())]);
     let recorder = Arc::new(FakeRecorder::default());
     let (handle, commands, mut events) = spawn_run(
         backend.clone(),
@@ -804,10 +812,12 @@ async fn a_skipped_confirmation_tells_the_policy_the_action_did_not_run() {
         .await
         .unwrap();
     assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
-    // The refused click never ran, and the engine told the policy its
-    // action did not run.
+    // The refused click never ran, and the engine told the policy the
+    // step was refused, not skipped: a refusal is spent and the policy
+    // must not propose it again.
     assert!(backend.actions().is_empty());
-    assert_eq!(*not_run.lock().unwrap(), 1);
+    assert_eq!(*refused.lock().unwrap(), 1);
+    assert_eq!(*not_run.lock().unwrap(), 0);
     assert!(
         ledger_lines(&recorder)
             .iter()

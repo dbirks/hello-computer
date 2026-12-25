@@ -285,3 +285,81 @@ async fn two_refusals_then_the_user_is_asked() {
         Some(Action::Click { .. })
     ));
 }
+
+#[tokio::test]
+async fn the_approved_send_closes_the_name_and_later_sends_run() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![
+        Ok(fill_step("To field", NAME, false)),
+        Ok(click("Send button")),
+        Ok(click("Send button")),
+        Ok(click("Send button")),
+        Ok(click("Send button")),
+        Ok(done()),
+    ]);
+    let mut spawned = spawn(backend.clone(), recorder.clone(), policy, true);
+    // Two refusals, then the user is asked once and says yes.
+    let question = awaiting_confirmation(&mut spawned.events).await;
+    assert!(question.contains("is only a name"), "{question}");
+    spawned
+        .commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    // The approval closed the name: the last send still goes through the
+    // confirmation, because a "Send button" click is risky on its own
+    // words, but its question is the plain one. Had the name stayed
+    // open, the last send would have carried the recipient line again.
+    let question = awaiting_confirmation(&mut spawned.events).await;
+    assert!(!question.contains("is only a name"), "{question}");
+    spawned
+        .commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    let status = finish(spawned.handle).await;
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    // The approved send ran, and with it the last one: the fill's click
+    // plus the two sends.
+    assert_eq!(clicks(&backend), 3);
+    assert_eq!(refusal_lines(&recorder).len(), 2);
+}
+
+#[tokio::test]
+async fn a_refused_send_stays_open_and_the_next_send_asks_again() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![
+        Ok(fill_step("To field", NAME, false)),
+        Ok(click("Send button")),
+        Ok(click("Send button")),
+        Ok(click("Send button")),
+        Ok(click("Send button")),
+        Ok(done()),
+    ]);
+    let mut spawned = spawn(backend.clone(), recorder.clone(), policy, true);
+    // Two refusals, then the user is asked and says no.
+    let question = awaiting_confirmation(&mut spawned.events).await;
+    assert!(question.contains("is only a name"), "{question}");
+    spawned
+        .commands
+        .send(SessionCommand::Confirm { approved: false })
+        .await
+        .unwrap();
+    // The refusal left the name open: the next send asks the user again
+    // instead of running by itself.
+    let question = awaiting_confirmation(&mut spawned.events).await;
+    assert!(question.contains("is only a name"), "{question}");
+    spawned
+        .commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    let status = finish(spawned.handle).await;
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    // Of the four sends only the last ran, after the approval; the fill's
+    // click is the other one.
+    assert_eq!(clicks(&backend), 2);
+    assert_eq!(refusal_lines(&recorder).len(), 2);
+}

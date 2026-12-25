@@ -2,14 +2,11 @@
 
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
 use anyhow::Result;
 use core_engine::replay::Recipe;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 
 /// The one warning a recipe always carries, because it keeps every text
 /// the agent typed.
@@ -67,14 +64,10 @@ fn default_out(goal: &str) -> PathBuf {
 }
 
 /// Writes `text` to `path`, refusing a file that already exists and keeping
-/// the new file readable only by its owner on Unix.
+/// the new file readable only by its owner on Unix. The writer itself is
+/// shared with `bench recipe`.
 fn write_new(path: &Path, text: &str) -> Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    // A recipe keeps every typed text; only the owner may read it.
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options.open(path).map_err(|error| {
+    core_engine::replay::recipe::write_new(path, text.as_bytes()).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             anyhow::anyhow!(
                 "{} already exists; a recipe is never overwritten. Pass another file with --out.",
@@ -83,10 +76,7 @@ fn write_new(path: &Path, text: &str) -> Result<()> {
         } else {
             anyhow::anyhow!("could not write {}: {error}", path.display())
         }
-    })?;
-    file.write_all(text.as_bytes())
-        .map_err(|error| anyhow::anyhow!("could not write {}: {error}", path.display()))?;
-    Ok(())
+    })
 }
 
 /// A short file name from the goal: lowercase ASCII letters, digits and
