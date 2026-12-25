@@ -1298,3 +1298,24 @@ Build 521f3a9, 40 pictures, four sides at the same time. In the first minutes th
 **The robust set of the first round (04:10), 36 runs a side:** `growing` 35, with "repeat once" 34 (6.5% longer), the chain 35 (26% shorter than `growing`), with the new handover 36 (25% shorter). Both changes stay within their limit of 2 fewer. The chain has now run three rounds on this set: 106 of 108 against 106 of 108 for `growing`.
 
 **Trial of E47 on known tasks (04:22).** The 8 siblings, build 521f3a9: two first runs by `growing`, the shortest passed one becomes the recipe by code, then the chain and `growing` beside each other, 24 runs a side. 7 of 8 tasks got a recipe. The chain passed 22, `growing` 23, and the chain is **29.7% shorter** (other tasks like these: 2 to 44%). With the recipe of a *similar* task the same 8 tasks were 8% shorter. So what counts is the task's own recipe, and it does not need a hand-picked run. The script never prints a task name, so it is ready for the unseen tasks.
+
+## 80. Two gaps in saved recipes (E49) and trying to break the chain (E50): rules (25 December 2026, 04:31)
+
+**Found while making recipes for the desktop tasks:**
+
+1. **A third of the passed desktop runs (64 of 187) could not become a recipe,** and 2% of the web runs (32 of 1,525). When Mistral presses a key or scrolls without naming a target, the whole recipe was refused.
+2. **Typing at the cursor (E30) would have been repeated as "click into a field and type".** In a document the text would land in the wrong place. No run has done this so far, because no recipe has been used on the desktop yet.
+
+**E49:** such steps are saved as they are. Valen has nothing to check on them, so Mistral always does them; after that the recipe goes on. This is a repair, not a design, so its rule is simple: all checks pass, every passed desktop run can be saved, and E50 is met on the desktop.
+
+**E50, rule before the run.** The chain in its final form beside `growing`, at the same time, on what could break it:
+
+| Test | Runs a side | Broken if |
+|---|---:|---|
+| **Wrong recipes:** half get the recipe of another task in the same program, half one from another program | 48 | more than 2 fewer passes, or more than 10% longer |
+| **The user changes the task in the middle,** 6 tasks | 24 | more than 2 fewer |
+| **Desktop programs** (text editor, file manager), 8 tasks | 24 | more than 2 fewer |
+| **A bar slides in late,** 8 tasks | 24 | more than 2 fewer |
+| **Long tasks,** 25 to 60 steps, 6 tasks | 18 | more than 2 fewer |
+
+Over all of them no more than 2 extra wrong "done". The recipes come from the *first* passed run of each task in the records, not the best one. 3 tasks have no usable passed run; there the chain is just `growing`.
