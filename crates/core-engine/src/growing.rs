@@ -39,10 +39,11 @@ const MAX_RETAINED_TURNS: usize = 60;
 const PICTURES_REMOVED_PREFIX: &str = "pictures_removed";
 
 /// The two sentences a request with a recipe handover carries around the
-/// extra picture: what the handover is, and what the model must not do
-/// because the page shows no confirmation. Exact wording, tested.
-const HANDOVER_BEFORE_TEXT: &str = "The last steps came from a saved recipe of a run that finished such a task. Every target was checked on the screen before the step was carried out. The screen just before the last step:";
-const HANDOVER_AFTER_TEXT: &str = "The screen now, after that step, follows below. Do not repeat a step only because the page shows no confirmation.";
+/// extra picture: what the handover is, and what the model must do about
+/// the step — check the two pictures and repeat the step only when it did
+/// not take effect. Exact wording, tested.
+const HANDOVER_BEFORE_TEXT: &str = "The last steps came from a saved recipe of a run that finished such a task. Nobody has checked yet whether the last one took effect. The screen just before it:";
+const HANDOVER_AFTER_TEXT: &str = "The screen now, after that step, follows below. Compare the two, also small things such as a count. If the step took effect, do not do it again. If it did not, do it again.";
 
 pub struct GrowingPolicy {
     model: Arc<dyn ChatModel>,
@@ -75,8 +76,12 @@ pub struct GrowingPolicy {
     /// instructions carry the one-step-typing sentence at the end of the
     /// "type" line. Off, the prompt stays exactly as before.
     one_step_typing: bool,
+    /// Whether the retry-once option is on. With it on, the planner
+    /// instructions replace the "did not work, try a different way" line
+    /// with the retry-once line. Off, the prompt stays exactly as before.
+    retry_once: bool,
     /// The system prompt the first request of a conversation carries: the
-    /// base instructions, or the variant the two options build together.
+    /// base instructions, or the variant the three options build together.
     /// Later requests keep it by retaining the conversation.
     system_prompt: String,
     /// The Valen aim check; off unless `[engine] valen_aim` is on and a
@@ -124,6 +129,7 @@ impl GrowingPolicy {
             restart: false,
             type_at_cursor: false,
             one_step_typing: false,
+            retry_once: false,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
             aim: aim::Aim::default(),
             senior: None,
@@ -157,11 +163,26 @@ impl GrowingPolicy {
         self
     }
 
-    /// Recomputes the system prompt from both options, so the two builders
-    /// can run in any order and every request carries the prompt the config
-    /// asks for.
+    /// Turns the retry-once option on or off. The engine reads `[engine]
+    /// retry_once` for this; the hosts wire it where they build the policy.
+    /// With it on, the planner instructions replace the "did not work, try
+    /// a different way" line with the retry-once line: one repeat when an
+    /// action had no effect, then a different way, and a check first before
+    /// anything that sends, orders or pays. Off, the prompt stays
+    /// byte-for-byte as before.
+    #[must_use]
+    pub fn with_retry_once(mut self, enabled: bool) -> Self {
+        self.retry_once = enabled;
+        self.refresh_system_prompt();
+        self
+    }
+
+    /// Recomputes the system prompt from all three options, so the three
+    /// builders can run in any order and every request carries the prompt
+    /// the config asks for.
     fn refresh_system_prompt(&mut self) {
-        self.system_prompt = direct::system_prompt(self.type_at_cursor, self.one_step_typing);
+        self.system_prompt =
+            direct::system_prompt(self.type_at_cursor, self.one_step_typing, self.retry_once);
     }
 
     /// Turns the picture dropping on or off. The engine reads `[engine]

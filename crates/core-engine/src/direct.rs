@@ -58,22 +58,40 @@ pub const TYPE_AT_CURSOR_TEXT: &str = r#"To type at the cursor, or over text you
 pub const ONE_STEP_TYPING_TEXT: &str =
     " It clicks the field itself, so never click a text field first just to type in it.";
 
+/// The line the planner instructions carry for an action that did not
+/// work: the instruction tells the planner to try a different way instead
+/// of repeating the action. It is the single source of that wording; the
+/// `retry_once` option replaces it with [`RETRY_ONCE_LINE`], so the base
+/// instructions are never duplicated.
+pub const DID_NOT_WORK_LINE: &str =
+    "- If an action did not work, try a different way instead of repeating it.";
+
+/// The line the retry-once option replaces [`DID_NOT_WORK_LINE`] with, word
+/// for word: one repeat when an action had no effect, then a different
+/// way, and a check first before anything that sends, orders or pays. It
+/// is the single source of that wording: [`system_prompt`] swaps it in for
+/// the old line, so the base instructions are never duplicated and the
+/// prompt variants cannot drift apart.
+pub const RETRY_ONCE_LINE: &str = "- If an action had no effect, do it once more: a click can get lost. If it fails twice, try a different way. Before you repeat something that sends, orders or pays, check whether it went through.";
+
 /// The start of the "type" instruction line; the one-step-typing sentence
 /// ends that line, and the type-at-cursor paragraph is inserted directly
 /// after it. The fixed instructions always carry the anchor.
 const TYPE_LINE_ANCHOR: &str = "- \"type\" fills a text field";
 
-/// Builds the planner system prompt for the two engine options. With both
+/// Builds the planner system prompt for the three engine options. With all
 /// off the result is [`SYSTEM_PROMPT`] byte for byte. With `one_step_typing`
 /// on, [`ONE_STEP_TYPING_TEXT`] is appended to the end of the "type" line.
 /// With `type_at_cursor` on, [`TYPE_AT_CURSOR_TEXT`] follows as its own
 /// paragraph right after that line, so the two options compose: the
 /// sentence stays at the end of the "type" line and the paragraph follows
-/// after it. Built from the single sources at call time, so the option-off
-/// prompt stays byte-identical to [`SYSTEM_PROMPT`] and the option-on
-/// prompts can never drift from the base text.
+/// after it. With `retry_once` on, [`DID_NOT_WORK_LINE`] is replaced by
+/// [`RETRY_ONCE_LINE`] and nothing else changes, so all three options
+/// compose in any order. Built from the single sources at call time, so the
+/// option-off prompt stays byte-identical to [`SYSTEM_PROMPT`] and the
+/// option-on prompts can never drift from the base text.
 #[must_use]
-pub fn system_prompt(type_at_cursor: bool, one_step_typing: bool) -> String {
+pub fn system_prompt(type_at_cursor: bool, one_step_typing: bool, retry_once: bool) -> String {
     let base = SYSTEM_PROMPT;
     let Some(start) = base.find(TYPE_LINE_ANCHOR) else {
         // The anchor is part of the fixed instructions. If a future edit ever
@@ -100,16 +118,23 @@ pub fn system_prompt(type_at_cursor: bool, one_step_typing: bool) -> String {
         prompt.push_str(TYPE_AT_CURSOR_TEXT);
     }
     prompt.push_str(&base[line_end..]);
+    if retry_once {
+        // The old line is part of the fixed instructions and stands
+        // exactly once; if a future edit ever removes it, keep the prompt
+        // rather than panic.
+        return prompt.replace(DID_NOT_WORK_LINE, RETRY_ONCE_LINE);
+    }
     prompt
 }
 
 /// The system prompt with the type-at-cursor paragraph: [`SYSTEM_PROMPT`] with
 /// [`TYPE_AT_CURSOR_TEXT`] inserted right after the "type" line. Kept under
 /// its own name for the hosts and the linter; it is [`system_prompt`] with
-/// one_step_typing off. A test pins the result to this exact wording.
+/// one_step_typing and retry_once off. A test pins the result to this exact
+/// wording.
 #[must_use]
 pub fn type_at_cursor_system_prompt() -> String {
-    system_prompt(true, false)
+    system_prompt(true, false, false)
 }
 
 /// Scroll notches a scroll action uses when the model gives no usable amount:
@@ -150,8 +175,16 @@ pub struct DirectPolicy {
     /// hosts wire it where they build the policy. Off, the prompt stays
     /// exactly as before.
     one_step_typing: bool,
+    /// Whether the retry-once option is on. With it on, the planner
+    /// instructions replace the "did not work, try a different way" line
+    /// with the retry-once line: one repeat when an action had no effect,
+    /// then a different way, and a check first before anything that sends,
+    /// orders or pays. The engine reads `[engine] retry_once` for this; the
+    /// hosts wire it where they build the policy. Off, the prompt stays
+    /// exactly as before.
+    retry_once: bool,
     /// The system prompt this policy sends: [`SYSTEM_PROMPT`], or the variant
-    /// the two options build together. Set where the options are wired, so
+    /// the three options build together. Set where the options are wired, so
     /// every request carries one prompt.
     system_prompt: String,
 }
@@ -175,6 +208,7 @@ impl DirectPolicy {
             aim: aim::Aim::default(),
             type_at_cursor: false,
             one_step_typing: false,
+            retry_once: false,
             system_prompt: SYSTEM_PROMPT.to_owned(),
         }
     }
@@ -224,11 +258,26 @@ impl DirectPolicy {
         self
     }
 
-    /// Recomputes the system prompt from both options, so the two builders
-    /// can run in any order and every request carries the prompt the config
-    /// asks for.
+    /// Turns the retry-once option on or off. The engine reads `[engine]
+    /// retry_once` for this; the hosts wire it where they build the policy.
+    /// With it on, the planner instructions replace the "did not work, try
+    /// a different way" line with the retry-once line: one repeat when an
+    /// action had no effect, then a different way, and a check first before
+    /// anything that sends, orders or pays. Off, the prompt stays
+    /// byte-for-byte as before.
+    #[must_use]
+    pub fn with_retry_once(mut self, enabled: bool) -> Self {
+        self.retry_once = enabled;
+        self.refresh_system_prompt();
+        self
+    }
+
+    /// Recomputes the system prompt from all three options, so the three
+    /// builders can run in any order and every request carries the prompt
+    /// the config asks for.
     fn refresh_system_prompt(&mut self) {
-        self.system_prompt = system_prompt(self.type_at_cursor, self.one_step_typing);
+        self.system_prompt =
+            system_prompt(self.type_at_cursor, self.one_step_typing, self.retry_once);
     }
 
     /// Whether the ledger contains a correction not seen by this policy.
@@ -1350,14 +1399,17 @@ mod tests {
 
     #[test]
     fn both_options_off_is_the_base_prompt_byte_for_byte() {
-        assert_eq!(system_prompt(false, false), SYSTEM_PROMPT);
+        assert_eq!(system_prompt(false, false, false), SYSTEM_PROMPT);
         // The old single-option name still builds the type-at-cursor variant.
-        assert_eq!(type_at_cursor_system_prompt(), system_prompt(true, false));
+        assert_eq!(
+            type_at_cursor_system_prompt(),
+            system_prompt(true, false, false)
+        );
     }
 
     #[test]
     fn the_one_step_typing_variant_is_the_base_plus_one_sentence() {
-        let variant = system_prompt(false, true);
+        let variant = system_prompt(false, true, false);
         assert!(variant.contains(ONE_STEP_TYPING_TEXT));
         // Removing the sentence gives the base prompt back exactly, so the
         // variant is the base and nothing else; the two prompts can never
@@ -1374,7 +1426,7 @@ mod tests {
 
     #[test]
     fn both_options_keep_the_sentence_on_the_type_line_and_the_paragraph_after() {
-        let prompt = system_prompt(true, true);
+        let prompt = system_prompt(true, true, false);
         let line = prompt
             .lines()
             .find(|line| line.starts_with(TYPE_LINE_ANCHOR))
@@ -1387,6 +1439,43 @@ mod tests {
         // base prompt back exactly, so the combination cannot drift apart.
         assert_eq!(
             prompt
+                .replace(&format!("\n{TYPE_AT_CURSOR_TEXT}"), "")
+                .replace(ONE_STEP_TYPING_TEXT, ""),
+            SYSTEM_PROMPT
+        );
+    }
+
+    #[test]
+    fn the_retry_once_variant_replaces_one_line_and_keeps_the_rest() {
+        let variant = system_prompt(false, false, true);
+        assert!(variant.contains(RETRY_ONCE_LINE));
+        assert!(!variant.contains(DID_NOT_WORK_LINE));
+        // Swapping the new line back for the old one gives the base prompt
+        // back exactly, so the variant is the base and nothing else.
+        assert_eq!(
+            variant.replace(RETRY_ONCE_LINE, DID_NOT_WORK_LINE),
+            SYSTEM_PROMPT
+        );
+        // The new line stands exactly once.
+        assert_eq!(variant.matches(RETRY_ONCE_LINE).count(), 1);
+    }
+
+    #[test]
+    fn retry_once_composes_with_the_two_typing_options() {
+        let prompt = system_prompt(true, true, true);
+        // The typing options keep their own effects...
+        let line = prompt
+            .lines()
+            .find(|line| line.starts_with(TYPE_LINE_ANCHOR))
+            .unwrap();
+        assert!(line.ends_with(ONE_STEP_TYPING_TEXT));
+        assert!(prompt.contains(&format!("{ONE_STEP_TYPING_TEXT}\n{TYPE_AT_CURSOR_TEXT}")));
+        // ...and the retry-once line replaced the old one.
+        assert!(prompt.contains(RETRY_ONCE_LINE));
+        assert!(!prompt.contains(DID_NOT_WORK_LINE));
+        assert_eq!(
+            prompt
+                .replace(RETRY_ONCE_LINE, DID_NOT_WORK_LINE)
                 .replace(&format!("\n{TYPE_AT_CURSOR_TEXT}"), "")
                 .replace(ONE_STEP_TYPING_TEXT, ""),
             SYSTEM_PROMPT

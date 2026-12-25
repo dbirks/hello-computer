@@ -346,7 +346,8 @@ fn build_policy_for_scenario(
                     .with_refuse_repeats(config.engine.refuse_repeats)
                     .with_valen_aim(aim, config.engine.valen_aim)
                     .with_type_at_cursor(config.engine.type_at_cursor)
-                    .with_one_step_typing(config.engine.one_step_typing),
+                    .with_one_step_typing(config.engine.one_step_typing)
+                    .with_retry_once(config.engine.retry_once),
             ))
         }
         EnginePolicy::Growing => Ok(Box::new(growing_policy(planner, config)?)),
@@ -405,6 +406,7 @@ fn growing_policy(planner: &Arc<dyn ChatModel>, config: &Config) -> Result<Growi
             .with_keep_images(config.engine.keep_images)
             .with_type_at_cursor(config.engine.type_at_cursor)
             .with_one_step_typing(config.engine.one_step_typing)
+            .with_retry_once(config.engine.retry_once)
             .with_valen_aim(aim, config.engine.valen_aim)
             .with_senior(senior),
     )

@@ -116,12 +116,12 @@ fn the_one_step_typing_option_wires_into_the_direct_and_growing_prompts() {
     let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
     assert_eq!(
         built.system_prompt(),
-        core_engine::direct::system_prompt(false, true)
+        core_engine::direct::system_prompt(false, true, false)
     );
     let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
     assert_eq!(
         built.system_prompt(),
-        core_engine::direct::system_prompt(false, true)
+        core_engine::direct::system_prompt(false, true, false)
     );
     let line = built
         .system_prompt()
@@ -129,6 +129,19 @@ fn the_one_step_typing_option_wires_into_the_direct_and_growing_prompts() {
         .find(|line| line.starts_with("- \"type\" fills a text field"))
         .unwrap();
     assert!(line.ends_with(core_engine::direct::ONE_STEP_TYPING_TEXT));
+    // The retry-once option wires into both policies the same way.
+    config.engine.one_step_typing = false;
+    config.engine.retry_once = true;
+    let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
+    assert_eq!(
+        built.system_prompt(),
+        core_engine::direct::system_prompt(false, false, true)
+    );
+    let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(
+        built.system_prompt(),
+        core_engine::direct::system_prompt(false, false, true)
+    );
 }
 
 /// Builds each `ModelError` variant, formats it the way the engine does

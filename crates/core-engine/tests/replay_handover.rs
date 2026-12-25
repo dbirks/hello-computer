@@ -13,8 +13,8 @@ use image::RgbImage;
 use replay_support::*;
 
 /// The two sentences a handover request carries, exact as in `growing.rs`.
-const HANDOVER_BEFORE: &str = "The last steps came from a saved recipe of a run that finished such a task. Every target was checked on the screen before the step was carried out. The screen just before the last step:";
-const HANDOVER_AFTER: &str = "The screen now, after that step, follows below. Do not repeat a step only because the page shows no confirmation.";
+const HANDOVER_BEFORE: &str = "The last steps came from a saved recipe of a run that finished such a task. Nobody has checked yet whether the last one took effect. The screen just before it:";
+const HANDOVER_AFTER: &str = "The screen now, after that step, follows below. Compare the two, also small things such as a count. If the step took effect, do not do it again. If it did not, do it again.";
 
 /// One line of the ledger per recipe step, the way the engine records them.
 fn did(step: &str) -> String {

@@ -127,7 +127,8 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                     .with_refuse_repeats(config.engine.refuse_repeats)
                     .with_valen_aim(aim, config.engine.valen_aim)
                     .with_type_at_cursor(config.engine.type_at_cursor)
-                    .with_one_step_typing(config.engine.one_step_typing),
+                    .with_one_step_typing(config.engine.one_step_typing)
+                    .with_retry_once(config.engine.retry_once),
             ))
         }
         EnginePolicy::Growing => Ok(Box::new(growing_policy(planner, config)?)),
@@ -228,6 +229,7 @@ fn growing_policy(planner: Arc<dyn ChatModel>, config: &Config) -> Result<Growin
         .with_keep_images(config.engine.keep_images)
         .with_type_at_cursor(config.engine.type_at_cursor)
         .with_one_step_typing(config.engine.one_step_typing)
+        .with_retry_once(config.engine.retry_once)
         .with_valen_aim(aim, config.engine.valen_aim)
         .with_senior(senior))
 }
@@ -548,7 +550,7 @@ mod tests {
         let built = build_policy(&config).unwrap();
         assert_eq!(
             built.system_prompt(),
-            core_engine::direct::system_prompt(false, true)
+            core_engine::direct::system_prompt(false, true, false)
         );
         let line = built
             .system_prompt()
@@ -561,7 +563,22 @@ mod tests {
         let built = build_policy(&config).unwrap();
         assert_eq!(
             built.system_prompt(),
-            core_engine::direct::system_prompt(false, true)
+            core_engine::direct::system_prompt(false, true, false)
+        );
+        // The retry-once option wires into both policies the same way.
+        config.engine.one_step_typing = false;
+        config.engine.retry_once = true;
+        config.engine.policy = EnginePolicy::Direct;
+        let built = build_policy(&config).unwrap();
+        assert_eq!(
+            built.system_prompt(),
+            core_engine::direct::system_prompt(false, false, true)
+        );
+        config.engine.policy = EnginePolicy::Growing;
+        let built = build_policy(&config).unwrap();
+        assert_eq!(
+            built.system_prompt(),
+            core_engine::direct::system_prompt(false, false, true)
         );
     }
 }

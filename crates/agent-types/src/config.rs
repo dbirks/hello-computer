@@ -269,6 +269,14 @@ pub struct EngineConfig {
     /// just to type in it. ENGINE_ONE_STEP_TYPING sets this too. Off by
     /// default; with it off every request is byte-for-byte as before.
     pub one_step_typing: bool,
+    /// When true, the direct and growing policies replace the planner
+    /// instruction line about an action that did not work with the
+    /// retry-once line: do the action once more when it had no effect, a
+    /// click can get lost; after a second failure try a different way; and
+    /// check whether something that sends, orders or pays went through
+    /// before repeating it. ENGINE_RETRY_ONCE sets this too. Off by
+    /// default; with it off every request is byte-for-byte as before.
+    pub retry_once: bool,
     /// The model name the senior takes the decisive turns with: a second
     /// client built from the same `[planner]` config with only the model
     /// name replaced. Empty — the default — turns the senior off, and the
@@ -303,6 +311,7 @@ impl Default for EngineConfig {
             valen_aim: false,
             type_at_cursor: false,
             one_step_typing: false,
+            retry_once: false,
             senior_model: String::new(),
             effort: Effort::Low,
         }
@@ -415,6 +424,12 @@ impl Config {
                 value,
             })?;
         }
+        if let Some(value) = get("ENGINE_RETRY_ONCE") {
+            self.engine.retry_once = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_RETRY_ONCE",
+                value,
+            })?;
+        }
         set("ENGINE_SENIOR_MODEL", &mut self.engine.senior_model);
         if let Some(value) = get("ENGINE_REFUSE_REPEATS") {
             self.engine.refuse_repeats = value.parse().map_err(|_| ConfigError::Env {
@@ -513,6 +528,7 @@ mod tests {
                 "ENGINE_LOOK_AGAIN" => Some("true".into()),
                 "ENGINE_TYPE_AT_CURSOR" => Some("true".into()),
                 "ENGINE_ONE_STEP_TYPING" => Some("true".into()),
+                "ENGINE_RETRY_ONCE" => Some("true".into()),
                 "ENGINE_KEEP_IMAGES" => Some("3".into()),
                 _ => None,
             })
@@ -528,6 +544,7 @@ mod tests {
         assert!(config.engine.look_again);
         assert!(config.engine.type_at_cursor);
         assert!(config.engine.one_step_typing);
+        assert!(config.engine.retry_once);
         assert_eq!(config.engine.keep_images, 3);
     }
 
@@ -686,6 +703,27 @@ mod tests {
             format!("{error}").contains("ENGINE_ONE_STEP_TYPING"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn retry_once_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.retry_once);
+        let on: EngineConfig = toml::from_str("retry_once = true").unwrap();
+        assert!(on.retry_once);
+    }
+
+    #[test]
+    fn retry_once_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_RETRY_ONCE").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.retry_once);
+        let error = Config::default()
+            .apply_env(|name| (name == "ENGINE_RETRY_ONCE").then(|| "maybe".to_owned()))
+            .unwrap_err();
+        assert!(format!("{error}").contains("ENGINE_RETRY_ONCE"), "{error}");
     }
 
     #[test]
