@@ -3,7 +3,7 @@
 // message is open) lives in location.hash so Back works. Search text, hover,
 // checkboxes and the compose window stay page-only.
 
-import { createLateBarTracker } from "./app.mjs";
+import { createLateBarTracker, showsSearchResults } from "./app.mjs";
 import { initCompose, openCompose, closeCompose } from "./compose.js";
 import { confirmDialog, whatNewDialog, toast } from "./dialogs.js";
 import { FOLDER_NAMES, esc, formatDate } from "./format.js";
@@ -126,8 +126,8 @@ function render() {
   renderFolders();
   const r = route();
   const query = search.trim();
-  if (query) {
-    if (r.kind === "folder") lastFolder = r.folder;
+  if (showsSearchResults(r, query)) {
+    lastFolder = r.folder;
     viewEl.innerHTML = listHtml(state, null, query, checked);
   } else if (r.kind === "message") {
     const m = state.messages.find((x) => x.id === r.id);
@@ -289,6 +289,15 @@ async function onViewClick(e) {
 function init() {
   $("search-input").addEventListener("input", (e) => {
     search = e.target.value;
+    // Typing in the search box leaves an opened message and shows the results.
+    if (route().kind !== "folder") location.hash = `#/${lastFolder}`;
+    else render();
+  });
+  // A click on a folder ends the search, also when that folder is already open.
+  $("folders").addEventListener("click", (e) => {
+    if (!e.target.closest("[data-folder]") || search === "") return;
+    search = "";
+    $("search-input").value = "";
     render();
   });
   $("compose-button").addEventListener("click", () => openCompose(null));

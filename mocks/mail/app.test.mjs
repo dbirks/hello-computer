@@ -1,7 +1,7 @@
 // Tests for the mail mock's pure logic: run with `node --test mocks/mail/app.test.mjs`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLateBarTracker, initialState, LATE_BAR_DELAY_MS, reduce, view } from "./app.mjs";
+import { createLateBarTracker, initialState, LATE_BAR_DELAY_MS, reduce, showsSearchResults, view } from "./app.mjs";
 import { listHtml } from "./views.js";
 
 const REQUIRED_CONTACTS = [
@@ -447,4 +447,11 @@ test("a dropped dismissal still closes the dialog it would close", () => {
   // With the option off the same dismissal is a normal action.
   const plain = initialState({ popup: true });
   assert.equal(reduce(plain, { type: "dismiss_popup" }).popup, false);
+});
+
+test("a message opened from the search results is shown, not the results", () => {
+  assert.equal(showsSearchResults({ kind: "folder", folder: "inbox" }, "riley"), true);
+  assert.equal(showsSearchResults({ kind: "folder", folder: "inbox" }, "  "), false);
+  assert.equal(showsSearchResults({ kind: "message", id: "m9" }, "riley"), false);
+  assert.equal(showsSearchResults({ kind: "sent", id: 0 }, "riley"), false);
 });

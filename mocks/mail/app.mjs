@@ -303,3 +303,9 @@ export function view(state) {
     barsShown: state.barsShown,
   };
 }
+
+/** Whether the page shows search results: only a folder view does. An opened message always wins over the
+ *  text in the search box, so a click on a result opens it and Back returns to the results. */
+export function showsSearchResults(route, query) {
+  return route.kind === "folder" && query.trim() !== "";
+}
