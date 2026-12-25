@@ -1416,3 +1416,26 @@ One sentence in the instructions: "It clicks the field itself, so never click a 
 **What this does not show.** 4% of the screen is generous, and small text in desktop programs is harder to read than our web pages. So it goes into whole tasks.
 
 **E15b, rule before the first run.** `growing` with 40 pictures at full size, three quarters and half (every picture of a run has the same size, so the cache keeps working), at the same time, build b628f63. Siblings and regression with 3 repeats (72 runs a side) and the desktop programs with 3 repeats (24 a side). **A size is kept when** it passes no more than 2 of 72 fewer and no more than 2 of 24 fewer on the desktop, and is at least 5% shorter on the 72. If both sizes meet it, the larger one wins unless half is at least another 5% shorter. A second set comes with E39. Valen keeps getting full-size pictures.
+
+## 86. The small model decides, Valen aims, the conversation grows (E36): not kept (25 December 2026, 08:00)
+
+Rule of section 58. Three sides at the same time, siblings and regression, 72 runs a side, build d955909, 07:00 to 07:42; then two sides one run at a time.
+
+| | Asked | Mistral, growing | Qwen4, growing | Qwen4 + Valen's aim, growing |
+|---|---|---:|---:|---:|
+| Passed of 72 | no more than 2 fewer | 68 | 61 | **65** |
+| Time on tasks both pass | at least 10% shorter | | 54% longer | **65% longer** (other tasks 41 to 99%) |
+| One run at a time, passed | | 20 of 23 | | 23 of 24 |
+| One run at a time, time | at least 10% shorter | | | **57% longer** (other tasks 5 to 158%) |
+| Median call | | 1.6 s | 2.3 s | 2.4 s |
+
+**Not kept.** The passes miss by one, the time by a lot.
+
+**Why it is slower, when a call to Qwen4 was twice as fast yesterday.** Two causes, from the calls themselves:
+
+- **The servers.** The very first call of a run is the same request as yesterday. Qwen4 took 1.49 s for it yesterday and 1.90 s today. Mistral took 1.14 s today; yesterday its calls took around 3.3 s. Which model is faster depends on who else is using them.
+- **The conversation.** Later in a run Qwen4 has to read about 3,250 new tokens a call and Mistral 1,460, for the same conversation. The cache does less for Qwen4 (57 to 63% against 86%), so its calls grow from 1.9 to 2.8 s.
+
+**The failed runs were read** (7 with Valen's aim). In 15 of 72 runs Qwen4 writes a position such as "(619, 722" where the instructions ask for the name of the target. Valen then has nothing to look for, and Qwen4's own point is used. Once it starts, it keeps doing so, because it sees its own earlier answers. Those runs pass 10 of 15, the others **55 of 57**. This is not a fault in our code: the check notices it and leaves the point alone. The other failures are the known ones (a made-up address, the "most read" stories after a change of mind).
+
+**What that means.** With the target always named, the small model would probably pass as often as Mistral. The answer format could force it ("must start with a letter"). That is E36b, and it is only worth running when Qwen4's calls are clearly faster than Mistral's again: **it starts only if** the first call of a run is at least 25% shorter with Qwen4 than with Mistral in two samples at least three hours apart. The rule for E36 then applies to it.
