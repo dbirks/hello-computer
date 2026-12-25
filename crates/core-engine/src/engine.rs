@@ -187,6 +187,14 @@ impl Engine {
             {
                 PolicyOutcome::Step(step) => step,
                 PolicyOutcome::Paused => continue,
+                PolicyOutcome::NoAction => {
+                    // Two unreadable answers: decide.rs wrote the ledger
+                    // line and counted the turn. Like a skipped
+                    // confirmation, the policy hears the step never ran
+                    // and the next turn starts with a fresh picture.
+                    self.policy.action_not_run();
+                    continue;
+                }
                 PolicyOutcome::Cancelled => return SessionStatus::Cancelled,
                 PolicyOutcome::Failed(reason) => return failed(io, reason),
             };
