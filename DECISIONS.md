@@ -1347,3 +1347,19 @@ Runs lost to the server are left out (3 on lost clicks, 6 on ordinary tasks).
 | 25 Dec 00:36 | 77a41e4 | 71 of 72 | 68 of 72 | 24.5% |
 | 25 Dec 03:09 | 521f3a9 | 71 of 72 | 67 of 72 | 27.3% |
 | 25 Dec 04:48 | 521f3a9 | 71 of 72 | 68 of 69 | 31.3% |
+
+## 82. Seventh review (25 December 2026, 05:32)
+
+Decided since section 74: E45 and E44c met, E44, E46 and E48 not, E44b dropped. The answer to the main question has settled: **a chain wins when it has a recipe of the same task, and only then.** Everything from here is about whether that holds outside the tasks it was built on.
+
+**Second opinion from Gemini (gemini-4-neon-high), and what we made of it:**
+
+| It said | What we do |
+|---|---|
+| `growing` with 40 pictures is a bloated opponent. Add a lean Mistral side with few pictures | Exists: `direct` sends one picture and a short text. The chain was 36% shorter than `direct` (section 73) and `growing` was 15% shorter than `direct`. So `growing` is the harder opponent. **Taken:** `direct` runs in every last comparison, and STATUS.md names both |
+| The desktop repair sends more steps to Mistral, so the gain may vanish there | Taken: E50 reports the time on the desktop too, not only the passes |
+| Recipes only from passed first runs leave the hard tasks out | True for the recipes. The totals of E47 count all 14 tasks, also those without a recipe, where the chain is just `growing`. **Taken:** the number of tasks with a recipe is reported beside the totals |
+| Doing the very same task again is not realistic reuse with changed inputs | True, and the numbers say the same: with the recipe of a similar task nothing is shown. STATUS.md says so |
+| Say what "shorter" means | Taken: always the time on the clock from the first to the last event, mean per task of the *passed* runs, over tasks both sides pass. Section 76 has it for all runs too, with nearly the same result |
+| "At most 2 fewer" ignores wrong actions that cannot be undone | Partly there: E50 also limits wrong "done". **Taken:** wrong sends, orders and deletions are counted there |
+| Cut the small model in Mistral's place (E36, E38) | Not taken: built, queued, and the goal asks for it. They only enter the final version if they meet their rules *and* the final version still meets E39 |
