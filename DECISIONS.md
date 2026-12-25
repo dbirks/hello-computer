@@ -1241,3 +1241,24 @@ Build d955909, 8 known tasks where the click that counts is lost once, 3 repeats
 **E48, rule before the run:** the line becomes "If an action had no effect, do it once more: a click can get lost. If it fails twice, try a different way. Before you repeat something that sends, orders or pays, check whether it went through." `growing` with and without it, at the same time. **Kept** when it passes at least 3 more of 24 on the silent set, no more than 2 of 72 fewer on the ordinary tasks and 2 of 36 on the robust set, says a wrong "done" no more than 1 time more, and is at most 3% longer on the ordinary tasks.
 
 **E44c, rule before the run, and the last attempt at the handover:** it no longer forbids anything. Mistral is told that nobody has checked the last step, gets both screens and is asked to compare them, also small things such as a count. **Kept** when it passes no more than 1 of 24 fewer than the chain on the silent set and no more than 2 of 72 on the ordinary tasks, needs at least 20% fewer calls after the end of the recipe, and is not longer than the chain on tasks both pass. E44b is replaced by it and does not run on its own.
+
+## 78. A task's own recipe, one run at a time (E45): met, 29% shorter (25 December 2026, 02:45)
+
+Build d955909, 16 known tasks with their own recipe, 3 rounds, 48 runs a side, nothing of ours on the server besides. Each side went first, second and last once.
+
+| | growing | recipe chain | chain with the handover of E44b |
+|---|---:|---:|---:|
+| Passed of 48 | 47 | 46 | 47 |
+| Wrong "done" | 1 | 0 | 1 |
+| Calls to Mistral | 451 | **210** | 169 |
+| Mean time on the 16 tasks | 22.6 s | **16.0 s** | 15.3 s |
+
+**Rule met:** 1 fewer pass (1 was allowed) and **29.2% shorter** (15% was asked). By round 22, 32 and 27%. Same tasks again: 24 to 34%. Other tasks like these: 11 to 43%. So "faster when the task was done before" also holds without other runs on the server, and more clearly than expected.
+
+**Where it is strong and where not.** Clear steps on known pages take a third to a half of the time: a song 5 instead of 9 seconds, something put into the basket 4 instead of 11, an order with a promo code 14 instead of 36, a playlist with several songs 18 instead of 48. News and mail gain nothing: there the user speaks up in the middle, or pages differ from run to run, and Valen hands over often.
+
+**Both failed runs of the chain were read, same task, same cause.** The saved invoice run had detours: it searches for "accounting", finds nothing and clears the search. That recipe takes 11 of the 14 allowed turns, so none are left to ask the user for the address. Nothing wrong was sent. Other passed runs of this task need 5 steps. **A recipe is only as good as the run it was saved from.** For E47 the shortest of the passed first runs is taken; that was already planned.
+
+**A small flaw in this measurement:** during rounds 1 and 2 the code for E48 was checked and built on this computer for about five minutes. That can only have made single runs slower, on any side.
+
+**What follows by the rule of section 74:** saving and repeating recipes from the command line may go to `main`, together with the kept pieces after E39.
