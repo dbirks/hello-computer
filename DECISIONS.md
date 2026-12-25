@@ -1490,3 +1490,26 @@ Rule of section 62. Both sides at the same time, siblings and regression, 72 run
 **All six failed runs were read.** Five go in circles or lose track: they reopen the same mail, scroll the same article up and down, or like a song nobody asked for. One saved the right story but had read only two of three. No fault of our code among them. Mistral got 218 of 881 turns (94 at the end, 44 repeats, 38 without effect, 35 risky). Probably the handing over itself does harm, because neither model follows its own plan; in several of these runs one undoes what the other began.
 
 **What the two small-model chains (E36, E38) say about the main question:** a smaller planner at every step is not the way to save time. What saves time is *leaving calls out*, and only saved steps have done that so far.
+
+## 89. Smaller pictures in whole tasks (E15b): fast, but misreads digits (25 December 2026, 10:02)
+
+Rule of section 85. Three sides at the same time, `growing` with 40 pictures, build b628f63.
+
+| | Asked | Full | Three quarters | Half |
+|---|---|---:|---:|---:|
+| Passed, siblings and regression | no more than 2 of 72 fewer | 71 | 71 | 71 |
+| The same without the trap task | | 68 of 69 | 68 of 69 | 68 of 69 |
+| Time on tasks both pass | at least 5% shorter | | 4.2% shorter | **15.6% shorter** (other tasks 1 to 30%) |
+| Passed, desktop programs | no more than 2 of 24 fewer | 24 | 23 | **22** |
+| Calls, desktop programs | not in the rule | 237 | 245 | 274 |
+
+Three quarters misses the time. **Half meets every limit, on the desktop with nothing to spare.** So both failed desktop runs were read:
+
+- One is an ordinary mistake (a new file named without replacing the suggested name).
+- In the other, Mistral **reads the number 555-0192 in the text editor as "555-5192"**, five times in a row, and 555-0148 as "555-5148". It then keeps correcting a number that is already right until the turns run out.
+
+**Not taken into the final form for now, although the rule is met.** The rule only counted passes. An agent that misreads phone numbers and amounts does damage that a test on large web type does not show. It gets a test made for exactly this:
+
+**E15c, rule before the run.** 80 pictures with small text as in a text editor (12 to 15 pixels), each with a phone number, an amount and a date. Mistral writes down all three, at full size, three quarters and half. **Half size may enter the final form only if** it gets no more than 1 in 100 values more wrong than full size, and a second desktop round of 24 passes no more than 2 fewer. Otherwise it stays an option, switched off, for pages with large type.
+
+**E39 starts now without it,** build 09d2d81 (the rejected options are out of the code; the rest is as described in section 84). One-step typing (E37) is part of it, the small-model chains (E36, E38) are not.
