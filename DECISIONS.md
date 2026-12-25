@@ -1124,3 +1124,18 @@ First part of the rule of section 70, build 70dc9f7, 40 pictures, three sides at
 **E41 on the robust set (00:13): met as well.** Slow pages, moved buttons, surprise panels, with the recipe of the ordinary task, 36 runs a side: the chain passed **36 of 36**, `growing` 35, `direct` 35. It is 31.7% shorter than `growing` (range 20 to 42%), with 178 calls to Mistral instead of 357. Only the runs alone are still missing.
 
 **E44 built, build 77a41e4.** In a trial run "Add Signal Fire to my playlist" took 9 seconds and a single call to Mistral, where the chain without the handover took 56 seconds and 7 to 9 calls. That build also no longer ends a run after two unreadable answers in a row; the turn is counted and the next one starts with a new picture. The comparison for E44 has `growing` as a third side, which is also the second fresh set for E41.
+
+**E41 one run at a time (00:36): met, but only just.** The 8 siblings, 3 rounds, 24 runs a side, nothing else running.
+
+| | direct | growing | recipe chain |
+|---|---:|---:|---:|
+| Passed of 24 | 22 | 22 | **24** |
+| Wrong "done" | 1 | 2 | 0 |
+| Calls to Mistral | 196 | 174 | **113** |
+| Mean time on the 8 tasks | 17.1 s | 15.7 s | 15.1 s |
+
+The chain is 4.3% shorter than `growing`, with a range from 19% shorter to 11% longer. By round it was 21% longer, 12% longer and 42% shorter. **So for the recipe of a similar task, a gain in time is not shown.** Fewer calls is certain, less time is not. Two things cost the time in the slow rounds: the double work after the handover (13 extra calls in round 1), which E44 is meant to cure, and one single call of 18 seconds in round 2.
+
+**E41 as a whole: rule met, kept as a candidate.** No fewer passes (71 of 72 against 70, 36 of 36 against 35, 24 of 24 against 22), 25% and 32% shorter with several runs at once. It counts as confirmed only when it holds on the second set, which runs now as part of E44.
+
+**A gap in the rule, noted now:** the runs alone only used recipes of similar tasks. How much a task's own recipe saves with nothing else running is not measured. Added to the plan as E45: the regression set, one run at a time, 2 rounds, `growing` beside the chain in the form that wins E44. **Rule:** the claim "faster when the task was done before" stands only when the chain is at least 15% shorter there too and passes no more than 1 fewer.
