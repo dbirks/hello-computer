@@ -1273,3 +1273,24 @@ Build d955909, 16 known tasks with their own recipe, 3 rounds, 48 runs a side, n
 | Valen is not sure where the target is | 86 s | Mistral always takes the same target, but Valen's sureness does not tell right from wrong: on wide mail rows it is right at 0.07 to 0.29, on the ZIP code field it is wrong at 0.09 |
 
 Lowering the limits would save 3% at most and cause wrong clicks. No experiment from this.
+
+## 79. Lost clicks and the handover, first round (E48, E44c); terms for the second round (25 December 2026, 03:53)
+
+Build 521f3a9, 40 pictures, four sides at the same time. In the first minutes the server had no Mistral at all, so 3 runs are missing on the silent set (1 for `growing`, 2 for "repeat once").
+
+| | growing | growing, repeat once (E48) | recipe chain | chain, new handover (E44c) |
+|---|---:|---:|---:|---:|
+| Lost clicks (8 tasks) | 17 of 23 | **19 of 22** | 20 of 24 | 22 of 24 |
+| of these the two songs | 0 of 5 | **6 of 6** | 5 of 6 | 6 of 6 |
+| Ordinary tasks | 67 of 72 | 69 of 72 | 71 of 72 | 71 of 72 |
+| Wrong "done", ordinary | 4 | 3 | 0 | 1 |
+| Calls to Mistral, ordinary | 631 | 635 | 297 | 266 |
+| Time on ordinary tasks both pass | | 5.0% longer than `growing` | 27% shorter than `growing` | 6.6% shorter than the chain |
+
+**E44c meets this part of its rule:** 2 more passes on lost clicks, the same on ordinary tasks, 71 instead of 98 calls after the end of the recipe (28% fewer, 20% was asked), and shorter. This is also the third time the chain itself is measured on these tasks: 71 of 72, 27.3% shorter.
+
+**E48 misses the time:** 5.0% longer on tasks both pass, 3% was allowed. It takes no more actions (560 against 557) and never repeats needlessly, and over all runs it is 1% longer. So this may be chance, but the rule is the rule. On lost clicks 2 more passes with 3 runs missing cannot be judged against "3 more of 24".
+
+**Terms for the second round, set before the robust result was known:** the same four sides again on lost clicks and ordinary tasks. Both rounds are counted together, with the same limits: E48 needs at least 12 percentage points more passes on lost clicks (3 of 24), no more than 4 of 144 fewer on ordinary tasks and at most 3% more time. Nothing is run a third time for this.
+
+**An order that got lost is a hard case for every design** (3 of 12 passed). Mistral does not want to order twice, looks at the basket, sees the candle still in it, and says "done" anyway. In one run it asked the user whether a confirmation had arrived. For a person that is the right answer, but the check counts it as failed.
