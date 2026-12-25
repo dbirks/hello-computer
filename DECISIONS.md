@@ -1560,3 +1560,17 @@ While reading failed runs of E39: Mistral searches, clicks the right mail, and n
 **No old number is changed.** E39's first set still runs on the old page. From its second set on, everything runs on the repaired one, and recipes of mail tasks that contain a search are made anew. The unseen tasks have not been scored yet, so they are not affected.
 
 **E39 so far, hard tasks (42 runs a side, old page):** direct 31, `growing` with 40 pictures 38, the final form without a recipe **42**, the chain 36 (32% shorter). The chain lost 3 on the invoice, whose recipe is nothing but detours, 2 on a mail search that did not open, 1 on a change of mind.
+
+## 93. The look-ahead throws needed steps away; it goes (E53) (25 December 2026, 11:51)
+
+On the long tasks of E39 the chain has passed 11 of 18 so far, the final form without a recipe 12 of 13. Every step of the failed runs was read, while the rest is still running.
+
+**Main cause, and it is our code.** When Valen does not see the current target, the look-ahead (E23) asks about the next three steps and jumps to the first one it sees. It was meant for popups that do not come this time. But a search field is *always* visible. In the task "Long Weekend" the chain searched for a song, did not see its row at once, and jumped straight to the next search. The steps in between, "open the menu" and "add to queue", were dropped, and the song was missing at the end. Both failed runs of this task show it.
+
+**What it was good for:** in 991 recorded runs of the chain on shorter tasks it stepped in 17 times, always at the same step of one task. All 17 passed.
+
+**Decision:** the jumping is removed. A step whose target is not visible goes to Mistral. This is a repair, so there is no comparison of its own; the second set of E39 shows the effect on the long tasks. The other half of E23 stays (a target that is plainly visible may be used even when Valen is less sure of the exact spot).
+
+**The other causes so far:** Mistral jumps to the wrong mail after a handover and ends without the reply that is missing (1 run); after the recipe was lost at the first step, Mistral did everything itself and copied the link through the browser instead of the page's own share button (1 run).
+
+**E52, dropped offline:** does a step give itself away when the screen changes much more or less than in the saved run? On 41 steps of 18 runs it raised 6 false alarms in 16 passed runs and missed both failures. A menu opened on the wrong row changes the screen just as much as on the right one.
