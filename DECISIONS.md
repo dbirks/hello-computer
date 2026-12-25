@@ -1483,8 +1483,8 @@ Rule of section 62. Both sides at the same time, siblings and regression, 72 run
 | Calls | | 613 | **881** |
 | Median call | | 1.6 s | 2.1 s |
 
-**Not kept.** It would not have worked with a fast Qwen4 server either: 44% more calls eat up the gain of a call that is a third shorter.
+**Not kept.** It would hardly have worked with yesterday's speeds either (Qwen4 1.5 s, Mistral 3.3 s): 663 and 218 calls plus about 0.4 s for Valen come to roughly 1,950 s, against 2,020 s for Mistral's 613 calls. That is 3%, and 15% were asked for.
 
-**All six failed runs were read.** Five go in circles or lose track: they reopen the same mail, scroll the same article up and down, or like a song nobody asked for. One saved the right story but had read only two of three. No fault of our code among them. Mistral got 218 of 881 turns (94 at the end, 44 repeats, 38 without effect, 35 risky). Handing over turn by turn means that neither model follows its own plan: Mistral undoes what Qwen4 began and the other way round.
+**All six failed runs were read.** Five go in circles or lose track: they reopen the same mail, scroll the same article up and down, or like a song nobody asked for. One saved the right story but had read only two of three. No fault of our code among them. Mistral got 218 of 881 turns (94 at the end, 44 repeats, 38 without effect, 35 risky). Probably the handing over itself does harm, because neither model follows its own plan; in several of these runs one undoes what the other began.
 
 **What the two small-model chains (E36, E38) say about the main question:** a smaller planner at every step is not the way to save time. What saves time is *leaving calls out*, and only saved steps have done that so far.
