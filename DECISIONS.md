@@ -1075,3 +1075,29 @@ Build 6526acb, siblings and regression, 72 runs a side, three sides at the same 
 Second half of the rule, build aab7351, siblings and regression, 72 runs a side at the same time as `growing`: **71 of 72 on both sides**, no more than 2 fewer were allowed. It is 2.6% longer (range 2% shorter to 8% longer), so in web pages it brings nothing. It was used 29 times there. The one failure is the invoice to a bare "accounting", as without it.
 
 With the first half (section 66) the rule is met: **kept.** It is in for the sake of real programs, where "replace" can wipe out a whole document. It is part of the combination E39.
+
+## 72. How much should the growing conversation remember? 40 pictures (E34b) kept; text without old pictures (E40) just missed (24 December 2026, 23:05)
+
+Build aab7351, every picture encoded only once. Four settings at the same time, 114 runs a side as in section 65, then the siblings one at a time, three rounds.
+
+| | 8 pictures | 20 pictures | 40 pictures | 4 pictures, all the text |
+|---|---:|---:|---:|---:|
+| Hard and long, of 66 | 54 | 59 | **61** | 60 |
+| All, of 114 | 101 | 104 | **107** | 106 |
+| Time on tasks both pass, hard and long | | 4.8% longer | 3.1% longer | 4.9% longer |
+| range | | -5 to +16% | -6 to +14% | -11 to +23% |
+| Alone, 24 runs a side | | 28% shorter (-48 to +10%) | 27% shorter (-48 to +13%) | 3% longer (-45 to +93%) |
+
+**E34b: both sizes meet the rule** (at least 4 more of 66, at most 5% longer, also alone). The rule then takes the shorter one: **40 pictures are kept and become the base.** Together with section 65 that is 125 of 132 hard and long runs against 114 with 8 pictures.
+
+**E40: just missed.** It passes 6 more of 66 and is 4.9% longer, but alone it had to be no longer than with 8 pictures, and it was 3%. With such a range that number says almost nothing: single calls hung for 17 and 23 seconds. It stays an option, off by default, because it needs no more than 4 pictures per call.
+
+**What is weak about this**
+
+- The siblings are short, at most 23 turns. So the runs alone never showed what a call with 40 pictures costs. Over the evening the median was 1.8 s up to 14,000 tokens, 2.7 s up to 30,000, and 5 to 7 s above that.
+- The bad phase of section 69, in which 40 pictures took 16 to 19 s, did not come back in these four hours. If it does, 40 pictures are the worst choice and the text version the best.
+- Three of the 24 runs alone with 40 pictures were lost to server faults and count for nobody.
+
+**From here on, build 70dc9f7 with 40 pictures** for every growing side: E41 first, then E10c, the second half of E12, E37, E15, E36 and E38. Their rules stay as they are.
+
+**A fault of ours found while reading the failed runs:** when Mistral gives an answer our code cannot read twice in a row, the whole run ends. That hit 102 of 3,700 runs once and ended 2 of them. On the list for the final version.
