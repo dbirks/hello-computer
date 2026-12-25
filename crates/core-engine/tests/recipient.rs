@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use agent_types::{Action, SessionCommand, SessionEvent, SessionStatus, TraceEvent};
 use common::*;
-use core_engine::recipient::{BARE_RECIPIENT, not_sent_line};
+use core_engine::recipient::{BARE_RECIPIENT, hold_back_enter, not_sent_line};
 use core_engine::{Engine, EngineConfig, Policy, Step};
 use tokio::{
     sync::{broadcast, mpsc},
@@ -193,6 +193,81 @@ fn press_step(combo: &str, target: &str) -> Step {
         risk: false,
         why_risky: String::new(),
     }
+}
+
+fn fill(text: &str, submit: bool) -> Action {
+    Action::Fill {
+        at: point(),
+        text: text.into(),
+        replace: false,
+        submit,
+    }
+}
+
+// The hold-back is a pure rewrite of one action; these cover every shape
+// it must leave alone.
+
+#[test]
+fn a_bare_name_into_a_recipient_field_holds_the_enter() {
+    let (action, held) = hold_back_enter(fill(NAME, true), "To field");
+    assert!(held);
+    assert_eq!(action, fill(NAME, false));
+}
+
+#[test]
+fn an_address_keeps_its_enter() {
+    let address = fill("someone@work.example", true);
+    let (action, held) = hold_back_enter(address.clone(), "To field");
+    assert!(!held);
+    assert_eq!(action, address);
+}
+
+#[test]
+fn digits_only_keep_their_enter() {
+    // No letter, so no bare name: the check stays out.
+    let digits = fill("12345", true);
+    let (action, held) = hold_back_enter(digits.clone(), "To field");
+    assert!(!held);
+    assert_eq!(action, digits);
+}
+
+#[test]
+fn a_subject_field_is_never_held_back() {
+    // The exclusion wins over the recipient word.
+    let subject = fill(NAME, true);
+    let (action, held) = hold_back_enter(subject.clone(), "Subject field");
+    assert!(!held);
+    assert_eq!(action, subject);
+}
+
+#[test]
+fn a_search_field_is_never_held_back() {
+    let search = fill(NAME, true);
+    let (action, held) = hold_back_enter(search.clone(), "Search contacts field");
+    assert!(!held);
+    assert_eq!(action, search);
+}
+
+#[test]
+fn a_fill_that_already_does_not_submit_stays_untouched() {
+    let typed = fill(NAME, false);
+    let (action, held) = hold_back_enter(typed.clone(), "To field");
+    assert!(!held);
+    assert_eq!(action, typed);
+}
+
+#[test]
+fn anything_else_is_unchanged() {
+    let press = Action::Press {
+        combo: "enter".parse().unwrap(),
+    };
+    let (action, held) = hold_back_enter(press.clone(), "To field");
+    assert!(!held);
+    assert_eq!(action, press);
+    let type_action = Action::Type { text: NAME.into() };
+    let (action, held) = hold_back_enter(type_action.clone(), "To field");
+    assert!(!held);
+    assert_eq!(action, type_action);
 }
 
 #[tokio::test]

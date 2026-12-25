@@ -102,6 +102,41 @@ pub fn is_recipient_look_reason(reason: &str) -> bool {
     reason.starts_with(LOOK_REASON_PREFIX)
 }
 
+/// Holds back the Enter of a fill that would submit a bare name into a
+/// recipient field, so the recipient look can ask before the key goes
+/// down. Returns the action to run and whether the Enter was held back.
+///
+/// A fill with `submit: true` into a recipient field whose text is a bare
+/// name — no '@' and at least one letter — comes back as the same fill
+/// with `submit: false`, and `true`. Anything else is unchanged, and
+/// `false`. Without this the submitting fill presses Enter in one action,
+/// [`RecipientGuard::field_typed`] treats the name as resolved, and the
+/// mail can go out to a bare name nobody looked at.
+#[must_use]
+pub fn hold_back_enter(action: Action, target: &str) -> (Action, bool) {
+    if let Action::Fill {
+        at,
+        text,
+        replace,
+        submit: true,
+    } = &action
+        && is_recipient_target(target)
+        && !text.contains('@')
+        && text.chars().any(|ch| ch.is_alphabetic())
+    {
+        return (
+            Action::Fill {
+                at: *at,
+                text: text.clone(),
+                replace: *replace,
+                submit: false,
+            },
+            true,
+        );
+    }
+    (action, false)
+}
+
 /// A recipient field holding a bare name: no '@', at least one letter,
 /// typed without submit, and not resolved yet.
 #[derive(Debug)]

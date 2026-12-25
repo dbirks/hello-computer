@@ -756,3 +756,168 @@ async fn a_pause_during_the_look_tells_the_policy_that_the_step_did_not_run() {
         .unwrap();
     assert_eq!(*not_run.lock().unwrap(), 1);
 }
+
+// The hold-back: a submitting fill of a bare name into a recipient field
+// loses its Enter, so the look can ask before the name resolves.
+
+#[tokio::test]
+async fn a_submitting_fill_of_a_bare_name_types_the_name_without_its_enter() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let decider = FakeDecider::new(vec![Ok(list_answer(0.9))]);
+    let mut spawned = spawn(
+        backend.clone(),
+        recorder.clone(),
+        scripted(vec![fill_step("To field", NAME, true), done()]),
+        true,
+        Some(Arc::clone(&decider) as Arc<dyn Decider>),
+    );
+    let status = run_approving(
+        spawned.handle,
+        spawned.commands.clone(),
+        &mut spawned.events,
+    )
+    .await;
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    // The name was typed, no Enter went down, the hold-back is on the
+    // trace, and the decider has not been asked yet.
+    assert!(backend.actions().iter().any(|action| matches!(
+        action,
+        Action::Type { text } if text == NAME
+    )));
+    assert!(!enter_pressed(&backend));
+    assert_eq!(
+        escalations_with(&recorder, "recipient_look (enter held back)"),
+        1
+    );
+    assert!(decider.requests().is_empty());
+}
+
+#[tokio::test]
+async fn the_next_enter_asks_the_decider_and_no_list_refuses_the_send() {
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let decider = FakeDecider::new(vec![Ok(list_answer(0.1))]);
+    let mut spawned = spawn(
+        backend.clone(),
+        recorder.clone(),
+        scripted(vec![
+            fill_step("To field", NAME, true),
+            press_step("enter", "To field"),
+            click("Send button"),
+            click("Send button"),
+            click("Send button"),
+            done(),
+        ]),
+        true,
+        Some(Arc::clone(&decider) as Arc<dyn Decider>),
+    );
+    // The third send goes to the user through the confirmation, and the
+    // question carries the stayed-open line.
+    let question = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let SessionEvent::Status {
+                status: SessionStatus::AwaitingConfirmation { question },
+            } = spawned.events.recv().await.unwrap()
+            {
+                break question;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        question.contains("only a name without an address"),
+        "{question}"
+    );
+    spawned
+        .commands
+        .send(SessionCommand::Confirm { approved: true })
+        .await
+        .unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(5), spawned.handle)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    // The fill typed the name without its Enter, the separate Enter asked
+    // the decider once, and with no list the name stayed open: the two
+    // refusals carry the stayed-open line, and the third send went to the
+    // user after the hold-back was recorded.
+    assert_eq!(decider.requests().len(), 1);
+    assert!(enter_pressed(&backend));
+    let stayed = not_sent_line_stayed_open(NAME);
+    assert_eq!(refusal_lines(&recorder), vec![stayed.clone(), stayed]);
+    assert_eq!(
+        escalations_with(&recorder, "recipient_look (enter held back)"),
+        1
+    );
+    assert_eq!(escalations_with(&recorder, "recipient_look (no list)"), 1);
+    assert_eq!(escalations_with(&recorder, "bare_recipient"), 2);
+}
+
+#[tokio::test]
+async fn without_the_hold_back_a_submitting_fill_presses_its_enter() {
+    // The check off, with a decider configured: the fill keeps its Enter
+    // and nothing is held back.
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let decider = FakeDecider::new(vec![Ok(list_answer(0.1))]);
+    let mut spawned = spawn(
+        backend.clone(),
+        recorder.clone(),
+        scripted(vec![
+            fill_step("To field", NAME, true),
+            click("Send button"),
+            done(),
+        ]),
+        false,
+        Some(Arc::clone(&decider) as Arc<dyn Decider>),
+    );
+    let status = run_approving(
+        spawned.handle,
+        spawned.commands.clone(),
+        &mut spawned.events,
+    )
+    .await;
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    assert!(backend.actions().iter().any(|action| matches!(
+        action,
+        Action::Type { text } if text == NAME
+    )));
+    assert!(enter_pressed(&backend));
+    assert!(decider.requests().is_empty());
+    assert!(refusal_lines(&recorder).is_empty());
+    assert_eq!(
+        escalations_with(&recorder, "recipient_look (enter held back)"),
+        0
+    );
+    // The check on without a decider: the same — the fill presses Enter
+    // and the send runs with no refusal.
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let mut spawned = spawn(
+        backend.clone(),
+        recorder.clone(),
+        scripted(vec![
+            fill_step("To field", NAME, true),
+            click("Send button"),
+            done(),
+        ]),
+        true,
+        None,
+    );
+    let status = run_approving(
+        spawned.handle,
+        spawned.commands.clone(),
+        &mut spawned.events,
+    )
+    .await;
+    assert!(matches!(status, SessionStatus::Done { .. }));
+    assert!(enter_pressed(&backend));
+    assert!(refusal_lines(&recorder).is_empty());
+    assert_eq!(
+        escalations_with(&recorder, "recipient_look (enter held back)"),
+        0
+    );
+}

@@ -30,7 +30,7 @@ use agent_types::{
 };
 use tokio::sync::{broadcast, mpsc};
 
-use crate::recipient::{BARE_RECIPIENT, SendCheck, refusal_line};
+use crate::recipient::{BARE_RECIPIENT, SendCheck, hold_back_enter, look_reason, refusal_line};
 use crate::{
     policy::{Policy, Step, action_label, action_point},
     safety::is_risky,
@@ -245,6 +245,22 @@ impl Engine {
                     reason: selection::KEPT_SELECTION.into(),
                 });
                 action = converted;
+            }
+
+            // A submitting fill of a bare name into a recipient field keeps
+            // its Enter: the fill runs without the Enter, and the next Enter
+            // asks the decider whether a suggestion list is open. Only with
+            // the check on and a decider to ask; without either, the fill
+            // presses Enter as today.
+            if state.check_recipient && self.recipient_decider.is_some() {
+                let (changed, held_back) = hold_back_enter(action, &target);
+                action = changed;
+                if held_back {
+                    io.trace(TraceEvent::Escalation {
+                        tick: state.tick,
+                        reason: look_reason("enter held back"),
+                    });
+                }
             }
 
             // The bare-recipient check runs on every action, so it covers
