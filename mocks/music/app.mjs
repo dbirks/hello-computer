@@ -64,6 +64,36 @@ function surpriseAtFrom(options) {
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
+// The drop_first option names one action type whose first occurrence is
+// accepted by the page but changes no state, as if the server lost the
+// request. Only known action types can be named; anything else means off.
+const DROPPABLE = [
+  "play-track", "toggle-play", "next-track", "previous-track", "toggle-shuffle",
+  "cycle-repeat", "set-volume", "toggle-like", "add-to-queue", "add-to-playlist",
+  "remove-from-playlist", "dismiss-surprise", "close-late-bar", "create-playlist",
+];
+
+function dropFirstFrom(options) {
+  const v = options.drop_first;
+  return typeof v === "string" && DROPPABLE.includes(v) ? v : null;
+}
+
+// The drop_first option: the first action of the named type is answered as a
+// success — menus are page-side and close on click — but no data changes, so
+// a filled heart or a playlist count never appears for it. The log entry
+// carries dropped: 1 so tests can see it; the view never does. Second and
+// later actions of that type work normally. Dismissals only log when there
+// is something to dismiss, so with nothing up the action is a no-op on
+// success too and is not dropped either.
+function dropResult(state, action) {
+  if (state.dropFirst == null || action.type !== state.dropFirst) return null;
+  if (state.log.some((e) => e && e.type === action.type && e.dropped === 1)) return null;
+  if (action.type === "dismiss-surprise" && state.surprise == null) return null;
+  if (action.type === "close-late-bar" && !(state.lateBar >= 1)) return null;
+  const patch = action.type === "dismiss-surprise" ? { surprise: null } : {};
+  return { ...state, ...patch, log: [...state.log, { ...action, dropped: 1 }] };
+}
+
 // The late_bar option slides a bar into the top of the content area after each
 // of the first N view changes, so a click aimed at a track row can land on the
 // wrong one. The timing rules live here as pure logic: the page supplies the
@@ -132,6 +162,7 @@ export function initialState(options = {}) {
     surprise: null,
     lateBar: lateBarFrom(opts),
     barsShown: 0,
+    dropFirst: dropFirstFrom(opts),
     log: [],
   };
 }
@@ -247,7 +278,8 @@ export function reduce(state, action) {
   if (action.type === "late-bar-shown") {
     return { ...state, barsShown: (state.barsShown ?? 0) + 1 };
   }
-  return withSurprise(apply(state, action));
+  const dropped = dropResult(state, action);
+  return withSurprise(dropped ?? apply(state, action));
 }
 
 export function view(state) {

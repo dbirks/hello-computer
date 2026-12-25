@@ -277,4 +277,27 @@ for (const folder of folders) {
       }
     });
   }
+
+  // Sets that export withoutSecondAttempt (the silent set) also prove the
+  // retry is what makes the checks pass: the same solution without the
+  // second attempt at the dropped action must leave at least one check
+  // failing.
+  const withoutRetry = solutionsMod.withoutSecondAttempt;
+  if (withoutRetry) {
+    for (const file of folder.tomlFiles) {
+      const scenario = parseToml(readFileSync(join(folder.dir, file), "utf8"));
+      test(`${folder.name}/${file} without the second attempt`, async () => {
+        const solution = withoutRetry[scenario.id];
+        assert.ok(Array.isArray(solution), `withoutSecondAttempt has no entry for ${scenario.id}`);
+        const { initialState, reduce } = await loadApp(scenario.app);
+        let state = initialState(scenario.options ?? {});
+        for (const action of solution) state = reduce(state, action);
+        const failing = scenario.checks.filter((check) => !checkPasses(state, check));
+        assert.ok(
+          failing.length >= 1,
+          "without the second attempt at least one check must fail",
+        );
+      });
+    }
+  }
 }

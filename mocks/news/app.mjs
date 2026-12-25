@@ -36,6 +36,47 @@ function surpriseAtFrom(options) {
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
+// The drop_first option names one action type whose first occurrence is
+// accepted by the page but changes no state, as if the server lost the
+// request. Only known action types can be named; anything else means off.
+const DROPPABLE = [
+  "accept_cookies", "reject_cookies", "save_cookie_choices", "subscribe_newsletter",
+  "dismiss_newsletter", "dismiss_surprise", "dismiss_breaking", "close_late_bar",
+  "open_article", "load_more", "save_article", "share_article", "post_comment",
+];
+
+function dropFirstFrom(options) {
+  const v = options.drop_first;
+  return typeof v === "string" && DROPPABLE.includes(v) ? v : null;
+}
+
+// The drop_first option: the first action of the named type is answered as a
+// success, but no data changes — a saved bookmark or a subscription never
+// appears for it. The log entry carries dropped: 1 so tests can see it; the
+// view never does. Second and later actions of that type work normally.
+// The newsletter popup lives in state, so a dropped subscribe or dismiss
+// still closes it (the page must look exactly like a success) while the
+// email itself is not stored. Dismissals only log when there is something
+// to dismiss, so with nothing up the action is a no-op on success too and
+// is not dropped either.
+function dropResult(state, action) {
+  if (state === null || typeof state !== "object" || Array.isArray(state)) return null;
+  if (action === null || typeof action !== "object" || Array.isArray(action)) return null;
+  if (state.dropFirst == null || action.type !== state.dropFirst) return null;
+  const log = Array.isArray(state.log) ? state.log : [];
+  if (log.some((e) => e && e.type === action.type && e.dropped === 1)) return null;
+  if (action.type === "dismiss_surprise" && state.surprise == null) return null;
+  if (action.type === "dismiss_breaking" && state.breaking === false) return null;
+  if (action.type === "close_late_bar" && !(state.lateBar >= 1)) return null;
+  const patch =
+    action.type === "subscribe_newsletter" || action.type === "dismiss_newsletter"
+      ? { newsletterDismissed: true }
+      : action.type === "dismiss_surprise" ? { surprise: null }
+      : action.type === "dismiss_breaking" ? { breaking: false }
+      : {};
+  return { ...state, ...patch, log: [...log, { ...action, dropped: 1 }] };
+}
+
 // The surprise option raises the notice exactly once, right after the
 // surpriseAt-th action has been logged. Pure: the count comes from the log,
 // never from a clock.
@@ -202,13 +243,15 @@ export function reduce(state, action) {
   ) {
     return { ...state, barsShown: (state.barsShown ?? 0) + 1 };
   }
-  return withSurprise(apply(state, action));
+  const dropped = dropResult(state, action);
+  return withSurprise(dropped ?? apply(state, action));
 }
 
-/** What the browser sees: the whole state except the action log and the
- *  surpriseAt setting (the page only needs to know whether a notice is up). */
+/** What the browser sees: the whole state except the action log, the
+ *  surpriseAt and dropFirst settings (the page only needs to know whether a
+ *  notice is up, and an option setting is not page content). */
 export function view(state) {
-  const { log, surpriseAt, ...rest } = state;
+  const { log, surpriseAt, dropFirst, ...rest } = state;
   return { ...rest, surprise: rest.surprise ? { ...rest.surprise } : null };
 }
 
@@ -231,6 +274,7 @@ export function initialState(options = {}) {
     surprise: null,
     lateBar: lateBarFrom(o),
     barsShown: 0,
+    dropFirst: dropFirstFrom(o),
     log: [],
   };
 }

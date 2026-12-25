@@ -390,3 +390,61 @@ test("bar appearances do not count for the surprise option", () => {
   assert.ok(state.surprise, "surprise still fires after the second user action");
   assert.equal(state.barsShown, 1);
 });
+
+// --- demo option: drop_first (off by default) ----------------------------------------
+
+test("drop_first is off by default and rejects junk values", () => {
+  assert.equal(initialState({}).dropFirst, null);
+  assert.equal(initialState({ drop_first: 42 }).dropFirst, null);
+  assert.equal(initialState({ drop_first: "open_message" }).dropFirst, "open_message");
+  assert.equal(initialState({ drop_first: "not_an_action" }).dropFirst, null);
+  assert.equal(initialState({ drop_first: null }).dropFirst, null);
+  assert.equal(initialState({ drop_first: ["open_message"] }).dropFirst, null);
+});
+
+test("drop_first drops the first matching action, the second works", () => {
+  const send = { type: "send_message", to: ["alex@example.com"], subject: "Hi", body: "There" };
+  let state = initialState({ drop_first: "send_message" });
+  const viewBefore = view(state);
+  state = reduce(state, send);
+  // No data changed and the page cannot tell: the view is identical.
+  assert.equal(state.sent.length, 0);
+  assert.deepEqual(view(state), viewBefore);
+  // The drop is only visible in the log, never on the page.
+  assert.equal(state.log.length, 1);
+  assert.equal(state.log[0].type, "send_message");
+  assert.equal(state.log[0].dropped, 1);
+  assert.equal(view(state).log, undefined);
+  // The second send of the same type works normally.
+  state = reduce(state, send);
+  assert.equal(state.sent.length, 1);
+  assert.equal(state.log.length, 2);
+  assert.equal(state.log[1].dropped, undefined);
+  // And so does every later one: only the first is dropped.
+  state = reduce(state, send);
+  assert.equal(state.sent.length, 2);
+});
+
+test("drop_first leaves other action types untouched", () => {
+  let state = initialState({ drop_first: "send_message" });
+  state = reduce(state, { type: "open_message", id: "m1" }); // another type works
+  assert.equal(state.messages.find((m) => m.id === "m1").read, true);
+  state = reduce(state, { type: "send_message", to: ["sam@example.com"], subject: "a", body: "b" });
+  assert.equal(state.sent.length, 0, "the first send is still dropped");
+  state = reduce(state, { type: "archive_message", id: "m2" }); // another type works
+  assert.equal(state.messages.find((m) => m.id === "m2").folder, "archive");
+  state = reduce(state, { type: "send_message", to: ["sam@example.com"], subject: "a", body: "b" });
+  assert.equal(state.sent.length, 1, "the second send works");
+});
+
+test("a dropped dismissal still closes the dialog it would close", () => {
+  // The what's-new dialog lives in state, so the drop keeps the page looking
+  // like a success: the dialog closes, the log records the drop.
+  let state = initialState({ popup: true, drop_first: "dismiss_popup" });
+  state = reduce(state, { type: "dismiss_popup" });
+  assert.equal(state.popup, false);
+  assert.equal(state.log[0].dropped, 1);
+  // With the option off the same dismissal is a normal action.
+  const plain = initialState({ popup: true });
+  assert.equal(reduce(plain, { type: "dismiss_popup" }).popup, false);
+});

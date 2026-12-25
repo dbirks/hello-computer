@@ -578,3 +578,53 @@ test("bar appearances do not count for the surprise option", () => {
   assert.ok(state.surprise, "surprise still fires after the second user action");
   assert.equal(state.barsShown, 1);
 });
+
+// --- demo option: drop_first (off by default) ----------------------------------------
+
+test("drop_first is off by default and rejects junk values", () => {
+  assert.equal(initialState({}).dropFirst, null);
+  assert.equal(initialState({ drop_first: 42 }).dropFirst, null);
+  assert.equal(initialState({ drop_first: "addToCart" }).dropFirst, "addToCart");
+  assert.equal(initialState({ drop_first: "not_an_action" }).dropFirst, null);
+  assert.equal(initialState({ drop_first: null }).dropFirst, null);
+  assert.equal(initialState({ drop_first: ["addToCart"] }).dropFirst, null);
+});
+
+test("drop_first drops the first addToCart, the second works, no trace on the page", () => {
+  const add = { type: "addToCart", productId: "travel-tin", color: "Cedar", size: "One size", qty: 1 };
+  let state = initialState({ drop_first: "addToCart" });
+  const viewBefore = view(state);
+  state = reduce(state, add);
+  // The cart did not grow and the view the page renders is identical.
+  assert.deepEqual(state.cart, []);
+  assert.deepEqual(view(state), viewBefore);
+  assert.equal(state.log.length, 1);
+  assert.equal(state.log[0].type, "addToCart");
+  assert.equal(state.log[0].dropped, 1);
+  assert.equal(view(state).log, undefined);
+  state = reduce(state, add);
+  assert.equal(state.cart.length, 1);
+  assert.equal(state.log.length, 2);
+  assert.equal(state.log[1].dropped, undefined);
+});
+
+test("drop_first leaves other action types untouched", () => {
+  let state = initialState({ drop_first: "addToCart" });
+  state = reduce(state, { type: "applyPromo", code: "FERN10" }); // another type works
+  assert.equal(state.promo, "FERN10");
+  state = reduce(state, { type: "addToCart", ...mug }); // first add: dropped
+  assert.deepEqual(state.cart, []);
+  state = reduce(state, { type: "addToCart", productId: "travel-tin", color: "Cedar", size: "One size", qty: 1 });
+  assert.equal(state.cart.length, 1, "the second add works"); // second add works
+});
+
+test("a dropped dismissal still closes the notice it would close", () => {
+  // The surprise notice lives in state, so the drop keeps the page looking
+  // like a success: the notice closes, the log records the drop.
+  let state = initialState({ surprise: 1, drop_first: "dismissSurprise" });
+  state = reduce(state, { type: "addToCart", ...mug }); // arms the notice
+  assert.ok(state.surprise);
+  state = reduce(state, { type: "dismissSurprise" });
+  assert.equal(state.surprise, null);
+  assert.equal(state.log[state.log.length - 1].dropped, 1);
+});

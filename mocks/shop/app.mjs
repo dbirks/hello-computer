@@ -38,6 +38,33 @@ function surpriseAtFrom(options) {
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
+// The drop_first option names one action type whose first occurrence is
+// accepted by the page but changes no state, as if the server lost the
+// request. Only known action types can be named; anything else means off.
+const DROPPABLE = [
+  "addToCart", "setCartQty", "removeFromCart", "applyPromo", "clearPromo",
+  "placeOrder", "dismissSurprise", "closeLateBar",
+];
+
+function dropFirstFrom(options) {
+  const v = options.drop_first;
+  return typeof v === "string" && DROPPABLE.includes(v) ? v : null;
+}
+
+// The drop_first option: the first action of the named type is answered as a
+// success — the cart drawer and dialogs are page-side and behave as after a
+// success — but no data changes, so the cart count never grows for it. The
+// log entry carries dropped: 1 so tests can see it; the view never does.
+// Second and later actions of that type work normally. reduce() only calls
+// this once the action is known and, for closeLateBar, the bar is up.
+function dropResult(state, action) {
+  if (state.dropFirst == null || action.type !== state.dropFirst) return null;
+  if (state.log.some((e) => e && e.type === action.type && e.dropped === 1)) return null;
+  if (action.type === "dismissSurprise" && state.surprise == null) return null;
+  const patch = action.type === "dismissSurprise" ? { surprise: null } : {};
+  return { ...state, ...patch, log: [...state.log, { ...action, dropped: 1 }] };
+}
+
 // The late_bar option slides a bar into the top of the content area after each
 // of the first N view changes, so a click aimed at a product card can land on
 // the wrong one. The timing rules live here as pure logic: the page supplies
@@ -331,6 +358,7 @@ export function initialState(options = {}) {
     surprise: null,
     lateBar: lateBarFrom(opts),
     barsShown: 0,
+    dropFirst: dropFirstFrom(opts),
     log: [],
   };
 }
@@ -459,6 +487,8 @@ export function reduce(state, action) {
   if (!handle) return state;
   // Closing without the option on: there is no bar, not even a log entry.
   if (action.type === "closeLateBar" && !(state.lateBar >= 1)) return state;
+  const dropped = dropResult(state, action);
+  if (dropped) return withSurprise(dropped);
   const next = handle(state, action);
   return withSurprise({ ...next, log: [...state.log, { ...action }] });
 }

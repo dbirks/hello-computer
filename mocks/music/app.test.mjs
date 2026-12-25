@@ -427,3 +427,59 @@ test("bar appearances do not count for the surprise option", () => {
   assert.ok(state.surprise, "surprise still fires after the second user action");
   assert.equal(state.barsShown, 1);
 });
+
+// --- demo option: drop_first (off by default) ----------------------------------------
+
+test("drop_first is off by default and rejects junk values", () => {
+  assert.equal(initialState({}).dropFirst, null);
+  assert.equal(initialState({ drop_first: 42 }).dropFirst, null);
+  assert.equal(initialState({ drop_first: "add-to-playlist" }).dropFirst, "add-to-playlist");
+  assert.equal(initialState({ drop_first: "not_an_action" }).dropFirst, null);
+  assert.equal(initialState({ drop_first: null }).dropFirst, null);
+  assert.equal(initialState({ drop_first: ["toggle-like"] }).dropFirst, null);
+});
+
+test("drop_first drops the first add, the second works, no trace on the page", () => {
+  const add = { type: "add-to-playlist", playlistId: "p1", trackId: "t20" };
+  let state = initialState({ drop_first: "add-to-playlist" });
+  const viewBefore = view(state);
+  state = reduce(state, add);
+  // The playlist did not grow and the view the page renders is identical.
+  assert.equal(state.playlists[0].trackIds.includes("t20"), false);
+  assert.deepEqual(view(state), viewBefore);
+  assert.equal(state.log.length, 1);
+  assert.equal(state.log[0].type, "add-to-playlist");
+  assert.equal(state.log[0].dropped, 1);
+  assert.equal(view(state).log, undefined);
+  state = reduce(state, add);
+  assert.equal(state.playlists[0].trackIds.includes("t20"), true);
+  assert.equal(state.log.length, 2);
+  assert.equal(state.log[1].dropped, undefined);
+  // Only the first is dropped; a third add works too.
+  const add2 = { type: "add-to-playlist", playlistId: "p1", trackId: "t5" };
+  state = reduce(state, add2);
+  assert.equal(state.playlists[0].trackIds.includes("t5"), true);
+});
+
+test("drop_first leaves other action types untouched", () => {
+  let state = initialState({ drop_first: "toggle-like" });
+  state = reduce(state, { type: "play-track", trackId: "t1" }); // another type works
+  assert.equal(state.nowPlaying.trackId, "t1");
+  state = reduce(state, { type: "toggle-like", trackId: "t1" }); // first like: dropped
+  assert.deepEqual(state.liked, ["t2", "t13"], "no filled heart appeared");
+  state = reduce(state, { type: "toggle-shuffle" }); // another type works
+  assert.equal(state.shuffle, true);
+  state = reduce(state, { type: "toggle-like", trackId: "t1" }); // second like: works
+  assert.ok(state.liked.includes("t1"));
+});
+
+test("a dropped dismissal still closes the notice it would close", () => {
+  // The surprise notice lives in state, so the drop keeps the page looking
+  // like a success: the notice closes, the log records the drop.
+  let state = initialState({ surprise: 1, drop_first: "dismiss-surprise" });
+  state = reduce(state, { type: "play-track", trackId: "t1" }); // arms the notice
+  assert.ok(state.surprise);
+  state = reduce(state, { type: "dismiss-surprise" });
+  assert.equal(state.surprise, null, "the notice closes as after a success");
+  assert.equal(state.log[state.log.length - 1].dropped, 1);
+});

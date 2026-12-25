@@ -431,3 +431,60 @@ test("bar appearances do not count for the surprise option", () => {
   assert.ok(state.surprise, "surprise still fires after the second user action");
   assert.equal(state.barsShown, 1);
 });
+
+// --- demo option: drop_first (off by default) ----------------------------------------
+
+test("drop_first is off by default and rejects junk values", () => {
+  assert.equal(initialState({}).dropFirst, null);
+  assert.equal(initialState({ drop_first: 42 }).dropFirst, null);
+  assert.equal(initialState({ drop_first: "save_article" }).dropFirst, "save_article");
+  assert.equal(initialState({ drop_first: "not_an_action" }).dropFirst, null);
+  assert.equal(initialState({ drop_first: null }).dropFirst, null);
+  assert.equal(initialState({ drop_first: { save_article: true } }).dropFirst, null);
+});
+
+test("drop_first drops the first save, the second works, no trace on the page", () => {
+  const save = { type: "save_article", id: ANY_ID };
+  let state = initialState({ drop_first: "save_article" });
+  const viewBefore = view(state);
+  state = reduce(state, save);
+  // No bookmark appeared and the view the page renders is identical.
+  assert.deepEqual(state.saved, []);
+  assert.deepEqual(view(state), viewBefore);
+  assert.equal(state.log.length, 1);
+  assert.equal(state.log[0].type, "save_article");
+  assert.equal(state.log[0].dropped, 1);
+  assert.equal(view(state).log, undefined);
+  state = reduce(state, save);
+  assert.deepEqual(state.saved, [ANY_ID]);
+  assert.equal(state.log.length, 2);
+  assert.equal(state.log[1].dropped, undefined);
+  // Saving is a toggle: the next save would un-save, and it works normally.
+  state = reduce(state, save);
+  assert.deepEqual(state.saved, []);
+});
+
+test("drop_first leaves other action types untouched", () => {
+  let state = initialState({ drop_first: "save_article" });
+  state = reduce(state, { type: "accept_cookies" }); // another type works
+  assert.ok(state.cookies);
+  state = reduce(state, { type: "save_article", id: ANY_ID }); // first save: dropped
+  assert.deepEqual(state.saved, []);
+  state = reduce(state, { type: "open_article", id: ANY_ID }); // another type works
+  assert.ok(state.visited.includes(ANY_ID));
+  state = reduce(state, { type: "save_article", id: ANY_ID }); // second save: works
+  assert.deepEqual(state.saved, [ANY_ID]);
+});
+
+test("a dropped subscribe closes the popup but does not subscribe", () => {
+  // The newsletter popup lives in state, so the drop keeps the page looking
+  // like a success: the popup closes, but the email is not stored.
+  let state = initialState({ drop_first: "subscribe_newsletter" });
+  state = reduce(state, { type: "accept_cookies" });
+  state = reduce(state, { type: "subscribe_newsletter", email: "reader@example.com" });
+  assert.equal(state.newsletterDismissed, true, "the popup closes as after a success");
+  assert.equal(state.newsletter, null, "but nothing was subscribed");
+  assert.equal(state.log[1].dropped, 1);
+  state = reduce(state, { type: "subscribe_newsletter", email: "reader@example.com" });
+  assert.equal(state.newsletter, "reader@example.com", "the retry subscribes");
+});
