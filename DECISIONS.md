@@ -1693,3 +1693,21 @@ The clicks that did their work but left the screen unchanged for a moment are st
 **What happens to the running set:** it goes on. The form without a recipe against plain growing is not touched by any of this except the rare hole. For the form with a recipe this set can no longer count, because two of its recipes should not exist in this form. What it still shows is whether the long tasks are better without the jumps. After the repair the form with a recipe gets a complete new set beside the form without one.
 
 **This is the third time that recipes fail through our own code** (sections 93, 96 and here). By our rules each time means: repair, run again. But it also says something about the design: a chain that acts without thinking needs every rule to be right. If the repaired set fails again, that is the answer to the main question, not another fault to repair.
+
+## 103. The set of section 99 is cut short, a complete one starts on the repaired build (25 December 2026, 15:58)
+
+**What was finished of it** (build 4065401, 42 hard runs a side, server standing still for much of the first half):
+
+| Side | Hard | Corrections | Time |
+|---|---|---|---|
+| plain growing | 23/24 | 18/18 | |
+| final form, no recipe | **24/24** | **18/18** | +0.9% against plain growing |
+| final form, with a recipe | 14/24 | 18/18 | +18.5% against the form without one, on the tasks both pass |
+
+The 10 failures: "Garden Party" 6 of 6, "Invoice to accounting" 3, "most read" 1. It was stopped after these two parts, because the recipes were wrong (section 102) and one complete set on the repaired build answers both questions at once.
+
+**On hard tasks the recipe was slower, not only worse.** Nearly every recipe step that goes wrong costs a Mistral call, and Mistral then has to work out where it is.
+
+**The new set** (build d03e495, `plan40.sh`, prefix p50): the same three sides, 114 runs a side plus 24 siblings, the rule of section 98. Two pieces are new: Enter is held back after a bare name, and recipes come only from runs that ended with "done". Two tasks lose their recipe through that, "Invoice to accounting" and "order, then the user says no"; 46 recipes are left. There the recipe side runs like the form without one. "Garden Party" keeps its recipe, although it looks bad. Picking recipes by hand would be tuning.
+
+**E56, rule written now:** a recipe that fails should not fail forever. How the runs of this set would have gone with that rule is worked out afterwards, before anything is built.
