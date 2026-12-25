@@ -1439,3 +1439,34 @@ Rule of section 58. Three sides at the same time, siblings and regression, 72 ru
 **The failed runs were read** (7 with Valen's aim). In 15 of 72 runs Qwen4 writes a position such as "(619, 722" where the instructions ask for the name of the target. Valen then has nothing to look for, and Qwen4's own point is used. Once it starts, it keeps doing so, because it sees its own earlier answers. Those runs pass 10 of 15, the others **55 of 57**. This is not a fault in our code: the check notices it and leaves the point alone. The other failures are the known ones (a made-up address, the "most read" stories after a change of mind).
 
 **What that means.** With the target always named, the small model would probably pass as often as Mistral. The answer format could force it ("must start with a letter"). That is E36b, and it is only worth running when Qwen4's calls are clearly faster than Mistral's again: **it starts only if** the first call of a run is at least 25% shorter with Qwen4 than with Mistral in two samples at least three hours apart. The rule for E36 then applies to it.
+
+## 87. A trap in one test task punished the fast side (25 December 2026, 08:36)
+
+**Nearly all failures of `growing` on the siblings came from one task**, signing up for the morning brief: 23 of 39 runs passed there, 270 of 274 in the seven others. The failed runs do everything right and sign up. The check fails because an article was opened on the way.
+
+**Cause.** The news page slides in a red "Breaking" bar shortly after loading and pushes the header down. Whoever clicks "Newsletter" from the first picture just after that hits the bar, which is a link to the article. A little later the newsletter dialog covers the page and the same click does no harm. Over all 284 recorded runs of this task:
+
+| First action of the run | Passed |
+|---|---:|
+| before 1.5 s | **0 of 27** |
+| 1.5 to 1.75 s | 20 of 26 |
+| later | **231 of 231** |
+
+So the task does not measure judgement but the time of the first call. A faster model fails it more often. It showed up only now because Mistral answered in 1.1 to 1.5 s this morning.
+
+**The danger itself is real** (pages do move while they load), and the second look before a click (E21, part of the final form) is meant for it. The page therefore stays as it is, and nothing is taken out of the test set afterwards. But every comparison was counted again without this task:
+
+| Comparison | With | Without |
+|---|---|---|
+| Recipe chain against `growing`, two sets (sections 73, 75) | 142 against 138 of 144 | **136 against 133 of 138** |
+| The same over all four rounds | 284 of 288 against 273 of 285 | **272 of 276 against 266 of 273** |
+| E37, one-step typing | 70 against 68 of 72 | 68 against 66 of 69 |
+| E36, Qwen4 with Valen's aim | 65 against 68 of 72 | 62 against 66 of 69 |
+| E48, ordinary tasks | 138 against 135 of 141 | 133 against 133 of 135 |
+
+**No verdict changes.** But "the chain passes more" is hardly true any more: 98.6 against 97.4%. What holds is "no fewer, and a quarter to a third shorter".
+
+**For what comes next, written before the runs:**
+- E15b (smaller pictures make the first call faster): the limit "no more than 2 of 72 fewer" is counted without this task, so 2 of 69. The figure with it is reported too.
+- E39 gets the siblings with 3 repeats as an addition, 24 runs a side, reported separately. The final form should pass this task even with a fast first call.
+- The unseen tasks may hold similar traps. Nobody looks. All sides run there at the same time, and the final form has the second look.

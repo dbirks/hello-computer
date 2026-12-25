@@ -10,15 +10,18 @@ The question: can a chain of fast Valen decisions, run by code, beat asking Mist
 
 **So far: yes, when the agent has done the task before. No for a new task.** The chain that wins repeats the saved steps of an earlier run. Valen finds and checks every target on the screen, and Mistral, with its memory of the conversation, steps in when something is off and says when the task is finished.
 
-| 144 runs a side: 24 known tasks, two rounds of 3 | Mistral every step, with memory | Saved steps, Valen checks (E41) |
+| 24 known tasks, four rounds of 3 on 24 and 25 December | Mistral every step, with memory | Saved steps, Valen checks (E41) |
 |---|---:|---:|
-| Passed | 138 | **142** |
-| Calls to Mistral | 1,211 | **596** |
-| Time on tasks both pass | | **25% shorter** (24.7 and 24.5%); for other tasks like these probably between 8 and 38% |
+| Passed | 273 of 285 | **284 of 288** |
+| The same without one task that punished fast clicks | 266 of 273 | 272 of 276 |
+| Wrongly reported as done | 11 | 2 |
+| Calls to Mistral | 2,443 | **1,197** |
+| Time on tasks both pass | | **27% shorter** (25, 25, 27 and 31%); for other tasks like these probably between 12 and 40% |
 
+- **So it does not pass clearly more tasks, it is faster.** In one task a bar slides in and a quick click lands on it. That cost Mistral alone most of its failures (DECISIONS.md, section 87).
 - **The same task again: 31% shorter (12 to 47%). A similar task: 8% shorter, but anything from 26% shorter to 19% longer is possible, so nothing is shown.** With slow pages, moved buttons and surprise panels it passed 36 of 36 and was 32% shorter.
 - **With nothing else on the server: 29% shorter** on the same task (46 of 48 passed against 47). Simple tasks take 40 to 60% of the time. Tasks where the user changes their mind, or where pages differ each time, gain nothing. For similar tasks it was 4%, so nothing certain.
-- **When a click gets lost** without a sign, the chain passed 22 of 24 and Mistral alone 16.
+- **When a click gets lost** without a sign, the chain passed 41 of 48 and Mistral alone 34 of 47. Shown the pictures from before and after its last step and asked to compare them, Mistral takes over better: 45 of 48.
 - **A recipe is only as good as the run it was saved from.** One saved run with detours used up the turns and the task failed twice.
 - **Not known yet:** how it does on tasks nobody tuned on. That comes last.
 
@@ -35,7 +38,7 @@ All designs tried, each measured side by side on the same build:
 
 - The growing conversation is no chain. It helps on hard and long tasks (117 of 132 against 90). On ordinary tasks it has no lead. Its time is not settled: when the server is busy, a call gets slower with every picture in the conversation (from 3 to 13 seconds), although nearly all of it comes from the cache. With 40 pictures instead of 8 it passed 125 of 132 hard and long runs against 114, at 3% more time. A version that drops old pictures and keeps the text passed about as many and is an option for a busy server.
 - Why the chains without saved steps lose: Valen sees well and fast, but does not know where the goal is going. Letting Mistral write more in advance makes its answers longer, and that eats the gain.
-- Two small helpers did hold up. **A second look before a click:** with a bar that slides in late, 1 wrong click instead of 14. **Valen's aim for Qwen4:** 67 of 72 instead of 55. Whether Qwen4 with this aim beats Mistral is being tested.
+- Two small helpers did hold up. **A second look before a click:** with a bar that slides in late, 1 wrong click instead of 14. **Valen's aim for Qwen4:** 67 of 72 instead of 55. It still does not beat Mistral: 65 of 72 against 68, and 65% longer on the morning of 25 December, when Qwen4's server was slow and Mistral's fast.
 - What only the owner of the model server can try: switching off Mistral's hidden thinking. It is more than half of each answer, and the server ignores every switch we send.
 - With real desktop programs (a text editor and a file manager) the first trial passed 20 of 24.
 - None of this is on `main` as a default yet. Open experiments: [docs/GOAL.md](docs/GOAL.md). All numbers: [DECISIONS.md](DECISIONS.md), from section 24 on.
