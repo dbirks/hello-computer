@@ -1,18 +1,29 @@
 # Status
 
-As of 24 December 2026. All work is on `main`. The next round of experiments is planned in [docs/GOAL.md](docs/GOAL.md).
+As of 25 December 2026. All work is on `main`. The next round of experiments is planned in [docs/GOAL.md](docs/GOAL.md).
 
 hello-computer controls a Linux desktop from a goal in words, typed or spoken. It works well on simple tasks in the test sandbox, and less well on tasks it has not been tuned on. **It has never run on a real desktop.** It is not ready to be left alone with real email or real money.
 
-## Second round, so far (24 December, still running)
+## Second round, so far (25 December, still running)
 
 The question: can a chain of fast Valen decisions, run by code, beat asking Mistral at every step without passing fewer tasks?
 
-**So far: only when it has done nearly the same task before.** Everything is measured side by side on the same build.
+**So far: yes, when the agent has done the task before. No for a new task.** The chain that wins repeats the saved steps of an earlier run. Valen finds and checks every target on the screen, and Mistral, with its memory of the conversation, steps in when something is off and says when the task is finished.
+
+| 144 runs a side, two separate sets | Mistral every step, with memory | Saved steps, Valen checks (E41) |
+|---|---:|---:|
+| Passed | 138 | **142** |
+| Calls to Mistral | 1,211 | **596** |
+| Time on tasks both pass | | **25% shorter** (24.7 and 24.5%) |
+
+- **The same task again: 29 to 33% shorter. A similar task: 3 to 14%.** With slow pages, moved buttons and surprise panels it passed 36 of 36 and was 32% shorter.
+- **Not known yet:** how much it saves when nothing else runs on the server. For similar tasks run alone it was 4% (19% shorter to 11% longer), so nothing certain. The same task run alone is being measured. Unseen tasks come last.
+
+All designs tried, each measured side by side on the same build:
 
 | Design | Passed | Mistral every step, same time | Time | Verdict |
 |---|---:|---:|---|---|
-| **Replay** a recorded run, Valen checks each step | 157 of 168 | 150 of 166 | about 30% shorter on the same task, 20% on a similar one | stays an option; it needs a recording |
+| Saved steps, but Mistral without memory steps in | 157 of 168 | 150 of 166 | about 30% shorter on the same task, 20% on a similar one | replaced by E41: it lost 6 of 72 against Mistral with memory |
 | Small loops for forms | 64 of 72 | 68 of 72 | about the same | no |
 | Valen drives a stretch by itself | 22 of 24 | trial runs only | 23 to 61% longer | no |
 | Qwen4 instead of Mistral | 60 of 72 | 67 of 72 | 8% shorter | no |
@@ -20,7 +31,7 @@ The question: can a chain of fast Valen decisions, run by code, beat asking Mist
 | **Growing conversation:** Mistral keeps its own last answers and pictures | 329 of 359 | 301 of 359 | 3 to 14% shorter by day, **20 to 49% longer** in the evening of 24 December | passes more hard and long tasks, confirmed twice. Its time depends on the server, see below |
 
 - The growing conversation is no chain. It helps on hard and long tasks (117 of 132 against 90). On ordinary tasks it has no lead. Its time is not settled: when the server is busy, a call gets slower with every picture in the conversation (from 3 to 13 seconds), although nearly all of it comes from the cache. With 40 pictures instead of 8 it passed 125 of 132 hard and long runs against 114, at 3% more time. A version that drops old pictures and keeps the text passed about as many and is an option for a busy server.
-- Why the chains lose: Valen sees well and fast, but does not know where the goal is going. Letting Mistral write more in advance makes its answers longer, and that eats the gain.
+- Why the chains without saved steps lose: Valen sees well and fast, but does not know where the goal is going. Letting Mistral write more in advance makes its answers longer, and that eats the gain.
 - Two small helpers did hold up. **A second look before a click:** with a bar that slides in late, 1 wrong click instead of 14. **Valen's aim for Qwen4:** 67 of 72 instead of 55. Whether Qwen4 with this aim beats Mistral is being tested.
 - What only the owner of the model server can try: switching off Mistral's hidden thinking. It is more than half of each answer, and the server ignores every switch we send.
 - With real desktop programs (a text editor and a file manager) the first trial passed 20 of 24.
