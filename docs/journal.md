@@ -396,3 +396,16 @@ One run per task says nothing about which is better. It did show four faults in 
 - **Seventh review with Gemini.** Its main objection (our opponent carries 40 pictures and is slow for that reason) did not hold: the version with one picture is slower still. Its point about desktop programs did, so the last test there reports time as well.
 - **Qwen4 workers:** two pieces, both right at the first attempt. Recipes from every passed run took 18 minutes, taking the rejected `loops` design out took about 10 (2,515 lines). No dropouts of the server this time.
 - **My own slips:** one claim about bare names in the log was wrong and was corrected a few minutes later; and I counted needless clicks with a new script that found nothing, although a working one already existed.
+
+## 25 December 2026, morning and midday (07:30 to 13:15)
+
+- **All kept pieces together, first set.** Without a recipe the final form holds up: 62 of 66 hard and long runs, plain growing 58. With a recipe it broke on long tasks: 16 of 23 against 20 of 24.
+- **Two hidden jumps were to blame for most of it.** When Valen did not see a step's button, our code went on to a later step that was visible. A search box is visible on nearly every page, so songs were never queued and mails never marked as unread. One of the jumps had been in the code since the first recipe version and leaves no trace of its own. On short tasks it never stood out.
+- **Tests with short tasks hide this kind of fault.** 284 of 288 looked like proof. The long tasks took two hours to show what four rounds of short ones had not.
+- **Smaller pictures failed on reading, not on clicking.** At half size Mistral still hit its targets but misread 106 of 240 small numbers. Every change to what the model sees now gets a reading test.
+- **The small model lost again,** with Valen's aim and with a senior behind it: fewer passes and up to 91% longer.
+- **A bug in our own mail page** had cost runs on every side: a mail found by search never opened.
+- **Qwen4 workers:** three safety pieces and most of the recipe clean-up. The brief with all ten findings in one hit the output limit with nothing written; split into three with "start editing within ten tool calls" it worked. From about 11:50 the plain model name was gone for most of each hour. The orchestrator finished the last tests of one piece by hand.
+- **My own slips.**
+  - My check script said "ALL OK" in spite of a clippy error, for how long I do not know. I only read the last lines.
+  - Two counting scripts gave wrong answers today. One matched the first of seven equal search fields, the other said "this jump never happens" because it could not see most runs. A zero needs a check that the counter can count at all.
