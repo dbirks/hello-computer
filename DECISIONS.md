@@ -1218,3 +1218,5 @@ No verdict changes, because the rules went by the measured saving and not by the
 - Adding a song from a similar recipe was slower with the chain (35 to 52 s against 15 to 31). That is the double work E44b is meant to cure.
 
 **E45 changed before its start (01:23):** three rounds instead of two, and each side goes first, second and last once. The rule stays: at least 15% shorter than `growing` and no more than 1 fewer passes, now of 48.
+
+**The robust set holds twice as well (01:33).** Second round, build 77a41e4, 36 runs a side: chain 35, chain with the old handover 36, `growing` 36. The chain is 24.1% shorter than `growing`. Both rounds together: **71 of 72 against 71 of 72, 28% shorter** (same tasks again 21 to 35%, other tasks like these 13 to 43%). The one failure was read: on a slow page Mistral reloaded in the middle of the order, had two candles in the basket, put that right and ran out of turns.
