@@ -1101,3 +1101,22 @@ Build aab7351, every picture encoded only once. Four settings at the same time, 
 **From here on, build 70dc9f7 with 40 pictures** for every growing side: E41 first, then E10c, the second half of E12, E37, E15, E36 and E38. Their rules stay as they are.
 
 **A fault of ours found while reading the failed runs:** when Mistral gives an answer our code cannot read twice in a row, the whole run ends. That hit 102 of 3,700 runs once and ended 2 of them. On the list for the final version.
+
+## 73. The recipe chain with the growing conversation (E41): 25% shorter, nothing lost; the handover (E44): rule (24 December 2026, 23:54)
+
+First part of the rule of section 70, build 70dc9f7, 40 pictures, three sides at the same time, siblings and regression with 3 repeats.
+
+| | direct | growing | recipe chain |
+|---|---:|---:|---:|
+| Passed of 72 | 71 | 70 | **71** |
+| Calls to Mistral | 689 | 613 | **304** |
+| Decisions by Valen | | | 479 |
+| Time on tasks both pass, against the chain | chain 35.9% shorter (31 to 41%) | chain **24.7% shorter** (20 to 29%) | |
+
+**This part of the rule is met:** no fewer passes and more than 15% shorter. Still to come: the robust set and the runs alone.
+
+**It depends on the recipe.** On the 16 tasks whose own recipe was saved it is 33% shorter (27 to 39%). On the 8 siblings, where Mistral first has to adapt the recipe of a similar task, it is 2.5% shorter (8% shorter to 3% longer), so nothing certain.
+
+**Where the time still goes, read from the runs.** After "Add Signal Fire to my playlist" Mistral took over, saw no confirmation on the page, and did the whole thing again: 7 to 10 calls where 1 would do. Valen had done it right. In its own conversation Mistral would have seen the open menu before. Over all 62 handovers this double work is 333 of 1,711 seconds (19%), almost all of it on that one kind of task.
+
+**E44, rule before the run.** At the handover Mistral also gets the picture from just before the last recipe step, and is told that the steps come from a run that worked and that each target was checked. Beside the chain without it, at the same time, siblings and regression with 3 repeats, 72 runs a side. **Kept** when it passes no more than 2 of 72 fewer, does not end more often with a wrong "done", and is at least 5% shorter on tasks both pass. The danger is that Mistral then believes a step that did not work.
