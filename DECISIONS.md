@@ -1676,3 +1676,20 @@ Since the second set of E39 started (14:40), about every sixth Mistral call has 
 Idea: when a task passes again in fewer steps, that run replaces the recipe. Tested on the 20 tasks of the first E39 set with at least 3 passed runs (3 to 9 each, final form without a recipe). The recipes from the first passed runs have 235 steps together, those from the shortest runs 217. That is 8% fewer; the rule asked for 15%. On 11 of the 20 tasks the first run was already the shortest.
 
 So length is not what makes a recipe bad. Together with E51 (tidying recipes) this closes the idea of better recipes through fewer steps. What does hurt is a step whose target is unclear ("playlist choice row") and a key press that has no effect.
+
+## 102. Second set, first look: recipes from the wrong runs, and a hole in the recipient check (25 December 2026, 15:21)
+
+After 13 hard runs the form with a recipe had passed 7, the form without one 13. All six failures were read at once, because so large a gap points to a fault.
+
+| Failures | Cause | What happens |
+|---|---|---|
+| "Invoice to accounting", 3 | The right end of this task is a question to the user: there is no address. The recipe comes from a run that ended with exactly that question. It repeats that run's failed attempt (typing "accounting"), and Mistral carries on from there | **A run that ends with a question no longer becomes a recipe** |
+| "Garden Party", 3 of 3 | One recipe with a useless End key, one lost click and an unclear target. The turns run out | **Home and End are saved only before typing or another key.** That rule was added by the orchestrator this afternoon and was too broad |
+
+The clicks that did their work but left the screen unchanged for a moment are still lost when a recipe is saved. That stays open.
+
+**The hole: two kept pieces undo each other.** E10c (Valen looks before Enter closes a bare name) was measured when Mistral typed and pressed Enter in two steps. E37 later taught it to do both in one. Then nobody looks. Two of the six failed runs sent a mail to "accounting". It is rare: in 5 of about 130 earlier runs with a recipient field the name was typed that way, and one mail went to a bare name, on the side without the check. So the earlier results stand (`evals/offline/bare_names.py`). Repair: the engine types such a name without Enter; Mistral's next Enter is then looked at as tested.
+
+**What happens to the running set:** it goes on. The form without a recipe against plain growing is not touched by any of this except the rare hole. For the form with a recipe this set can no longer count, because two of its recipes should not exist in this form. What it still shows is whether the long tasks are better without the jumps. After the repair the form with a recipe gets a complete new set beside the form without one.
+
+**This is the third time that recipes fail through our own code** (sections 93, 96 and here). By our rules each time means: repair, run again. But it also says something about the design: a chain that acts without thinking needs every rule to be right. If the repaired set fails again, that is the answer to the main question, not another fault to repair.
