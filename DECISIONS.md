@@ -1069,3 +1069,9 @@ Build 6526acb, siblings and regression, 72 runs a side, three sides at the same 
 **E35 as a whole: missed**, because of the first half. As a chain with `direct` behind it, replay stays an option.
 
 **E41 built, build 70dc9f7.** A trial run of the three tasks replay had failed: all three passed. Valen decided 8 to 12 steps in a row, then Mistral took over with its memory.
+
+## 71. Typing at the cursor (E30): kept (24 December 2026, 20:28)
+
+Second half of the rule, build aab7351, siblings and regression, 72 runs a side at the same time as `growing`: **71 of 72 on both sides**, no more than 2 fewer were allowed. It is 2.6% longer (range 2% shorter to 8% longer), so in web pages it brings nothing. It was used 29 times there. The one failure is the invoice to a bare "accounting", as without it.
+
+With the first half (section 66) the rule is met: **kept.** It is in for the sake of real programs, where "replace" can wipe out a whole document. It is part of the combination E39.
