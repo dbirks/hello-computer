@@ -280,11 +280,6 @@ impl DirectPolicy {
             system_prompt(self.type_at_cursor, self.one_step_typing, self.retry_once);
     }
 
-    /// Whether the ledger contains a correction not seen by this policy.
-    pub(crate) fn correction_arrived(&self, ledger: &Ledger) -> bool {
-        self.goal_state.corrected(ledger)
-    }
-
     /// Restates a newly arrived correction without producing an action.
     pub(crate) async fn restate_correction(
         &mut self,
@@ -296,11 +291,6 @@ impl DirectPolicy {
                 .restatement(&*self.model, ctx, recorder)
                 .await;
         }
-    }
-
-    /// The restated goal currently shown in planner prompts.
-    pub(crate) fn goal_now(&self) -> Option<&str> {
-        self.goal_state.goal_now()
     }
 
     /// Marks corrections seen after this policy has used them in a prompt.
@@ -677,8 +667,8 @@ pub const AIM_TARGET_DESCRIPTION: &str =
 /// the check can find the name on the screen. The description is put into
 /// the one [`next_action_schema`] at call time, never copied from it, so
 /// the two schemas cannot drift apart. With `aim` false the result is
-/// [`next_action_schema`] byte for byte, and the other policies — split
-/// and loops — keep using the one schema untouched.
+/// [`next_action_schema`] byte for byte, and the split policy keeps using
+/// the one schema untouched.
 pub(crate) fn next_action_schema_with_aim(aim: bool) -> Value {
     let mut schema = next_action_schema();
     if !aim {

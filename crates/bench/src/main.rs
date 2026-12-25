@@ -49,8 +49,8 @@ enum Command {
         /// Config file to build the engine from.
         #[arg(long)]
         config: Option<std::path::PathBuf>,
-        /// Policy to run: direct, split, growing, replay or loops. Overrides engine.policy.
-        #[arg(long, value_name = "direct|split|growing|replay|loops")]
+        /// Policy to run: direct, split, growing or replay. Overrides engine.policy.
+        #[arg(long, value_name = "direct|split|growing|replay")]
         policy: Option<String>,
         /// Directory containing <scenario id>.json recipes, for the replay
         /// policy.

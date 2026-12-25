@@ -163,8 +163,6 @@ pub enum EnginePolicy {
     Growing,
     /// Saved steps checked by a fast decider, with planner fallback.
     Replay,
-    /// Small planner-selected loops checked one action at a time.
-    Loops,
 }
 
 impl EnginePolicy {
@@ -176,7 +174,6 @@ impl EnginePolicy {
             Self::Split => "split",
             Self::Growing => "growing",
             Self::Replay => "replay",
-            Self::Loops => "loops",
         }
     }
 }
@@ -184,8 +181,7 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct", "split", "growing", "replay" or
-    /// "loops".
+    /// Which policy runs: "direct", "split", "growing" or "replay".
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
     pub max_images: usize,
@@ -397,7 +393,6 @@ impl Config {
                 "split" => EnginePolicy::Split,
                 "growing" => EnginePolicy::Growing,
                 "replay" => EnginePolicy::Replay,
-                "loops" => EnginePolicy::Loops,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -837,7 +832,6 @@ mod tests {
         assert_eq!(EnginePolicy::Split.as_str(), "split");
         assert_eq!(EnginePolicy::Growing.as_str(), "growing");
         assert_eq!(EnginePolicy::Replay.as_str(), "replay");
-        assert_eq!(EnginePolicy::Loops.as_str(), "loops");
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
         let growing: EngineConfig = toml::from_str("policy = 'growing'").unwrap();
@@ -848,6 +842,8 @@ mod tests {
         let default: EngineConfig = toml::from_str("").unwrap();
         assert_eq!(default.policy, EnginePolicy::Direct);
         assert_eq!(default.max_images, 8);
+        // A dropped policy is rejected like any other unknown one.
+        assert!(toml::from_str::<EngineConfig>("policy = 'loops'").is_err());
     }
 
     #[test]
