@@ -355,3 +355,24 @@ One run per task says nothing about which is better. It did show four faults in 
 - For six minutes around 13:00 the model did not answer under its general name. We waited.
 
 **Orchestrator mistakes.** I ran all checks on the empty checkout and got 768 green tests before I noticed that nothing had changed. Looking at the diff comes first. And the rule for the check before "done" only asked for a count, so an accident would have met it.
+
+## 24 December, evening: a good result that depended on the time of day (16:00 to 23:30)
+
+**Who did what.** Qwen4 took six rejected experiments out of the code (10,467 lines), built the memory that drops old pictures (E40) and let the recipe chain hand over to the growing conversation (E41). The orchestrator scored seven comparisons, read some 60 failed runs and got a fifth opinion from Gemini.
+
+**What we learned**
+
+- **The growing conversation is not always faster.** One run at a time it was suddenly 49% slower than the rebuilt prompt. For stretches of a few minutes each picture in the conversation made a call slower, up to 26 seconds, although it all came from the cache. By day this had never happened. The first guess, the upload from this computer, was wrong: that takes 0.3 seconds.
+- **More memory helps.** 40 pictures instead of 8: 125 of 132 hard and long runs instead of 114.
+- **Valen's recipe chain fails only after it hands over.** All 6 failures of 72 came when the forgetful partner took over. With recipes that do not quite fit it passed 35 of 36, 30% faster. That gave the idea for E41.
+- **The old chain from round one stays rejected,** but by much less than we had published.
+
+**How Qwen4 did as a worker**
+
+- **Taking code out was its best piece.** Ten thousand lines, and what was left behaved exactly as before. One clumsy line to fix.
+- **The server let it down.** From 17:40 on, about every third request to the general name failed with "model not found". A worker dies of the first one. Its session is saved, so a small script now picks it up again each time.
+
+**Orchestrator mistakes**
+
+- I started three waits at once and wondered why nothing had moved after half an hour. It had been ten minutes.
+- STATUS.md said "3 to 14% shorter" for half a day, measured only while several runs shared the server. Speed alone should have been measured before that sentence.
