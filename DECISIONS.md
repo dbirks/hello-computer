@@ -1319,3 +1319,31 @@ Build 521f3a9, 40 pictures, four sides at the same time. In the first minutes th
 | **Long tasks,** 25 to 60 steps, 6 tasks | 18 | more than 2 fewer |
 
 Over all of them no more than 2 extra wrong "done". The recipes come from the *first* passed run of each task in the records, not the best one. 3 tasks have no usable passed run; there the chain is just `growing`.
+
+## 81. Second round: the handover with a comparison is kept (E44c), "repeat once" narrowly not (E48) (25 December 2026, 05:30)
+
+Same build and same four sides as section 79, a few hours later. Both rounds together:
+
+| | growing | growing, repeat once (E48) | recipe chain | chain with handover (E44c) |
+|---|---:|---:|---:|---:|
+| Lost clicks | 34 of 47 | 38 of 46 | 41 of 48 | **45 of 48** |
+| Wrong "done" there | 11 | 3 | 6 | 3 |
+| Ordinary tasks | 135 of 141 | 138 of 141 | 142 of 144 | 141 of 144 |
+| Wrong "done" there | 5 | 3 | 0 | 3 |
+| Calls to Mistral, ordinary | 1,232 | 1,250 | 601 | **539** |
+| Time on ordinary tasks both pass, against `growing` | | 2.4% longer | 29.0% shorter | **32.9% shorter** |
+
+Runs lost to the server are left out (3 on lost clicks, 6 on ordinary tasks).
+
+**E44c is kept.** 4 more passes on lost clicks, 1 fewer on ordinary tasks (4 were allowed), 142 instead of 202 calls after the end of the recipe (30% fewer), and 5.5% shorter than the chain without it (other tasks like these: 16% shorter to 5% longer). The gain in time is small and not certain; what counts is that it copes better with a step that did nothing. **The third wording did it:** the first two told Mistral what *not* to do, this one gives it two pictures and asks it to compare.
+
+**E48 is not kept.** It needed 12 percentage points more passes on lost clicks and got 10 (83 against 72%). Its other limits are all met. On the two songs it went from 2 of 11 to 10 of 12, but on the lost order from 3 of 6 to 0 of 6: the added sentence "check whether it went through before you repeat something that orders" makes Mistral check, find nothing, and stop. That is the more careful behaviour, and the test counts it as failed. The option stays in the code, switched off, and the limits are not bent afterwards.
+
+**The recipe chain, all rounds so far** (E41 without the handover), known tasks:
+
+| Round | Build | Chain | growing | Shorter by |
+|---|---|---:|---:|---:|
+| 24 Dec 23:16 | 70dc9f7 | 71 of 72 | 70 of 72 | 24.7% |
+| 25 Dec 00:36 | 77a41e4 | 71 of 72 | 68 of 72 | 24.5% |
+| 25 Dec 03:09 | 521f3a9 | 71 of 72 | 67 of 72 | 27.3% |
+| 25 Dec 04:48 | 521f3a9 | 71 of 72 | 68 of 69 | 31.3% |
