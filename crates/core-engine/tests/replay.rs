@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use agent_types::ChatPart;
 use common::*;
-use core_engine::{Ledger, Policy, ReplayPolicy, Step};
+use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step};
 use replay_support::*;
 use serde_json::json;
 
@@ -16,7 +16,7 @@ use serde_json::json;
 async fn happy_path_fits_once_and_finishes_with_a_live_planner_check() {
     let saved = recipe_step("First button", false);
     let planner = Arc::new(FakeChatModel::from_json(vec![
-        json!({"usable": true, "steps": [{"from": 1, "target": "First button"}]}),
+        json!({"usable": true, "change": [], "drop": [], "insert": []}),
         direct_answer("done", ""),
     ]));
     let decider = ScriptedDecider::new(vec![pass()]);
@@ -24,6 +24,7 @@ async fn happy_path_fits_once_and_finishes_with_a_live_planner_check() {
         planner.clone(),
         decider.clone(),
         Some(recipe("old goal", vec![saved])),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -67,6 +68,7 @@ async fn equal_goals_skip_the_fit_call() {
         planner.clone(),
         decider.clone(),
         Some(recipe("same goal", vec![recipe_step("Button", false)])),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -93,14 +95,18 @@ async fn equal_goals_skip_the_fit_call() {
 #[tokio::test]
 async fn an_unusable_fit_falls_back_to_direct() {
     let planner = Arc::new(FakeChatModel::from_json(vec![
-        json!({"usable": false, "steps": []}),
+        json!({"usable": false}),
         direct_answer("done", ""),
     ]));
     let decider = ScriptedDecider::new(Vec::new());
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
-        Some(recipe("old", vec![recipe_step("Button", false)])),
+        Some(recipe(
+            "old window",
+            vec![recipe_step("Window button", false)],
+        )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -125,6 +131,7 @@ async fn a_covered_target_falls_back_once_then_resumes() {
         planner.clone(),
         decider.clone(),
         Some(recipe("same", vec![recipe_step("Recipe button", false)])),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();

@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{
-    check, early, fit, look_ahead, planner_match,
+    check, early, planner_match,
     policy::{PendingPlannerStep, ReplayPolicy, ReplayState},
 };
 
@@ -65,25 +65,9 @@ pub(crate) async fn next_step(
         if let Some(state) = policy.state.as_mut() {
             state.fit_attempted = true;
         }
-        if policy.fast_fit {
-            // The fast start runs the fitting call on its own; neutral
-            // leading steps may run while it is in flight.
-            early::start(policy, &recipe, &ctx, recorder);
-        } else if recipe.goal != ctx.goal {
-            match fit::fit(&policy.planner, &recipe, &ctx, recorder).await {
-                Ok(Some(fitted)) => {
-                    if let Some(state) = policy.state.as_mut() {
-                        state.recipe = fitted;
-                    }
-                }
-                Ok(None) => {
-                    return direct_after_drop(policy, ctx, recorder, "fit_unusable").await;
-                }
-                Err(_) => {
-                    return direct_after_drop(policy, ctx, recorder, "fit_error").await;
-                }
-            }
-        }
+        // The fitting call runs on its own; neutral leading steps may run
+        // while it is in flight.
+        early::start(policy, &recipe, &ctx, recorder);
     }
     // While the fast fitting call runs, up to two neutral leading steps may
     // already run; anything else waits for the answer before going on.
@@ -151,13 +135,7 @@ pub(crate) async fn next_step(
         latency_ms: crate::direct::duration_millis(response.latency),
         usage: response.usage,
     });
-    let gate = match check::interpret(
-        &response,
-        &current,
-        next.as_ref(),
-        &Default::default(),
-        policy.look_ahead,
-    ) {
+    let gate = match check::interpret(&response, &current, next.as_ref(), &Default::default()) {
         Ok(gate) => gate,
         Err(error) => {
             tracing::warn!("the recipe answer could not be read: {error}");
@@ -171,7 +149,6 @@ pub(crate) async fn next_step(
                 Err(_) => return fallback(policy, ctx, recorder, "invalid_recipe_step").await,
             };
             advance(policy, 1);
-            mark_prev_skipped(policy, false);
             mark_recipe_step(policy, &ctx);
             Ok(step)
         }
@@ -189,34 +166,10 @@ pub(crate) async fn next_step(
             // The current step was already unnecessary; the following one
             // ran instead, so both are finished.
             advance(policy, 2);
-            mark_prev_skipped(policy, true);
             mark_recipe_step(policy, &ctx);
             Ok(step)
         }
-        Gate::Stop { reason } => {
-            if policy.look_ahead {
-                match look_ahead::skip(policy, &ctx, recorder, &response).await {
-                    Ok(Some(step)) => {
-                        mark_recipe_step(policy, &ctx);
-                        return Ok(step);
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        tracing::warn!("the look-ahead failed: {error}");
-                        return fallback(policy, ctx, recorder, "decider_error").await;
-                    }
-                }
-            }
-            fallback(policy, ctx, recorder, &reason).await
-        }
-    }
-}
-
-/// Records whether this turn skipped recipe steps without running them, so
-/// a look-ahead never stacks on one before the screen has changed.
-fn mark_prev_skipped(policy: &mut ReplayPolicy, skipped: bool) {
-    if let Some(state) = policy.state.as_mut() {
-        state.prev_skipped = skipped;
+        Gate::Stop { reason } => fallback(policy, ctx, recorder, &reason).await,
     }
 }
 
@@ -249,24 +202,18 @@ pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
 }
 
 /// Remembers the picture this turn's recipe step was decided on, so the
-/// inner policy can see the screen the handover happens on. Only the
-/// option-on policy keeps it; a plain run stores nothing.
+/// inner policy can see the screen the handover happens on.
 fn mark_recipe_step(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
-    if !policy.handover {
-        return;
-    }
     policy.last_step_from_recipe = true;
     policy.handover_before = Some(Arc::clone(&ctx.frame.image));
 }
 
-/// The recipe is finished: when its last step was the turn directly before
-/// and the option is on, the inner policy also gets the screen that step was
-/// decided on, for its next request. Only the end of the recipe hands over;
-/// in the middle of one the extra picture made the runs longer (DECISIONS.md,
-/// section 75).
+/// The recipe is finished: when its last step was the turn directly before,
+/// the inner policy also gets the screen that step was decided on, for its
+/// next request. Only the end of the recipe hands over; in the middle of one
+/// the extra picture made the runs longer (DECISIONS.md, section 75).
 fn hand_over(policy: &mut ReplayPolicy) {
-    if policy.handover
-        && policy.last_step_from_recipe
+    if policy.last_step_from_recipe
         && let Some(before) = policy.handover_before.take()
     {
         policy
@@ -385,7 +332,6 @@ async fn fallback(
     recorder: &dyn Recorder,
     reason: &str,
 ) -> Result<Step, ModelError> {
-    mark_prev_skipped(policy, false);
     recorder.record(&TraceEvent::Escalation {
         tick: ctx.tick,
         reason: reason.into(),

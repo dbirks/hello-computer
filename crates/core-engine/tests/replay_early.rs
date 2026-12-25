@@ -14,7 +14,7 @@ use agent_types::{Action, ChatModel, ChatRequest, ChatResponse, ModelError, Trac
 use async_trait::async_trait;
 use common::*;
 use core_engine::replay::{RecipeAction, RecipeStep};
-use core_engine::{Ledger, Policy, ReplayPolicy, Step, StepContext};
+use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step, StepContext};
 use replay_support::*;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -132,8 +132,12 @@ async fn a_neutral_step_runs_before_the_slow_answer() {
             fill_step("Old field", "old"),
         ],
     );
-    let mut policy =
-        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(old),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -207,8 +211,8 @@ async fn a_step_that_shares_a_word_with_the_old_goal_waits() {
             "Send the report",
             vec![recipe_step("Send button", false)],
         )),
-    )
-    .with_fast_fit(true);
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     // The recorder goes into the spawned call; the test keeps its own
@@ -246,8 +250,12 @@ async fn a_conflict_drops_the_recipe() {
             recipe_step("Archive button", false),
         ],
     );
-    let mut policy =
-        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(old),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -294,8 +302,12 @@ async fn a_correction_aborts_the_fitting_call() {
             recipe_step("Drafts folder", false),
         ],
     );
-    let mut policy =
-        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(old),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -351,8 +363,12 @@ async fn a_risky_step_waits_and_asks_as_usual() {
             true,
         )],
     );
-    let mut policy =
-        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(old),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -400,8 +416,12 @@ async fn a_dangerous_fill_waits_and_asks_as_usual() {
             RecipeStep::new(RecipeAction::new("click"), "Drafts folder", false),
         ],
     );
-    let mut policy =
-        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(old),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -426,7 +446,12 @@ async fn a_dropped_wait_does_not_lose_the_fitted_steps() {
     );
     let decider = ScriptedDecider::new(vec![pass()]);
     let old = recipe("Send the report", vec![recipe_step("Send button", false)]);
-    let mut policy = ReplayPolicy::new(planner.clone(), decider, Some(old)).with_fast_fit(true);
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider,
+        Some(old),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -455,8 +480,12 @@ async fn a_step_without_a_target_never_runs_early() {
             recipe_step("Archive button", false),
         ],
     );
-    let mut policy =
-        ReplayPolicy::new(planner.clone(), decider.clone(), Some(old)).with_fast_fit(true);
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(old),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();

@@ -91,6 +91,7 @@ async fn a_step_without_a_target_goes_to_the_inner_policy_and_the_recipe_goes_on
             "same",
             vec![key_step("ctrl+s", ""), recipe_step("Next button", false)],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -143,10 +144,8 @@ async fn typing_at_the_cursor_goes_to_the_inner_policy_and_the_recipe_goes_on() 
             "same",
             vec![typed_step("hello", ""), recipe_step("Next button", false)],
         )),
-    )
-    .with_planner_policy(Box::new(
-        DirectPolicy::new(planner.clone()).with_type_at_cursor(true),
-    ));
+        Box::new(DirectPolicy::new(planner.clone()).with_type_at_cursor(true)),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -196,6 +195,7 @@ async fn a_targetless_step_as_the_next_step_is_never_asked_about() {
                 "same",
                 vec![recipe_step("First button", false), following],
             )),
+            Box::new(DirectPolicy::new(planner.clone())),
         );
         let frame = frame(0);
         let ledger = Ledger::new();

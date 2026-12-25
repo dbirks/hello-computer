@@ -15,7 +15,7 @@ use std::{
 
 use agent_types::{DecisionResponse, TraceEvent, Usage};
 use common::*;
-use core_engine::{Ledger, Policy, ReplayPolicy, Step};
+use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step};
 use replay_support::*;
 
 /// Collects every event field into strings, so a test can ask whether a
@@ -81,9 +81,10 @@ fn escalations(recorder: &FakeRecorder) -> Vec<String> {
 fn one_click_policy(decider: Arc<ScriptedDecider>) -> ReplayPolicy {
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
     ReplayPolicy::new(
-        planner,
+        planner.clone(),
         decider,
         Some(recipe("same", vec![recipe_step("One", false)])),
+        Box::new(DirectPolicy::new(planner)),
     )
 }
 
@@ -102,7 +103,10 @@ async fn a_decider_error_is_logged() {
     let ctx = context("same", &ledger, &frame, 0, None);
     let step = policy.next_step(ctx, &recorder).await.unwrap();
     assert!(matches!(step, Step::Done { .. }));
-    assert_eq!(escalations(&recorder), vec!["decider_error".to_string()]);
+    assert_eq!(
+        escalations(&recorder),
+        vec!["fit_skipped".to_string(), "decider_error".to_string()]
+    );
     assert!(
         log.lines().iter().any(|line| line.contains("failed")),
         "the decider error must be logged: {:?}",
@@ -129,52 +133,13 @@ async fn a_bad_decider_answer_is_logged() {
     let ctx = context("same", &ledger, &frame, 0, None);
     let step = policy.next_step(ctx, &recorder).await.unwrap();
     assert!(matches!(step, Step::Done { .. }));
-    assert_eq!(escalations(&recorder), vec!["decider_error".to_string()]);
+    assert_eq!(
+        escalations(&recorder),
+        vec!["fit_skipped".to_string(), "decider_error".to_string()]
+    );
     assert!(
         log.lines().iter().any(|line| line.contains("read")),
         "the bad answer must be logged: {:?}",
-        log.lines()
-    );
-}
-
-#[tokio::test]
-async fn a_look_ahead_error_is_logged() {
-    // The current step is not visible, the next one is out of reach, and
-    // the second question set fails: the look-ahead error must be logged
-    // even though the run goes on with the planner.
-    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
-    let decider = ScriptedDecider::new(vec![decision_with_next(
-        0.0,
-        0.0,
-        1.0,
-        Some((0.4, 0.0, 1.0)),
-    )]);
-    let mut policy = ReplayPolicy::new(
-        planner,
-        decider.clone(),
-        Some(recipe(
-            "same",
-            vec![
-                recipe_step("One", false),
-                recipe_step("Two", false),
-                recipe_step("Three", false),
-            ],
-        )),
-    )
-    .with_look_ahead(true);
-    let frame = frame(0);
-    let ledger = Ledger::new();
-    let recorder = FakeRecorder::default();
-    let log = WarnLog::default();
-    let dispatch = tracing::Dispatch::new(Arc::new(log.clone()));
-    let _guard = tracing::dispatcher::set_default(&dispatch);
-    let ctx = context("same", &ledger, &frame, 0, None);
-    let step = policy.next_step(ctx, &recorder).await.unwrap();
-    assert!(matches!(step, Step::Done { .. }));
-    assert_eq!(escalations(&recorder), vec!["decider_error".to_string()]);
-    assert!(
-        log.lines().iter().any(|line| line.contains("look-ahead")),
-        "the look-ahead error must be logged: {:?}",
         log.lines()
     );
 }

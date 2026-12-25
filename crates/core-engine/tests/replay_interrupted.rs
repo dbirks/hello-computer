@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use common::*;
 use core_engine::replay::{Recipe, RecipeAction, RecipeStep};
-use core_engine::{Ledger, Policy, ReplayPolicy};
+use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy};
 use replay_support::*;
 
 /// The recipe's first step is the fill that gets interrupted: a fill on a
@@ -38,7 +38,12 @@ async fn interrupted_step_gives_the_turn_to_the_planner(interrupted_line: &str) 
         "Planner button",
     )]));
     let decider = ScriptedDecider::new(vec![pass()]);
-    let mut policy = ReplayPolicy::new(planner.clone(), decider.clone(), Some(recipe_with_fill()));
+    let mut policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(recipe_with_fill()),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();

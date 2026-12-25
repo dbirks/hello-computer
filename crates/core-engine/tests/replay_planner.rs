@@ -9,7 +9,7 @@ use std::sync::Arc;
 use agent_types::{Action, DecisionResponse};
 use common::*;
 use core_engine::{
-    Ledger, Policy, ReplayPolicy, Step, StepContext,
+    DirectPolicy, Ledger, Policy, ReplayPolicy, Step, StepContext,
     replay::{Recipe, RecipeAction, RecipeStep},
 };
 use replay_support::*;
@@ -22,7 +22,12 @@ fn make_policy(
 ) -> (Arc<FakeChatModel>, Arc<ScriptedDecider>, ReplayPolicy) {
     let planner = Arc::new(FakeChatModel::from_json(planner_answers));
     let decider = ScriptedDecider::new(decider_answers);
-    let policy = ReplayPolicy::new(planner.clone(), decider.clone(), Some(recipe));
+    let policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(recipe),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     (planner, decider, policy)
 }
 

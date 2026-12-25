@@ -362,27 +362,23 @@ fn build_policy_for_scenario(
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
             let recipe = load_recipe(recipes_dir, scenario_id)?;
-            let policy = ReplayPolicy::new(Arc::clone(planner), decider, recipe)
-                .with_fast_fit(config.engine.replay_fast_fit)
-                .with_look_ahead(config.engine.replay_look_ahead)
-                .with_handover(config.engine.replay_handover);
-            // With `[engine] replay_growing` the turns the recipe does not
-            // go to a growing policy, built by the one function the growing
-            // policy itself uses, so every growing option applies to it.
-            if config.engine.replay_growing {
-                return Ok(Box::new(
-                    policy.with_planner_policy(Box::new(growing_policy(planner, config)?)),
-                ));
-            }
-            Ok(Box::new(policy))
+            // The turns the recipe does not go to a growing policy, built
+            // by the one function the growing policy itself uses, so every
+            // growing option applies to it.
+            let partner: Box<dyn Policy> = Box::new(growing_policy(planner, config)?);
+            Ok(Box::new(ReplayPolicy::new(
+                Arc::clone(planner),
+                decider,
+                recipe,
+                partner,
+            )))
         }
     }
 }
 
 /// The growing policy one run uses: the aim check optional, every growing
-/// option wired from the config. The replay policy with `[engine]
-/// replay_growing` builds its inner policy with this same function, so the
-/// two can never drift apart.
+/// option wired from the config. The replay policy builds its inner policy
+/// with this same function, so the two can never drift apart.
 fn growing_policy(planner: &Arc<dyn ChatModel>, config: &Config) -> Result<GrowingPolicy> {
     // The aim check is optional: without a decider it builds, off.
     let aim = aim_decider(config, Arc::clone(planner))?;

@@ -16,7 +16,7 @@ use agent_types::{
 };
 use async_trait::async_trait;
 use common::*;
-use core_engine::{Engine, EngineConfig, Policy, ReplayPolicy, Step, StepContext};
+use core_engine::{DirectPolicy, Engine, EngineConfig, Policy, ReplayPolicy, Step, StepContext};
 use image::{Rgb, RgbImage};
 use replay_support::{ScriptedDecider, direct_answer, pass, recipe, recipe_step, stop};
 use tokio::{
@@ -540,6 +540,7 @@ async fn replay_goes_on_after_a_refused_click() {
             "test goal",
             vec![recipe_step("First button", false)],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let policy = ShiftOncePolicy {
         inner: replay,
@@ -693,6 +694,7 @@ async fn replay_reasks_the_step_the_engine_skipped() {
                 recipe_step("Second button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let policy = ShiftOncePolicy {
         inner: replay,
@@ -758,6 +760,7 @@ async fn replay_runs_both_steps_when_look_again_is_off() {
                 recipe_step("Second button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let recorder = Arc::new(FakeRecorder::default());
     let (handle, _commands, _events) = spawn_run(

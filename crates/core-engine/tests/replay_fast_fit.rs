@@ -9,7 +9,7 @@ use std::sync::Arc;
 use agent_types::{Action, DecisionResponse, TraceEvent};
 use common::*;
 use core_engine::replay::{RecipeAction, RecipeStep};
-use core_engine::{Ledger, Policy, ReplayPolicy, Step, StepContext, replay::Recipe};
+use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step, StepContext, replay::Recipe};
 use replay_support::*;
 use serde_json::{Value, json};
 
@@ -20,8 +20,12 @@ fn fast_policy(
 ) -> (Arc<FakeChatModel>, Arc<ScriptedDecider>, ReplayPolicy) {
     let planner = Arc::new(FakeChatModel::from_json(planner_answers));
     let decider = ScriptedDecider::new(decider_answers);
-    let policy =
-        ReplayPolicy::new(planner.clone(), decider.clone(), Some(recipe)).with_fast_fit(true);
+    let policy = ReplayPolicy::new(
+        planner.clone(),
+        decider.clone(),
+        Some(recipe),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
     (planner, decider, policy)
 }
 
@@ -279,32 +283,4 @@ async fn an_unusable_answer_falls_back_to_direct() {
     assert_eq!(planner.requests().len(), 2);
     assert!(decider.requests().is_empty());
     assert_eq!(escalations(&recorder), vec!["fit_unusable".to_string()]);
-}
-
-#[tokio::test]
-async fn with_the_option_off_a_whitespace_only_change_still_fits_the_old_way() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        json!({"usable": true, "steps": [{"from": 1, "target": "First button"}]}),
-        direct_answer("done", ""),
-    ]));
-    let decider = ScriptedDecider::new(vec![pass()]);
-    let mut policy = ReplayPolicy::new(
-        planner.clone(),
-        decider,
-        Some(recipe("old goal", vec![recipe_step("First button", false)])),
-    );
-    let frame = frame(0);
-    let ledger = Ledger::new();
-    let recorder = FakeRecorder::default();
-    let first = next(
-        &mut policy,
-        context("old  goal ", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
-    assert_eq!(target(&first), "First button");
-    let fit = &planner.requests()[0];
-    assert_eq!(fit.schema.as_ref().unwrap().0, "recipe_fit");
-    // The old prompt, not the short change-only one.
-    assert!(!system_prompt_of(fit).contains("one line of compact JSON"));
 }

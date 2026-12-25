@@ -6,10 +6,7 @@ use agent_types::{Action, ChatModel, Decider, ModelError, Recorder};
 use image::RgbImage;
 use tokio::task::JoinHandle;
 
-use crate::{
-    DirectPolicy,
-    policy::{Policy, Step, StepContext},
-};
+use crate::policy::{Policy, Step, StepContext};
 
 use super::{early, executor, recipe::Recipe};
 
@@ -34,10 +31,6 @@ pub(crate) struct ReplayState {
     pub planner_streak: u32,
     /// A planner action proposed as a saved step, awaiting engine confirmation.
     pub pending: Option<PendingPlannerStep>,
-    /// The previous turn skipped recipe steps without running them. A
-    /// look-ahead must not stack on that skip until an action has changed
-    /// the screen in between.
-    pub prev_skipped: bool,
 }
 
 pub struct ReplayPolicy {
@@ -45,18 +38,14 @@ pub struct ReplayPolicy {
     pub(crate) decider: Arc<dyn Decider>,
     /// The policy that answers whenever the recipe does not: the planner
     /// questions mid-recipe, the final decision after the recipe ran out,
-    /// and every turn after a drop. `ReplayPolicy::new` fills it with a
-    /// `DirectPolicy`; [`ReplayPolicy::with_planner_policy`] replaces it,
-    /// so `[engine] replay_growing` can hand over to a growing policy.
+    /// and every turn after a drop. `ReplayPolicy::new` takes it as its
+    /// growing partner, built by the hosts with the same code that builds
+    /// the growing policy, so every growing option applies to it.
     pub(crate) planner_policy: Box<dyn Policy>,
     pub(crate) state: Option<ReplayState>,
     /// User updates already handled by the replay policy. The inner policy
     /// keeps its own copy for goal restatement after the recipe is dropped.
     pub(crate) updates: Vec<String>,
-    /// `[engine] replay_fast_fit`: the cheaper start of `replay::early`.
-    pub(crate) fast_fit: bool,
-    /// `[engine] replay_look_ahead`: the skip of `replay::look_ahead`.
-    pub(crate) look_ahead: bool,
     /// The spawned fitting call of the fast start, while it runs.
     pub(crate) fit_task: Option<JoinHandle<Result<early::FitOutcome, ModelError>>>,
     /// Whether the step the engine got last came from the inner policy.
@@ -64,11 +53,8 @@ pub struct ReplayPolicy {
     /// [`Policy::action_not_run`]; that report must reach the inner policy
     /// when it proposed the step, and only then.
     pub(crate) last_step_from_inner: bool,
-    /// `[engine] replay_handover`: hand the picture the last recipe step
-    /// was decided on to the inner policy when it takes a turn.
-    pub(crate) handover: bool,
     /// The picture the last recipe step was decided on, kept while the next
-    /// turn may still hand it over to the inner policy.
+    /// turn hands it over to the inner policy.
     pub(crate) handover_before: Option<Arc<RgbImage>>,
     /// Whether the step the engine got last was a recipe step that this
     /// policy itself returned. Only that step can be handed over; a step
@@ -82,6 +68,7 @@ impl ReplayPolicy {
         planner: Arc<dyn ChatModel>,
         decider: Arc<dyn Decider>,
         recipe: Option<Recipe>,
+        planner_policy: Box<dyn Policy>,
     ) -> Self {
         let state = recipe.map(|recipe| ReplayState {
             recipe,
@@ -90,60 +77,18 @@ impl ReplayPolicy {
             fit_attempted: false,
             planner_streak: 0,
             pending: None,
-            prev_skipped: false,
         });
         Self {
-            planner_policy: Box::new(DirectPolicy::new(Arc::clone(&planner))),
+            planner_policy,
             planner,
             decider,
             state,
             updates: Vec::new(),
-            fast_fit: false,
-            look_ahead: false,
             fit_task: None,
             last_step_from_inner: false,
-            handover: false,
             handover_before: None,
             last_step_from_recipe: false,
         }
-    }
-
-    /// Replaces the policy that answers whenever the recipe does not.
-    /// `[engine] replay_growing` sets this where the hosts build the
-    /// policy: with the option on the inner policy is a growing one, built
-    /// by the same code that builds the growing policy, so the handover
-    /// keeps its conversation. Without a replacement the inner policy is a
-    /// `DirectPolicy`, as before.
-    #[must_use]
-    pub fn with_planner_policy(mut self, policy: Box<dyn Policy>) -> Self {
-        self.planner_policy = policy;
-        self
-    }
-
-    /// Turns the cheaper replay start on or off. `[engine]
-    /// replay_fast_fit` sets this where the hosts build the policy.
-    #[must_use]
-    pub fn with_fast_fit(mut self, enabled: bool) -> Self {
-        self.fast_fit = enabled;
-        self
-    }
-
-    /// Turns the look-ahead skip on or off. `[engine] replay_look_ahead`
-    /// sets this where the hosts build the policy.
-    #[must_use]
-    pub fn with_look_ahead(mut self, enabled: bool) -> Self {
-        self.look_ahead = enabled;
-        self
-    }
-
-    /// Turns the recipe handover on or off. `[engine] replay_handover`
-    /// sets this where the hosts build the policy. With it on, when the
-    /// inner policy takes a turn right after a recipe step that was
-    /// carried out, it hears about the screen that step was decided on.
-    #[must_use]
-    pub fn with_handover(mut self, enabled: bool) -> Self {
-        self.handover = enabled;
-        self
     }
 
     /// Stops the running fitting call, for example after a user correction.

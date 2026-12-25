@@ -9,10 +9,9 @@ use image::RgbImage;
 use crate::ledger::Ledger;
 
 /// The screen just before the last step of a saved recipe, handed over when
-/// the recipe ends and another policy takes the turns. `[engine]
-/// replay_handover` builds it; the inner policy of a replay run shows it
-/// once, so its first request after the handover knows what the last recipe
-/// step ran on.
+/// the recipe ends and another policy takes the turns. The replay policy
+/// builds it; the inner policy of a replay run shows it once, so its first
+/// request after the handover knows what the last recipe step ran on.
 #[derive(Debug)]
 pub struct Handover {
     /// The picture the last recipe step was decided on.

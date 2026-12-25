@@ -12,7 +12,7 @@ use agent_types::{
 };
 use async_trait::async_trait;
 use common::*;
-use core_engine::{DirectPolicy, GrowingPolicy, LastAction, Ledger, Policy, ReplayPolicy, Step};
+use core_engine::{GrowingPolicy, LastAction, Ledger, Policy, ReplayPolicy, Step};
 use replay_support::*;
 use serde_json::json;
 
@@ -68,29 +68,6 @@ fn image_count(request: &ChatRequest) -> usize {
 
 fn count_images(text: &str, needle: &str) -> usize {
     text.matches(needle).count()
-}
-
-/// A comparable fingerprint of a request: the roles, the text zones, one
-/// marker per picture and the schema, effort and token limit. Two runs that
-/// send the same requests have the same fingerprint.
-fn fingerprint(request: &ChatRequest) -> String {
-    let mut out = String::new();
-    for turn in &request.turns {
-        out.push_str(&format!("{:?}:", turn.role));
-        for part in &turn.parts {
-            match part {
-                ChatPart::Text(text) => out.push_str(&format!("text({text})")),
-                ChatPart::Image(_) => out.push_str("image"),
-            }
-        }
-    }
-    out.push_str(&format!(
-        "|schema:{:?}|effort:{:?}|max:{}",
-        request.schema.as_ref().map(|(name, _)| name),
-        request.effort,
-        request.max_tokens
-    ));
-    out
 }
 
 fn click_action() -> Action {
@@ -158,75 +135,6 @@ impl Policy for CountingInner {
     }
 }
 #[tokio::test]
-async fn off_every_request_is_a_fresh_direct_policy_request() {
-    // The same scenario twice: once with the default construction, once with
-    // an explicit DirectPolicy as the inner policy. The requests of the two
-    // runs must be identical: off, the option changes nothing.
-    let steps = || vec![recipe_step("Add to cart button", false)];
-    let frame = frame(0);
-    let ledger = Ledger::new();
-    let last = LastAction::new(click_action(), "Unrelated", 0.2);
-    let recorder = FakeRecorder::default();
-
-    let planner_a = Arc::new(FakeChatModel::from_json(vec![
-        direct_answer("click", "Unrelated"),
-        direct_answer("click", "Other"),
-    ]));
-    let mut policy_a = ReplayPolicy::new(
-        Arc::clone(&planner_a) as Arc<dyn ChatModel>,
-        ScriptedDecider::new(vec![covered(), covered()]),
-        Some(recipe("same", steps())),
-    );
-    let first = policy_a
-        .next_step(context("same", &ledger, &frame, 0, None), &recorder)
-        .await
-        .unwrap();
-    assert_eq!(target(&first), "Unrelated");
-    let second = policy_a
-        .next_step(context("same", &ledger, &frame, 1, Some(&last)), &recorder)
-        .await
-        .unwrap();
-    assert_eq!(target(&second), "Other");
-    // Off: the outer policy answers with the base instructions, as before.
-    assert_eq!(policy_a.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
-
-    let planner_b = Arc::new(FakeChatModel::from_json(vec![
-        direct_answer("click", "Unrelated"),
-        direct_answer("click", "Other"),
-    ]));
-    let mut policy_b = ReplayPolicy::new(
-        Arc::clone(&planner_b) as Arc<dyn ChatModel>,
-        ScriptedDecider::new(vec![covered(), covered()]),
-        Some(recipe("same", steps())),
-    )
-    .with_planner_policy(Box::new(DirectPolicy::new(
-        Arc::clone(&planner_b) as Arc<dyn ChatModel>
-    )));
-    policy_b
-        .next_step(context("same", &ledger, &frame, 0, None), &recorder)
-        .await
-        .unwrap();
-    policy_b
-        .next_step(context("same", &ledger, &frame, 1, Some(&last)), &recorder)
-        .await
-        .unwrap();
-
-    let requests_a = planner_a.requests();
-    let requests_b = planner_b.requests();
-    assert_eq!(requests_a.len(), 2);
-    assert_eq!(requests_a.len(), requests_b.len());
-    for (a, b) in requests_a.iter().zip(&requests_b) {
-        assert_eq!(fingerprint(a), fingerprint(b));
-    }
-    // Every request is a fresh one: two turns, no earlier answer, one picture.
-    for request in &requests_a {
-        assert_eq!(request.turns.len(), 2);
-        assert!(!request.turns.iter().any(is_assistant));
-        assert_eq!(image_count(request), 1);
-    }
-}
-
-#[tokio::test]
 async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
     // A recipe of four steps. Step 2 fails its check and goes to the inner
     // growing policy; steps 3 and 4 run from the recipe; after the recipe
@@ -249,11 +157,11 @@ async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
                 recipe_step("Step four", false),
             ],
         )),
-    )
-    .with_planner_policy(Box::new(GrowingPolicy::new(
-        Arc::clone(&planner) as Arc<dyn ChatModel>,
-        8,
-    )));
+        Box::new(GrowingPolicy::new(
+            Arc::clone(&planner) as Arc<dyn ChatModel>,
+            8,
+        )),
+    );
     let frame = frame(0);
     let mut ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -376,11 +284,11 @@ async fn a_user_correction_starts_the_inner_policy_afresh() {
         Arc::clone(&planner) as Arc<dyn ChatModel>,
         decider,
         Some(recipe("same", vec![recipe_step("Recipe button", false)])),
-    )
-    .with_planner_policy(Box::new(GrowingPolicy::new(
-        Arc::clone(&planner) as Arc<dyn ChatModel>,
-        8,
-    )));
+        Box::new(GrowingPolicy::new(
+            Arc::clone(&planner) as Arc<dyn ChatModel>,
+            8,
+        )),
+    );
     let frame = frame(0);
     let mut ledger = Ledger::new();
     ledger.push("UserUpdate: use the corrected goal");
@@ -409,8 +317,8 @@ async fn a_skipped_step_from_the_inner_policy_reaches_it() {
         Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![pass(), pass()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
-    )
-    .with_planner_policy(Box::new(inner));
+        Box::new(inner),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -438,8 +346,8 @@ async fn a_skipped_step_of_the_inner_policy_while_the_recipe_runs_reaches_it() {
         Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![covered()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
-    )
-    .with_planner_policy(Box::new(inner));
+        Box::new(inner),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -461,8 +369,8 @@ async fn a_skipped_step_after_the_recipe_was_dropped_reaches_the_inner_policy() 
         Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![pass()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
-    )
-    .with_planner_policy(Box::new(inner));
+        Box::new(inner),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -489,8 +397,8 @@ async fn the_inner_policy_hears_the_system_prompt_and_the_compaction() {
         Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
         ScriptedDecider::new(Vec::new()),
         None,
-    )
-    .with_planner_policy(Box::new(inner));
+        Box::new(inner),
+    );
     assert_eq!(policy.system_prompt(), "inner prompt");
     let summary = policy.summarize(&["a line".to_owned()]).await.unwrap();
     assert_eq!(summary, "summary");
@@ -517,11 +425,11 @@ async fn after_the_ledger_was_compacted_the_inner_policy_starts_afresh() {
         Arc::clone(&planner) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![pass()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
-    )
-    .with_planner_policy(Box::new(GrowingPolicy::new(
-        Arc::clone(&planner) as Arc<dyn ChatModel>,
-        8,
-    )));
+        Box::new(GrowingPolicy::new(
+            Arc::clone(&planner) as Arc<dyn ChatModel>,
+            8,
+        )),
+    );
     let frame = frame(0);
     let mut ledger = Ledger::new();
     let recorder = FakeRecorder::default();

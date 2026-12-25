@@ -1,6 +1,6 @@
-//! The short change-only fit used when `[engine] replay_fast_fit` is on.
-//! The planner answers with only the words that differ from the old goal.
-//! Everything here is pure; `early` spawns the call around it.
+//! The short change-only fit the replay policy starts with. The planner
+//! answers with only the words that differ from the old goal. Everything
+//! here is pure; `early` spawns the call around it.
 
 use agent_types::ModelError;
 use serde::Deserialize;

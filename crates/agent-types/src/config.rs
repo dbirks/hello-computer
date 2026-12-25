@@ -219,32 +219,6 @@ pub struct EngineConfig {
     /// of suggested contacts is open; a name with no list stays open, so
     /// the next send is refused.
     pub check_recipient: bool,
-    /// When true, the replay policy fits a saved recipe with a short
-    /// change-only planner answer, reuses the recipe as it is when the goal
-    /// did not change, and runs neutral leading steps while the call runs.
-    /// Off by default.
-    pub replay_fast_fit: bool,
-    /// When true, the replay policy asks the decider about the next few
-    /// recipe steps once when the current one fails its check, and skips
-    /// ahead over plain steps to the first one that is clearly on screen.
-    /// Off by default.
-    pub replay_look_ahead: bool,
-    /// When true, the replay policy answers the turns the recipe does not
-    /// with a growing conversation instead of the plain direct policy, so
-    /// the questions after the handover keep their earlier turns. The hosts
-    /// build the inner policy with the same code that builds the growing
-    /// policy, so every growing option applies to it as well. Off by
-    /// default; with it off every request stays byte for byte as before.
-    /// ENGINE_REPLAY_GROWING sets this too.
-    pub replay_growing: bool,
-    /// When true, the replay policy hands the picture its last recipe step
-    /// was decided on to the inner policy, so the first request after the
-    /// recipe shows the screen the handover happened on. Needs
-    /// `replay_growing` to have an inner policy that can read it; a plain
-    /// direct inner policy ignores it. ENGINE_REPLAY_HANDOVER sets this
-    /// too. Off by default; with it off every request stays byte for byte
-    /// as before.
-    pub replay_handover: bool,
     /// When true, the engine takes one fresh picture right before a point
     /// action that did not go through the confirmation step, and skips the
     /// action when the screen moved in the meantime. Off by default.
@@ -291,10 +265,6 @@ impl Default for EngineConfig {
             settle_ms: 350,
             refuse_repeats: false,
             check_recipient: false,
-            replay_fast_fit: false,
-            replay_look_ahead: false,
-            replay_growing: false,
-            replay_handover: false,
             look_again: false,
             valen_aim: false,
             type_at_cursor: false,
@@ -427,30 +397,6 @@ impl Config {
                 }
             };
         }
-        if let Some(value) = get("ENGINE_REPLAY_FAST_FIT") {
-            self.engine.replay_fast_fit = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_REPLAY_FAST_FIT",
-                value,
-            })?;
-        }
-        if let Some(value) = get("ENGINE_REPLAY_LOOK_AHEAD") {
-            self.engine.replay_look_ahead = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_REPLAY_LOOK_AHEAD",
-                value,
-            })?;
-        }
-        if let Some(value) = get("ENGINE_REPLAY_GROWING") {
-            self.engine.replay_growing = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_REPLAY_GROWING",
-                value,
-            })?;
-        }
-        if let Some(value) = get("ENGINE_REPLAY_HANDOVER") {
-            self.engine.replay_handover = value.parse().map_err(|_| ConfigError::Env {
-                name: "ENGINE_REPLAY_HANDOVER",
-                value,
-            })?;
-        }
         if let Some(value) = get("ENGINE_LOOK_AGAIN") {
             self.engine.look_again = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_LOOK_AGAIN",
@@ -505,10 +451,6 @@ mod tests {
                 "DECIDER_KIND" => Some("valen".into()),
                 "ENGINE_POLICY" => Some("split".into()),
                 "ENGINE_REFUSE_REPEATS" => Some("true".into()),
-                "ENGINE_REPLAY_FAST_FIT" => Some("true".into()),
-                "ENGINE_REPLAY_LOOK_AHEAD" => Some("true".into()),
-                "ENGINE_REPLAY_GROWING" => Some("true".into()),
-                "ENGINE_REPLAY_HANDOVER" => Some("true".into()),
                 "ENGINE_LOOK_AGAIN" => Some("true".into()),
                 "ENGINE_TYPE_AT_CURSOR" => Some("true".into()),
                 "ENGINE_ONE_STEP_TYPING" => Some("true".into()),
@@ -520,10 +462,6 @@ mod tests {
         assert_eq!(config.decider.kind, DeciderKind::Valen);
         assert_eq!(config.engine.policy, EnginePolicy::Split);
         assert!(config.engine.refuse_repeats);
-        assert!(config.engine.replay_fast_fit);
-        assert!(config.engine.replay_look_ahead);
-        assert!(config.engine.replay_growing);
-        assert!(config.engine.replay_handover);
         assert!(config.engine.look_again);
         assert!(config.engine.type_at_cursor);
         assert!(config.engine.one_step_typing);
@@ -531,91 +469,20 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_replay_fast_fit_env_value_fails_with_the_name() {
-        let mut config = Config::default();
-        let error = config
-            .apply_env(|name| (name == "ENGINE_REPLAY_FAST_FIT").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(
-            format!("{error}").contains("ENGINE_REPLAY_FAST_FIT"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn replay_fast_fit_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.replay_fast_fit);
-        let on: EngineConfig = toml::from_str("replay_fast_fit = true").unwrap();
-        assert!(on.replay_fast_fit);
-    }
-
-    #[test]
-    fn replay_look_ahead_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.replay_look_ahead);
-        let on: EngineConfig = toml::from_str("replay_look_ahead = true").unwrap();
-        assert!(on.replay_look_ahead);
-    }
-
-    #[test]
-    fn a_bad_replay_look_ahead_env_value_fails_with_the_name() {
-        let mut config = Config::default();
-        let error = config
-            .apply_env(|name| (name == "ENGINE_REPLAY_LOOK_AHEAD").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(
-            format!("{error}").contains("ENGINE_REPLAY_LOOK_AHEAD"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn replay_growing_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.replay_growing);
-        let on: EngineConfig = toml::from_str("replay_growing = true").unwrap();
-        assert!(on.replay_growing);
-    }
-
-    #[test]
-    fn replay_growing_env_overrides_and_rejects_other_values() {
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_REPLAY_GROWING").then(|| "true".to_owned()))
-            .unwrap();
-        assert!(config.engine.replay_growing);
-        let error = Config::default()
-            .apply_env(|name| (name == "ENGINE_REPLAY_GROWING").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(
-            format!("{error}").contains("ENGINE_REPLAY_GROWING"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn replay_handover_defaults_to_off_and_parses() {
-        let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.replay_handover);
-        let on: EngineConfig = toml::from_str("replay_handover = true").unwrap();
-        assert!(on.replay_handover);
-    }
-
-    #[test]
-    fn replay_handover_env_overrides_and_rejects_other_values() {
-        let mut config = Config::default();
-        config
-            .apply_env(|name| (name == "ENGINE_REPLAY_HANDOVER").then(|| "true".to_owned()))
-            .unwrap();
-        assert!(config.engine.replay_handover);
-        let error = Config::default()
-            .apply_env(|name| (name == "ENGINE_REPLAY_HANDOVER").then(|| "maybe".to_owned()))
-            .unwrap_err();
-        assert!(
-            format!("{error}").contains("ENGINE_REPLAY_HANDOVER"),
-            "{error}"
-        );
+    fn the_removed_replay_options_are_unknown_fields() {
+        // The replay policy has one form only; a config that still names
+        // one of the old switches ends with the usual unknown-field error.
+        for option in [
+            "replay_fast_fit = true",
+            "replay_look_ahead = true",
+            "replay_growing = true",
+            "replay_handover = true",
+        ] {
+            assert!(
+                toml::from_str::<EngineConfig>(option).is_err(),
+                "{option} should be an unknown field"
+            );
+        }
     }
 
     #[test]

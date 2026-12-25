@@ -152,8 +152,9 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
 }
 
 /// The replay policy `agent run --recipe` uses: the recipe from the file,
-/// the decision model the config names, and every replay option wired from
-/// `[engine]`. Fails with one clear sentence when the file is missing or
+/// the decision model the config names, and a growing partner built by the
+/// one function the growing policy itself uses, so every growing option
+/// applies to it. Fails with one clear sentence when the file is missing or
 /// broken, or when the config names no decision model; it runs before the
 /// desktop is touched.
 pub(crate) fn recipe_policy(config: &Config, path: &Path) -> Result<Box<dyn Policy>> {
@@ -188,19 +189,13 @@ pub(crate) fn recipe_policy(config: &Config, path: &Path) -> Result<Box<dyn Poli
             "could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again."
         )
     })?;
-    let policy = ReplayPolicy::new(Arc::clone(&planner), decider, Some(recipe))
-        .with_fast_fit(config.engine.replay_fast_fit)
-        .with_look_ahead(config.engine.replay_look_ahead)
-        .with_handover(config.engine.replay_handover);
-    // With `[engine] replay_growing` the turns the recipe does not go to a
-    // growing policy, built by the one function the growing policy itself
-    // uses, so every growing option applies to it.
-    if config.engine.replay_growing {
-        return Ok(Box::new(
-            policy.with_planner_policy(Box::new(growing_policy(planner, config)?)),
-        ));
-    }
-    Ok(Box::new(policy))
+    let partner: Box<dyn Policy> = Box::new(growing_policy(Arc::clone(&planner), config)?);
+    Ok(Box::new(ReplayPolicy::new(
+        Arc::clone(&planner),
+        decider,
+        Some(recipe),
+        partner,
+    )))
 }
 
 /// The growing policy one run uses: the aim check optional, every growing
@@ -460,12 +455,9 @@ mod tests {
         let mut config = Config::default();
         config.decider.kind = DeciderKind::Chat;
         // The policy built with --recipe is "replay", whatever the config's
-        // own policy says.
+        // own policy says. Its turns the recipe does not answer go to a
+        // growing partner, built with the config's growing options.
         config.engine.policy = EnginePolicy::Growing;
-        let built = recipe_policy(&config, &good).unwrap();
-        assert_eq!(built.name(), "replay");
-        // The growing inner policy builds too, with the option on.
-        config.engine.replay_growing = true;
         let built = recipe_policy(&config, &good).unwrap();
         assert_eq!(built.name(), "replay");
     }

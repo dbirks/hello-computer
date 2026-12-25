@@ -13,7 +13,9 @@ use std::{
 
 use agent_types::{ModelError, Recorder, SessionCommand, SessionEvent, SessionStatus};
 use common::*;
-use core_engine::{Engine, EngineConfig, Ledger, Policy, ReplayPolicy, Step, StepContext};
+use core_engine::{
+    DirectPolicy, Engine, EngineConfig, Ledger, Policy, ReplayPolicy, Step, StepContext,
+};
 use replay_support::*;
 use tokio::sync::{broadcast, mpsc};
 
@@ -53,6 +55,7 @@ async fn a_refused_recipe_step_gives_the_turn_to_the_planner() {
                 recipe_step("Second button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -98,6 +101,7 @@ async fn a_refused_inner_step_keeps_the_recipe_asking_for_its_step() {
                 recipe_step("Second button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -144,6 +148,7 @@ async fn a_look_again_skip_keeps_the_step_and_tries_it_again() {
                 recipe_step("Second button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -386,8 +391,8 @@ async fn a_refused_inner_step_reaches_the_inner_policy_and_keeps_the_recipe() {
         planner,
         decider.clone(),
         Some(recipe("same", vec![recipe_step("Recipe button", false)])),
-    )
-    .with_planner_policy(Box::new(inner));
+        Box::new(inner),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
@@ -435,8 +440,8 @@ async fn a_refused_recipe_step_ends_the_recipe_without_waking_the_inner_policy()
                 recipe_step("Second button", false),
             ],
         )),
-    )
-    .with_planner_policy(Box::new(inner));
+        Box::new(inner),
+    );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();

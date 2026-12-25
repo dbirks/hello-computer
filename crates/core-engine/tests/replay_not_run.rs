@@ -8,7 +8,7 @@ mod replay_support;
 use std::sync::Arc;
 
 use common::*;
-use core_engine::{Ledger, Policy, ReplayPolicy, Step};
+use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step};
 use replay_support::*;
 
 #[tokio::test]
@@ -28,6 +28,7 @@ async fn a_skipped_planner_match_is_not_confirmed_as_done() {
                 recipe_step("Alpha button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();

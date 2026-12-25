@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use agent_types::ChatPart;
 use common::*;
-use core_engine::{Ledger, Policy, ReplayPolicy, Step};
+use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step};
 use replay_support::*;
 use serde_json::json;
 
@@ -31,6 +31,7 @@ async fn an_already_done_step_is_skipped_in_the_same_check() {
                 recipe_step("Second button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -65,6 +66,7 @@ async fn a_risky_recipe_step_goes_to_the_planner() {
         planner.clone(),
         decider.clone(),
         Some(recipe("same", vec![recipe_step("Send button", true)])),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -95,6 +97,7 @@ async fn three_planner_steps_in_a_row_drop_the_recipe() {
         planner.clone(),
         decider.clone(),
         Some(recipe("same", vec![recipe_step("Recipe button", false)])),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -136,6 +139,7 @@ async fn no_screen_change_falls_back_and_retries_the_unfinished_step() {
                 recipe_step("Second button", false),
             ],
         )),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -180,6 +184,7 @@ async fn a_user_correction_drops_replay_and_restates_the_goal() {
         planner.clone(),
         decider.clone(),
         Some(recipe("same", vec![recipe_step("Recipe button", false)])),
+        Box::new(DirectPolicy::new(planner.clone())),
     );
     let frame = frame(0);
     let mut ledger = Ledger::new();
