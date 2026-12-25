@@ -1216,3 +1216,5 @@ No verdict changes, because the rules went by the measured saving and not by the
 - One stall of the server cost `direct` and `growing` about 75 seconds each in the robust set, when the chain was already finished. With every call capped at 10 seconds the chain is still 28% shorter there.
 - In the runs alone, `growing` was always the side in the middle. E45 has the same flaw for the chain without the handover.
 - Adding a song from a similar recipe was slower with the chain (35 to 52 s against 15 to 31). That is the double work E44b is meant to cure.
+
+**E45 changed before its start (01:23):** three rounds instead of two, and each side goes first, second and last once. The rule stays: at least 15% shorter than `growing` and no more than 1 fewer passes, now of 48.
