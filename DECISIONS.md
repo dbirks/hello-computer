@@ -1168,3 +1168,29 @@ Decided since section 68: E30, E34b and E41 met their rules, E35 and E40 did not
 **Order from here, build 4f256de with 40 pictures:** E46, E45, E10c, the second half of E12, E37, E15, E36, E38. E45 runs with both forms of the chain, so it does not have to wait for the verdict on E44.
 
 **Recipes on the command line** are finished on the candidate branch: `agent recipe RUN_DIR` saves a finished run, `agent run "..." --recipe FILE` repeats it. The file is readable by its owner only, because it holds every typed text. A run that used a recipe cannot be saved as a new one, since its steps would lose the "risky" mark. It goes to `main` when E45 is met.
+
+## 75. The recipe chain is confirmed (E41); the handover as built is not kept (E44), a narrower one is tried (E44b): rule (25 December 2026, 01:19)
+
+Second fresh set, build 77a41e4, 40 pictures, three sides at the same time, siblings and regression with 3 repeats.
+
+| | growing | recipe chain (E41) | chain with handover (E44) |
+|---|---:|---:|---:|
+| Passed of 72 | 68 | **71** | 72 |
+| Wrong "done" | 4 | 1 | 0 |
+| Calls to Mistral | 598 | **292** | 280 |
+| Time on tasks both pass, against `growing` | | **24.5% shorter** (20 to 29%) | 22.8% shorter (16 to 29%) |
+
+**E41 is confirmed.** The first set gave 24.7%, this one 24.5%, and both times it passed no fewer tasks. Together 142 of 144 against 138. With the task's own recipe it was 33 and 29% shorter, with a similar one 2.5 and 14%.
+
+**All 5 failed runs were read.** `growing` sent a mail to the bare name "accounting" twice, once redeemed a promo code nobody had asked for (the order was cheaper, but not what was asked), and once opened a story nobody had asked for. The chain, after a change of mind by the user in the middle of the task, saved the right story but never read the other two.
+
+**E44 is not kept.** The rule asked for 5% shorter, it was 2.2% longer (5% shorter to 10% longer). Looked at by place:
+
+| Calls to Mistral | chain | with handover |
+|---|---:|---:|
+| In the middle of the recipe, when Valen is unsure | 188 calls, 575 s | 203 calls, **680 s** |
+| After the end of the recipe | 104 calls, 343 s | **77 calls, 283 s** |
+
+At the end it does what it was built for: "Add Signal Fire" went from 29 to 12 seconds, its sibling from 32 to 13. In the middle, where it was sent 135 times, it only adds a picture and a sentence that does not fit.
+
+**E44b, rule before the run:** the same, but only when the recipe is finished. Build d955909. Beside the chain without it, 72 runs a side. The gain can only be about 4% overall, so the rule looks at where it should help. **Kept** when it passes no more than 2 of 72 fewer, needs at least 20% fewer calls to Mistral after the end of the recipe, and is no longer than the chain without it on tasks both pass. E46 must be met too, and it now runs with this form.
