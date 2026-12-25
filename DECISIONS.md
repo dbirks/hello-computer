@@ -1574,3 +1574,9 @@ On the long tasks of E39 the chain has passed 11 of 18 so far, the final form wi
 **The other causes so far:** Mistral jumps to the wrong mail after a handover and ends without the reply that is missing (1 run); after the recipe was lost at the first step, Mistral did everything itself and copied the link through the browser instead of the page's own share button (1 run).
 
 **E52, dropped offline:** does a step give itself away when the screen changes much more or less than in the saved run? On 41 steps of 18 runs it raised 6 false alarms in 16 passed runs and missed both failures. A menu opened on the wrong row changes the screen just as much as on the right one.
+
+## 94. The safety gaps are closed, and our own check script let errors through (25 December 2026, 12:30)
+
+All ten points of section 91 are done or go away with the next clean-up (9b5c531, 760 tests). While reviewing, two more were found and fixed: after a pause during the recipient look the recipe went on as if Enter had been pressed, and saving a recipe dropped clicks that change less than a thousandth of the screen, such as a like heart (0.10%) or a play button (0.08%).
+
+**The local check script reported "ALL OK" in spite of a clippy error.** The abort depended on the exit code of a pipe, which was the failed one, so the line that stops the script never ran. The errors were printed, but the orchestrator mostly read only the last lines. Repaired; the whole candidate branch was checked again and had no hidden error. CI on `main` runs its own check and was never affected.
