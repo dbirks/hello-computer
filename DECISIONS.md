@@ -1363,3 +1363,21 @@ Decided since section 74: E45 and E44c met, E44, E46 and E48 not, E44b dropped. 
 | Say what "shorter" means | Taken: always the time on the clock from the first to the last event, mean per task of the *passed* runs, over tasks both sides pass. Section 76 has it for all runs too, with nearly the same result |
 | "At most 2 fewer" ignores wrong actions that cannot be undone | Partly there: E50 also limits wrong "done". **Taken:** wrong sends, orders and deletions are counted there |
 | Cut the small model in Mistral's place (E36, E38) | Not taken: built, queued, and the goal asks for it. They only enter the final version if they meet their rules *and* the final version still meets E39 |
+
+## 83. Valen looks before a mail goes to a bare name (E10c): kept; refusing repeats (E12): second half met (25 December 2026, 06:04)
+
+**E10c, rule of section 60.** Four mail tasks, 12 runs each, `growing` with 40 pictures with and without the check, at the same time, build d955909.
+
+| | Asked | Without | With |
+|---|---|---:|---:|
+| Mails sent to a bare name | none | 2 | **0** |
+| Stepped in, and right to do so | every time | | **3 of 3** |
+| Passed of 48 | no more than 2 fewer | 45 | **48** |
+| Wrong "done" | | 3 | 0 |
+| Time on tasks both pass | not in the rule | | 1.6% longer (same tasks 7% shorter to 11% longer) |
+
+**Kept.** 3 cases are just enough to judge by the rule, so it is not much evidence, but this fault was the most frequent of all in earlier sections, and the last failure of the chain in two of its rounds. The second set comes with E39.
+
+**What it does not catch:** in one run without the check Mistral made up an address (alex.moreno@example.com). That looks like a proper address, so this check would have let it through.
+
+**E12, second half:** 14 ordinary tasks, 3 repeats, `direct` with and without refusing repeats: 39 of 42 against 40, 2 fewer were allowed, 3.6% shorter. **Met, so E12 is kept as an option for `direct`.** With the growing conversation circles hardly ever happen, so it is not part of the final version.
