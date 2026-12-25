@@ -1262,3 +1262,14 @@ Build d955909, 16 known tasks with their own recipe, 3 rounds, 48 runs a side, n
 **A small flaw in this measurement:** during rounds 1 and 2 the code for E48 was checked and built on this computer for about five minutes. That can only have made single runs slower, on any side.
 
 **What follows by the rule of section 74:** saving and repeating recipes from the command line may go to `main`, together with the kept pieces after E39.
+
+**Where the chain still asks Mistral in the middle of a recipe, and why we leave it there (checked offline, 02:46).** Own recipes, 144 runs of the chain:
+
+| Reason | Mistral's time | What we found |
+|---|---:|---|
+| The user changed the task | 391 s | Two thirds of what Mistral then does is also in the recipe. Tempting, but our recipes were saved from runs with the same change of mind, so any gain here would be a gift of the test |
+| The next target is not visible yet | 209 s | About half the time Mistral does something the recipe did not have. The question is needed |
+| A risky step | 105 s | Meant to be that way |
+| Valen is not sure where the target is | 86 s | Mistral always takes the same target, but Valen's sureness does not tell right from wrong: on wide mail rows it is right at 0.07 to 0.29, on the ZIP code field it is wrong at 0.09 |
+
+Lowering the limits would save 3% at most and cause wrong clicks. No experiment from this.
