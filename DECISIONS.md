@@ -1656,7 +1656,7 @@ Found while reviewing the removal of section 93. Since its first version a recip
 
 ## 99. Second set of E39: what is different, written before the run (25 December 2026, 14:36)
 
-**Build 4065401.** New since the first set: the mail page shows a mail found by search (section 92), the ten safety points (section 94), only one form of the recipe policy is left, and a step that is not seen always goes to Mistral (sections 93 and 96). Qwen4 wrote the first three, Mistral the last. 739 tests pass.
+**Build 4065401.** New since the first set: the mail page shows a mail found by search (section 92), the ten safety points (section 94), only one form of the recipe policy is left, and a step that is not seen always goes to Mistral (sections 93 and 96). Claude repaired the mail page and helped with the safety points, Qwen4 wrote those and the clean-up, Mistral the last piece. 739 tests pass.
 
 **All 48 recipes are saved anew, by one procedure:** the first passed run of a task becomes its recipe. For the 16 ordinary tasks that is today's first set (side "final form, no recipe"), for the invoice task a run on the repaired mail page, for the others the same runs as before. Until now 24 recipes dated from the first version. Some of them contained the steps *after* the user had changed their mind, saved under the goal from before. That told the recipe side something it could not know. Those steps are no longer saved. Expect fewer steps saved by recipes on tasks with a correction.
 
