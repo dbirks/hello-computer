@@ -1670,3 +1670,9 @@ Since the second set of E39 started (14:40), about every sixth Mistral call has 
 - The rule uses the measured time as it is, as always. All sides run at the same time, so none is favoured.
 - Beside it, a second figure in which every Mistral call counts for at most 15 seconds. It shows whether a verdict hangs on the standstills. If the two disagree about the 15% limit, the time part counts as open and is measured again.
 - Lost runs and runs that failed because the time ran out are listed separately.
+
+## 101. A shorter passed run as the recipe: dropped offline (E55) (25 December 2026, 15:11)
+
+Idea: when a task passes again in fewer steps, that run replaces the recipe. Tested on the 20 tasks of the first E39 set with at least 3 passed runs (3 to 9 each, final form without a recipe). The recipes from the first passed runs have 235 steps together, those from the shortest runs 217. That is 8% fewer; the rule asked for 15%. On 11 of the 20 tasks the first run was already the shortest.
+
+So length is not what makes a recipe bad. Together with E51 (tidying recipes) this closes the idea of better recipes through fewer steps. What does hurt is a step whose target is unclear ("playlist choice row") and a key press that has no effect.
