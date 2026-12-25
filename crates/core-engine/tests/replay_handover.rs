@@ -237,9 +237,9 @@ async fn on_the_first_inner_request_carries_the_handover_picture() {
 }
 
 #[tokio::test]
-async fn on_a_handover_in_the_middle_of_a_recipe() {
+async fn on_no_handover_in_the_middle_of_a_recipe() {
     // Valen is unsure about step 2: the inner policy takes the turn right
-    // after step 1 ran, with the screen step 1 was decided on.
+    // after step 1 ran. Only the end of the recipe hands over.
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
         "click",
         "Inner mid",
@@ -278,13 +278,8 @@ async fn on_a_handover_in_the_middle_of_a_recipe() {
     assert_eq!(target(&second), "Inner mid");
     let requests = planner.requests();
     assert_eq!(requests.len(), 1);
-    let parts = last_user_parts(&requests[0]);
-    assert_eq!(parts.len(), 6);
-    assert!(matches!(&parts[1], ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE));
-    // The last step that ran was step 1, decided on frame 10.
-    assert_eq!(image_color(&parts[2]), 10);
-    assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_AFTER));
-    assert_eq!(image_color(&parts[5]), 20);
+    assert!(!last_turn_has_handover_text(&requests[0]));
+    assert_eq!(image_count(&requests[0]), 1);
 }
 
 #[tokio::test]
@@ -325,22 +320,16 @@ async fn on_no_handover_after_a_step_that_did_not_run() {
 
 #[tokio::test]
 async fn on_no_handover_after_an_inner_step() {
-    // The first inner turn gets the handover; the inner step it produced
-    // leaves nothing for the next inner turn.
+    // The recipe is finished after its one step, so the first inner turn
+    // gets the handover; the inner step leaves nothing for the next one.
     let planner = Arc::new(FakeChatModel::from_json(vec![
         direct_answer("click", "Inner one"),
         direct_answer("click", "Inner two"),
     ]));
     let mut policy = replay_with_growing(
         Arc::clone(&planner),
-        ScriptedDecider::new(vec![pass(), covered(), covered()]),
-        Some(recipe(
-            "same",
-            vec![
-                recipe_step("Step one", false),
-                recipe_step("Step two", false),
-            ],
-        )),
+        ScriptedDecider::new(vec![pass()]),
+        Some(recipe("same", vec![recipe_step("Step one", false)])),
         8,
         true,
     );

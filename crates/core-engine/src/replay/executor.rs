@@ -93,6 +93,7 @@ pub(crate) async fn next_step(
     {
         // The recipe never supplies Done. The live planner makes the final
         // decision after every saved step has run or been skipped.
+        hand_over(policy);
         return direct_after_drop(policy, ctx, recorder, "recipe_exhausted").await;
     }
     if unchanged_last(policy.state.as_ref(), &ctx) {
@@ -227,18 +228,12 @@ fn mark_recipe_step(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
     policy.handover_before = Some(Arc::clone(&ctx.frame.image));
 }
 
-/// Asks the inner policy for the turn's step and remembers that the step
-/// came from there, so an `action_not_run` report of the engine reaches the
-/// inner policy when it proposed the step that did not run.
-async fn inner_step(
-    policy: &mut ReplayPolicy,
-    ctx: StepContext<'_>,
-    recorder: &dyn Recorder,
-) -> Result<Step, ModelError> {
-    // The turn directly before was a recipe step that was carried out and
-    // the option is on: the inner policy starts its turn seeing the screen
-    // the recipe's last step was decided on. The handover stays for the one
-    // request of this call; after an inner step there is nothing left.
+/// The recipe is finished: when its last step was the turn directly before
+/// and the option is on, the inner policy also gets the screen that step was
+/// decided on, for its next request. Only the end of the recipe hands over;
+/// in the middle of one the extra picture made the runs longer (DECISIONS.md,
+/// section 75).
+fn hand_over(policy: &mut ReplayPolicy) {
     if policy.handover
         && policy.last_step_from_recipe
         && let Some(before) = policy.handover_before.take()
@@ -247,7 +242,19 @@ async fn inner_step(
             .planner_policy
             .handover(crate::policy::Handover { before });
     }
+}
+
+/// Asks the inner policy for the turn's step and remembers that the step
+/// came from there, so an `action_not_run` report of the engine reaches the
+/// inner policy when it proposed the step that did not run.
+async fn inner_step(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+) -> Result<Step, ModelError> {
+    // After an inner step there is no recipe step left to hand over.
     policy.last_step_from_recipe = false;
+    policy.handover_before = None;
     let step = policy.planner_policy.next_step(ctx, recorder).await?;
     policy.last_step_from_inner = true;
     Ok(step)
