@@ -13,6 +13,7 @@ top_p = 1.0
 effort = "low"
 timeout_secs = 90
 # How large screenshots are sent, as a share of their width and height (0.25 to 1.0).
+# Leave it at 1.0: at 0.5 the planner misread 106 of 240 small numbers, at 0.75 it misread 12, at 1.0 none.
 image_scale = 1.0
 
 [decider]
