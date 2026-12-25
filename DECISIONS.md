@@ -1581,7 +1581,7 @@ All ten points of section 91 are done or go away with the next clean-up (9b5c531
 
 **The local check script reported "ALL OK" in spite of a clippy error.** The abort depended on the exit code of a pipe, which was the failed one, so the line that stops the script never ran. The errors were printed, but the orchestrator mostly read only the last lines. Repaired; the whole candidate branch was checked again and had no hidden error. CI on `main` runs its own check and was never affected.
 
-## 95. E39, first set, long tasks: the recipe chain fails its rule on this build (25 December 2026, 12:42)
+## 95. E39, first set, long tasks: the recipe chain loses four runs (heading corrected, see section 98) (25 December 2026, 12:42)
 
 Six long tasks, 4 runs each, all sides at the same time on build 09d2d81 (still with the old mail page and with the jumping of section 93).
 
@@ -1592,7 +1592,7 @@ Six long tasks, 4 runs each, all sides at the same time on build 09d2d81 (still 
 | final form without a recipe | 20 of 24 | 0 | 1 | 926 | +2.9% (other tasks -14 to +22%) |
 | final form with a recipe | 16 of 23 | 1 | 5 | 487 | -30.2% (other tasks -47 to -8%) |
 
-**With the hard tasks (42 a side) the chain has 52 passes and plain growing 58.** The rule allows 2 fewer over all 114 runs, so the chain cannot reasonably meet it on this build. The form without a recipe has 62 against 58.
+**With the hard tasks (42 a side) the chain has 52 passes and plain growing 58.** The rule allows 2 fewer over all 114 runs. *(Written here before the ordinary tasks were done: "so the chain cannot reasonably meet it". That was wrong, see section 98.)* The form without a recipe has 62 against 58.
 
 **All seven chain failures were read:**
 - "Long Weekend", 3 runs. All four runs of this task jumped ahead, and each jump dropped exactly the three steps that put one song in the queue. In the run that passed, Mistral noticed the gap at the end and filled it. In one failed run a song was also queued twice: Mistral queued it itself during a handover, then the recipe did it again.
@@ -1632,3 +1632,24 @@ Found while reviewing the removal of section 93. Since its first version a recip
 - "Add a test with changed tasks." We have it: the sibling tasks of E39 and all of E50.
 
 **Fair criticism that stays open:** the first run that creates a recipe is not counted in the saving, and repeats of the same few tasks look surer than they are. The second is why claims quote the range for other tasks.
+
+## 98. E39, first set complete: the form without a recipe is clearly better, the recipe form just meets the old rule (25 December 2026, 13:59)
+
+114 runs a side, all four at the same time, build 09d2d81. Lost runs (server gone, or a test container did not start) are not counted.
+
+| Side | Hard | Corrections | Long | Ordinary | Together | Lost | Time against plain growing (other tasks) |
+|---|---|---|---|---|---|---|---|
+| `direct` | 18/24 | 13/18 | 14/21 | 37/46 | 82 of 109 | 5 | -15.9% (-30 to +1%) |
+| plain growing | 21/24 | 17/18 | 20/24 | 40/44 | 98 of 110 | 4 | |
+| **final form, no recipe** | 24/24 | 18/18 | 20/24 | 44/45 | **106 of 111** | 3 | -0.3% (-13 to +14%) |
+| final form, with a recipe | 20/24 | 16/18 | 16/23 | 44/46 | 96 of 111 | 3 | **-39.7%** (-53 to -25%) |
+
+**Against the rule written before the run:**
+- Without a recipe: not fewer passes (106 against 98) and not over 5% longer (-0.3%). **Met.**
+- With a recipe: at most 2 fewer (96 against 98) and at least 15% faster (-39.7%). **Met, exactly at the limit.** In section 95 it was called failed before the ordinary tasks were in. That was too early.
+
+**Why that is not enough.** The recipe form is compared with plain growing, but nobody would run plain growing any more: the final form without a recipe passes 8 more. Next to *that* form recipes lose 10 passes. The question is no longer "recipes or Mistral every step in its old form" but "recipe or not, everything else equal".
+
+**So for the second set, fixed now, before it runs, on the repaired build:** the form with a recipe is compared with the final form **without** one: at most 2 fewer passes over all, at most 2 fewer on the 24 long runs, at least 15% faster over all. The form without a recipe is compared with plain growing as before.
+
+**Void:** the sibling tasks for the recipe side. While they were still to come, the orchestrator changed the settings file they read, so they started with the old recipe form. Stopped after 7 runs and set aside; the other three sides are not affected. The second set brings siblings for all four. New rule for the orchestrator: files a running plan reads are not touched until it is done.
