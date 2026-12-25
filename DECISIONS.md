@@ -1220,3 +1220,24 @@ No verdict changes, because the rules went by the measured saving and not by the
 **E45 changed before its start (01:23):** three rounds instead of two, and each side goes first, second and last once. The rule stays: at least 15% shorter than `growing` and no more than 1 fewer passes, now of 48.
 
 **The robust set holds twice as well (01:33).** Second round, build 77a41e4, 36 runs a side: chain 35, chain with the old handover 36, `growing` 36. The chain is 24.1% shorter than `growing`. Both rounds together: **71 of 72 against 71 of 72, 28% shorter** (same tasks again 21 to 35%, other tasks like these 13 to 43%). The one failure was read: on a slow page Mistral reloaded in the middle of the order, had two candles in the basket, put that right and ran out of turns.
+
+## 77. Clicks that silently do nothing (E46): the chain copes best, the handover does harm, and our own prompt gives bad advice; rules for E44c and E48 (25 December 2026, 01:58)
+
+Build d955909, 8 known tasks where the click that counts is lost once, 3 repeats, 24 runs a side at the same time.
+
+| | growing | recipe chain | chain with the handover |
+|---|---:|---:|---:|
+| Passed of 24 | 16 | **22** | 20 |
+| Wrong "done" | 4 | 2 | 1 |
+| Calls to Mistral | 415 | **161** | 198 |
+| Time on tasks both pass | | 27% shorter than `growing` | 19% longer than the chain |
+
+**E46 is not met, so the handover is not used in this form.** It passed 2 fewer than the chain, 1 was allowed. Two tasks more or less can be luck, so all 4 failed runs were read. One is what Gemini had warned about: "Do not repeat a step only because the page shows no confirmation" made Mistral try everything except pressing Play again. One took the emptied order form for a finished order. The other two ran out of turns at the second attempt to order.
+
+**The chain is better than Mistral alone here, not worse.** After the recipe it sees "Nothing playing yet", presses Play again and is done.
+
+**Mistral alone fails for a reason that is ours.** On the two songs it passed 0 of 6: it tried the menu, the queue and the player, but not the same button again, and left extra songs in the queue. Our prompt tells it to: "If an action did not work, try a different way instead of repeating it." That line was written against going in circles.
+
+**E48, rule before the run:** the line becomes "If an action had no effect, do it once more: a click can get lost. If it fails twice, try a different way. Before you repeat something that sends, orders or pays, check whether it went through." `growing` with and without it, at the same time. **Kept** when it passes at least 3 more of 24 on the silent set, no more than 2 of 72 fewer on the ordinary tasks and 2 of 36 on the robust set, says a wrong "done" no more than 1 time more, and is at most 3% longer on the ordinary tasks.
+
+**E44c, rule before the run, and the last attempt at the handover:** it no longer forbids anything. Mistral is told that nobody has checked the last step, gets both screens and is asked to compare them, also small things such as a count. **Kept** when it passes no more than 1 of 24 fewer than the chain on the silent set and no more than 2 of 72 on the ordinary tasks, needs at least 20% fewer calls after the end of the recipe, and is not longer than the chain on tasks both pass. E44b is replaced by it and does not run on its own.
