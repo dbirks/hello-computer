@@ -1580,3 +1580,23 @@ On the long tasks of E39 the chain has passed 11 of 18 so far, the final form wi
 All ten points of section 91 are done or go away with the next clean-up (9b5c531, 760 tests). While reviewing, two more were found and fixed: after a pause during the recipient look the recipe went on as if Enter had been pressed, and saving a recipe dropped clicks that change less than a thousandth of the screen, such as a like heart (0.10%) or a play button (0.08%).
 
 **The local check script reported "ALL OK" in spite of a clippy error.** The abort depended on the exit code of a pipe, which was the failed one, so the line that stops the script never ran. The errors were printed, but the orchestrator mostly read only the last lines. Repaired; the whole candidate branch was checked again and had no hidden error. CI on `main` runs its own check and was never affected.
+
+## 95. E39, first set, long tasks: the recipe chain fails its rule on this build (25 December 2026, 12:42)
+
+Six long tasks, 4 runs each, all sides at the same time on build 09d2d81 (still with the old mail page and with the jumping of section 93).
+
+| Side | Passed | Lost to the server | Wrong "done" | Mistral calls | Time against plain growing |
+|---|---|---|---|---|---|
+| `direct` | 14 of 21 | 3 | 3 | 906 | not computed |
+| plain growing | 20 of 24 | 0 | 1 | 964 | |
+| final form without a recipe | 20 of 24 | 0 | 1 | 926 | +2.9% (other tasks -14 to +22%) |
+| final form with a recipe | 16 of 23 | 1 | 5 | 487 | -30.2% (other tasks -47 to -8%) |
+
+**With the hard tasks (42 a side) the chain has 52 passes and plain growing 58.** The rule allows 2 fewer over all 114 runs, so the chain cannot reasonably meet it on this build. The form without a recipe has 62 against 58.
+
+**All seven chain failures were read:**
+- "Long Weekend", 3 runs. All four runs of this task jumped ahead, and each jump dropped exactly the three steps that put one song in the queue. In the run that passed, Mistral noticed the gap at the end and filled it. In one failed run a song was also queued twice: Mistral queued it itself during a handover, then the recipe did it again.
+- "December invoice", 3 runs. The recipe left its own path 15 to 26 times a run, mostly to ask Mistral. One run ended without one of the replies; in two, mails that should be unread were read. Plain growing failed the same task once in the same way. (Over all six tasks the turn limit ended 4 runs of `direct` and 2 on each other side.)
+- "Lead story", 1 run. The recipe was lost at the first steps, and Mistral shared the link through the browser instead of the page.
+
+**What this means.** The jumping is our bug and is being removed, so by our own rule the test is run again on the repaired build. But at most 3 of the 7 failures go away with it. The five wrong "done" are the real worry: the partner takes over in the middle, does not know for certain what the recipe has finished, and says it is complete. If the second set shows this again, recipes are only for tasks up to a certain length, and that limit needs its own rule before it is tested.
