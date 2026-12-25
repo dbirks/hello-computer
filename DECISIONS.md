@@ -1512,4 +1512,18 @@ Three quarters misses the time. **Half meets every limit, on the desktop with no
 
 **E15c, rule before the run.** 80 pictures with small text as in a text editor (12 to 15 pixels), each with a phone number, an amount and a date. Mistral writes down all three, at full size, three quarters and half. **Half size may enter the final form only if** it gets no more than 1 in 100 values more wrong than full size, and a second desktop round of 24 passes no more than 2 fewer. Otherwise it stays an option, switched off, for pages with large type.
 
-**E39 starts now without it,** build 09d2d81 (the rejected options are out of the code; the rest is as described in section 84). One-step typing (E37) is part of it, the small-model chains (E36, E38) are not.
+**E39 starts now without it,** build 09d2d81 (the rejected options are out of the code; the rest is as described in section 83). One-step typing (E37) is part of it, the small-model chains (E36, E38) are not.
+
+## 90. Reading small numbers at a smaller picture size (E15c): smaller pictures are out (25 December 2026, 10:08)
+
+80 made-up pictures of a text editor, type of 12 to 15 pixels, each with a phone number, an amount and a date (`evals/offline/small_numbers.py`).
+
+| Size sent to Mistral | Values wrong |
+|---|---:|
+| Full | **0 of 240** |
+| Three quarters | 12 of 240 (5%) |
+| Half | **106 of 240 (44%)** |
+
+**Not kept, by a wide margin** (1 in 100 more was allowed). The second desktop round is not needed any more. Mistral does not say that it cannot read something; it writes down a wrong number. The setting `[planner] image_scale` stays with 1.0 as the default and a warning in the example file.
+
+**What this says about our tests.** 71 of 72 at every size: our four web pages use large type, and none of their checks depends on a small number. A change that makes the agent blind to small print is invisible there. The desktop set showed it once, in 1 of 24 runs. So every later change to what the model *sees* gets this reading test as well.
