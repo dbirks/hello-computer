@@ -1,4 +1,4 @@
-//! One batched visibility check for the current and following recipe steps.
+//! One batched visibility check for the current recipe step.
 
 use std::sync::Arc;
 
@@ -66,9 +66,6 @@ pub(crate) fn request(
     );
     let mut questions = Vec::new();
     add_questions(&mut questions, "", current);
-    if let Some(next) = next {
-        add_questions(&mut questions, "next_", next);
-    }
     DecisionRequest {
         image: Arc::clone(&ctx.frame.image),
         state,
@@ -85,19 +82,14 @@ fn add_questions(questions: &mut Vec<Question>, prefix: &str, step: &RecipeStep)
     }
 }
 
-/// `Alternative` means a click-like current step is unnecessary or cannot be
-/// located: skip it and run the following step at its located point. A covered
-/// current target is never skipped, because the planner must look again. A
-/// plainly visible, uncovered target may act on a weaker location answer
-/// (the clear-sight rule below).
+/// A plainly visible, uncovered target may act on a weaker location answer
+/// (the clear-sight rule below). A failed check stops so the planner can look
+/// again instead of passing over the recipe step.
 pub(crate) fn interpret(
     response: &DecisionResponse,
     current: &RecipeStep,
-    next: Option<&RecipeStep>,
     config: &SplitConfig,
 ) -> Result<decide::Gate, ModelError> {
-    // A step the small model has nothing to check is never an alternative.
-    let next = next.filter(|step| checkable(step));
     let visible = decide::probability(response, "visible")?;
     let blocker = decide::probability(response, "blocker")?;
     if blocker >= config.blocker_threshold {
@@ -106,9 +98,6 @@ pub(crate) fn interpret(
         });
     }
     if visible < config.expect_threshold {
-        if can_skip_current(current) && next.is_some() {
-            return skip_or_stop(response, next, config);
-        }
         return Ok(decide::Gate::Stop {
             reason: "target_not_visible".into(),
         });
@@ -121,9 +110,6 @@ pub(crate) fn interpret(
         if clear_sight(config, visible, blocker, confidence) {
             return Ok(decide::Gate::Go { point: Some(point) });
         }
-        if can_skip_current(current) && next.is_some() {
-            return skip_or_stop(response, next, config);
-        }
         return Ok(decide::Gate::Stop {
             reason: format!("low_location_confidence ({confidence:.2})"),
         });
@@ -131,60 +117,6 @@ pub(crate) fn interpret(
     Ok(decide::Gate::Go {
         point: current.action.uses_point().then_some(point),
     })
-}
-
-fn can_skip_current(step: &RecipeStep) -> bool {
-    matches!(
-        step.action.kind.as_str(),
-        "click" | "double_click" | "hover"
-    )
-}
-
-fn skip_or_stop(
-    response: &DecisionResponse,
-    next: Option<&RecipeStep>,
-    config: &SplitConfig,
-) -> Result<decide::Gate, ModelError> {
-    let Some(next) = next else {
-        return Ok(decide::Gate::Stop {
-            reason: "target_not_visible".into(),
-        });
-    };
-    if next.risky || next.deterministic_risky() {
-        return Ok(decide::Gate::Stop {
-            reason: "risky_step".into(),
-        });
-    }
-    let visible = decide::probability(response, "next_visible")?;
-    if visible < config.alternative_threshold {
-        return Ok(decide::Gate::Stop {
-            reason: "next_not_visible".into(),
-        });
-    }
-    let blocker = decide::probability(response, "next_blocker")?;
-    if blocker >= config.blocker_threshold {
-        return Ok(decide::Gate::Stop {
-            reason: format!("next_blocker ({blocker:.2})"),
-        });
-    }
-    if !next.action.uses_point() {
-        // Gate::Alternative carries a point for point actions; key presses
-        // ignore it and need no location answer at all.
-        return Ok(decide::Gate::Alternative {
-            index: 1,
-            point: NormPoint::new(0.5, 0.5),
-        });
-    }
-    let (point, confidence) = location(response, "next_where")?;
-    if confidence < config.locate_threshold {
-        if clear_sight(config, visible, blocker, confidence) {
-            return Ok(decide::Gate::Alternative { index: 1, point });
-        }
-        return Ok(decide::Gate::Stop {
-            reason: format!("next_low_location_confidence ({confidence:.2})"),
-        });
-    }
-    Ok(decide::Gate::Alternative { index: 1, point })
 }
 
 fn location(response: &DecisionResponse, name: &str) -> Result<(NormPoint, f64), ModelError> {

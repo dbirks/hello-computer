@@ -200,7 +200,7 @@ async fn rejected_risky_step_remains_open() {
 }
 
 #[tokio::test]
-async fn key_alternative_does_not_require_a_next_location() {
+async fn a_next_key_step_is_not_asked_about() {
     let key = RecipeStep::new(
         RecipeAction {
             keys: "enter".into(),
@@ -210,7 +210,7 @@ async fn key_alternative_does_not_require_a_next_location() {
         false,
     );
     let (planner, decider, mut policy) = make_policy(
-        Vec::new(),
+        vec![direct_answer("done", "")],
         vec![decision_with_next(0.0, 0.0, 1.0, Some((1.0, 0.0, 0.0)))],
         recipe("same", vec![recipe_step("First button", false), key]),
     );
@@ -223,20 +223,15 @@ async fn key_alternative_does_not_require_a_next_location() {
         &recorder,
     )
     .await;
-    assert!(matches!(
-        step,
-        Step::Act {
-            action: Action::Press { .. },
-            ..
-        }
-    ));
-    assert!(planner.requests().is_empty());
+    assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 1);
     let requests = decider.requests();
+    assert_eq!(requests.len(), 1);
     assert!(
         requests[0]
             .questions
             .iter()
-            .all(|question| question.name != "next_where")
+            .all(|question| !question.name.starts_with("next_"))
     );
 }
 

@@ -43,9 +43,9 @@ fn clicks(targets: &[&str]) -> Vec<RecipeStep> {
 }
 
 #[tokio::test]
-async fn low_location_on_click_skips_to_a_ready_next_step() {
+async fn low_location_on_click_goes_to_the_planner() {
     let (planner, decider, mut policy) = make_policy(
-        Vec::new(),
+        vec![direct_answer("done", "")],
         vec![decision_with_next(0.96, 0.0, 0.02, Some((0.94, 0.0, 0.99)))],
         recipe("same", clicks(&["Current button", "Next button"])),
     );
@@ -58,8 +58,8 @@ async fn low_location_on_click_skips_to_a_ready_next_step() {
         &recorder,
     )
     .await;
-    assert_eq!(target(&step), "Next button");
-    assert!(planner.requests().is_empty());
+    assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 1);
     assert_eq!(decider.requests().len(), 1);
 }
 

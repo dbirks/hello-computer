@@ -233,7 +233,7 @@ async fn try_early_step(
         latency_ms: direct::duration_millis(response.latency),
         usage: response.usage,
     });
-    let Ok(gate) = check::interpret(&response, &current, next.as_ref(), &Default::default()) else {
+    let Ok(gate) = check::interpret(&response, &current, &Default::default()) else {
         return None;
     };
     let Gate::Go { point } = gate else {

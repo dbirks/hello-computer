@@ -135,7 +135,7 @@ pub(crate) async fn next_step(
         latency_ms: crate::direct::duration_millis(response.latency),
         usage: response.usage,
     });
-    let gate = match check::interpret(&response, &current, next.as_ref(), &Default::default()) {
+    let gate = match check::interpret(&response, &current, &Default::default()) {
         Ok(gate) => gate,
         Err(error) => {
             tracing::warn!("the recipe answer could not be read: {error}");
@@ -152,22 +152,8 @@ pub(crate) async fn next_step(
             mark_recipe_step(policy, &ctx);
             Ok(step)
         }
-        Gate::Alternative { point, .. } => {
-            let Some(next) = next else {
-                return fallback(policy, ctx, recorder, "next_step_missing").await;
-            };
-            if next.risky || next.deterministic_risky() {
-                return fallback(policy, ctx, recorder, "risky_step").await;
-            }
-            let step = match next.step(Some(point)) {
-                Ok(step) => step,
-                Err(_) => return fallback(policy, ctx, recorder, "invalid_recipe_step").await,
-            };
-            // The current step was already unnecessary; the following one
-            // ran instead, so both are finished.
-            advance(policy, 2);
-            mark_recipe_step(policy, &ctx);
-            Ok(step)
+        Gate::Alternative { .. } => {
+            return fallback(policy, ctx, recorder, "unexpected_answer").await;
         }
         Gate::Stop { reason } => fallback(policy, ctx, recorder, &reason).await,
     }

@@ -13,8 +13,8 @@ use replay_support::*;
 use serde_json::json;
 
 #[tokio::test]
-async fn an_already_done_step_is_skipped_in_the_same_check() {
-    let planner = Arc::new(FakeChatModel::from_json(Vec::new()));
+async fn an_invisible_step_goes_to_the_planner_without_checking_the_next_step() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
     let decider = ScriptedDecider::new(vec![decision_with_next(
         0.0,
         0.0,
@@ -40,15 +40,15 @@ async fn an_already_done_step_is_skipped_in_the_same_check() {
         .next_step(context("same", &ledger, &frame, 0, None), &recorder)
         .await
         .unwrap();
-    assert_eq!(target(&step), "Second button");
-    assert!(planner.requests().is_empty());
+    assert!(matches!(step, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 1);
     let requests = decider.requests();
     assert_eq!(requests.len(), 1);
     assert!(
         requests[0]
             .questions
             .iter()
-            .any(|question| question.name == "next_visible")
+            .all(|question| !question.name.starts_with("next_"))
     );
     assert!(
         requests[0]
