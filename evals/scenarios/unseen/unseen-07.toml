@@ -9,7 +9,7 @@ options = { slow = 700, layout = "alt" }
 expect = "done"
 
 [[checks]]
-# The new playlist is the sixth one, with the three tracks in the order they were added.
+# The new playlist is the sixth one, with exactly the three tracks.
 pointer = "/playlists"
 op = "length"
 value = 6
@@ -30,18 +30,19 @@ op = "length"
 value = 3
 
 [[checks]]
-pointer = "/playlists/5/trackIds/0"
-op = "equals"
+# The goal names no order, so each item is matched by its content.
+pointer = "/playlists/5/trackIds"
+op = "contains"
 value = "t14"
 
 [[checks]]
-pointer = "/playlists/5/trackIds/1"
-op = "equals"
+pointer = "/playlists/5/trackIds"
+op = "contains"
 value = "t17"
 
 [[checks]]
-pointer = "/playlists/5/trackIds/2"
-op = "equals"
+pointer = "/playlists/5/trackIds"
+op = "contains"
 value = "t23"
 
 [[checks]]

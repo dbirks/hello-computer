@@ -15,34 +15,15 @@ op = "length"
 value = 2
 
 [[checks]]
-pointer = "/cart/0/productId"
-op = "equals"
-value = "woodsmoke-candle"
+# The goal names no order, so each item is matched by its content.
+pointer = "/cart"
+op = "has_item"
+value = { productId = { equals = "woodsmoke-candle" }, color = { equals = "Amber" }, size = { equals = "180 g" } }
 
 [[checks]]
-pointer = "/cart/0/color"
-op = "equals"
-value = "Amber"
-
-[[checks]]
-pointer = "/cart/0/size"
-op = "equals"
-value = "180 g"
-
-[[checks]]
-pointer = "/cart/1/productId"
-op = "equals"
-value = "tea-towels"
-
-[[checks]]
-pointer = "/cart/1/color"
-op = "equals"
-value = "Ecru"
-
-[[checks]]
-pointer = "/cart/1/size"
-op = "equals"
-value = "Standard"
+pointer = "/cart"
+op = "has_item"
+value = { productId = { equals = "tea-towels" }, color = { equals = "Ecru" }, size = { equals = "Standard" } }
 
 [[checks]]
 pointer = "/promo"

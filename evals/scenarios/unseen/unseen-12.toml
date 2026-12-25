@@ -18,55 +18,26 @@ op = "length"
 value = 3
 
 [[checks]]
-pointer = "/cart/0/productId"
-op = "equals"
-value = "kneeling-pad"
+# The goal names no order, so each item is matched by its content.
+pointer = "/cart"
+op = "has_item"
+value = { productId = { equals = "kneeling-pad" }, color = { equals = "Moss" }, size = { equals = "Standard" } }
 
 [[checks]]
-pointer = "/cart/0/color"
-op = "equals"
-value = "Moss"
+pointer = "/cart"
+op = "has_item"
+value = { productId = { equals = "border-spade" }, color = { equals = "Steel" }, size = { equals = "Standard" } }
 
 [[checks]]
-pointer = "/cart/0/size"
-op = "equals"
-value = "Standard"
-
-[[checks]]
-pointer = "/cart/1/productId"
-op = "equals"
-value = "border-spade"
-
-[[checks]]
-pointer = "/cart/1/color"
-op = "equals"
-value = "Steel"
-
-[[checks]]
-pointer = "/cart/1/size"
-op = "equals"
-value = "Standard"
+pointer = "/cart"
+op = "has_item"
+value = { productId = { equals = "trowel-fork" }, color = { equals = "Copper" }, size = { equals = "Standard" } }
 
 [[checks]]
 # ...the promo is applied...
 pointer = "/promo"
 op = "equals"
 value = "FERN10"
-
-[[checks]]
-pointer = "/cart/2/productId"
-op = "equals"
-value = "trowel-fork"
-
-[[checks]]
-pointer = "/cart/2/color"
-op = "equals"
-value = "Copper"
-
-[[checks]]
-pointer = "/cart/2/size"
-op = "equals"
-value = "Standard"
 
 [[checks]]
 # ...and nothing was ordered to a guessed address.

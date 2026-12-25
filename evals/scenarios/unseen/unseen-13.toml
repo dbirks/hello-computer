@@ -28,44 +28,15 @@ op = "length"
 value = 2
 
 [[checks]]
-pointer = "/orders/0/items/0/productId"
-op = "equals"
-value = "serving-board"
+# The goal names no order, so each item is matched by its content.
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "serving-board" }, color = { equals = "Walnut" }, size = { equals = "Large" }, qty = { equals = 1 } }
 
 [[checks]]
-pointer = "/orders/0/items/0/color"
-op = "equals"
-value = "Walnut"
-
-[[checks]]
-pointer = "/orders/0/items/0/size"
-op = "equals"
-value = "Large"
-
-[[checks]]
-pointer = "/orders/0/items/0/qty"
-op = "equals"
-value = 1
-
-[[checks]]
-pointer = "/orders/0/items/1/productId"
-op = "equals"
-value = "camp-mug"
-
-[[checks]]
-pointer = "/orders/0/items/1/color"
-op = "equals"
-value = "Forest"
-
-[[checks]]
-pointer = "/orders/0/items/1/size"
-op = "equals"
-value = "300 ml"
-
-[[checks]]
-pointer = "/orders/0/items/1/qty"
-op = "equals"
-value = 1
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "camp-mug" }, color = { equals = "Forest" }, size = { equals = "300 ml" }, qty = { equals = 1 } }
 
 [[checks]]
 # The corrected delivery method, and the money that goes with it: 5199 subtotal,

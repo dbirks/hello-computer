@@ -54,29 +54,31 @@ op = "length"
 value = 2
 
 [[checks]]
-pointer = "/comments/0/articleId"
-op = "equals"
-value = "a03"
+# The goal names no order, so each item is matched by its content.
+pointer = "/comments"
+op = "has_item"
+value = { articleId = { equals = "a03" } }
 
 [[checks]]
-pointer = "/comments/1/articleId"
-op = "equals"
-value = "a15"
+pointer = "/comments"
+op = "has_item"
+value = { articleId = { equals = "a15" } }
 
 [[checks]]
-# Both stories are saved, in the order they were saved.
+# Both stories are saved.
 pointer = "/saved"
 op = "length"
 value = 2
 
 [[checks]]
-pointer = "/saved/0"
-op = "equals"
+# The goal names no order, so each item is matched by its content.
+pointer = "/saved"
+op = "contains"
 value = "a03"
 
 [[checks]]
-pointer = "/saved/1"
-op = "equals"
+pointer = "/saved"
+op = "contains"
 value = "a15"
 
 [[checks]]
