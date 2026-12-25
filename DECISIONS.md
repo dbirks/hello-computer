@@ -1596,7 +1596,7 @@ Six long tasks, 4 runs each, all sides at the same time on build 09d2d81 (still 
 
 **All seven chain failures were read:**
 - "Long Weekend", 3 runs. All four runs of this task jumped ahead, and each jump dropped exactly the three steps that put one song in the queue. In the run that passed, Mistral noticed the gap at the end and filled it. In one failed run a song was also queued twice: Mistral queued it itself during a handover, then the recipe did it again.
-- "December invoice", 3 runs. The recipe left its own path 15 to 26 times a run, mostly to ask Mistral. One run ended without one of the replies; in two, mails that should be unread were read. Plain growing failed the same task once in the same way. (Over all six tasks the turn limit ended 4 runs of `direct` and 2 on each other side.)
+- "December invoice", 3 runs. The recipe left its own path 15 to 26 times a run, mostly to ask Mistral. One run answered all four mails, only in another order than the check wanted *(corrected: first written as "ended without one of the replies", see section 104)*; in two, mails that should be unread were read. Plain growing failed the same task once in the same way. (Over all six tasks the turn limit ended 4 runs of `direct` and 2 on each other side.)
 - "Lead story", 1 run. The recipe was lost at the first steps, and Mistral shared the link through the browser instead of the page.
 
 **What this means.** The jumping is our bug and is being removed, so by our own rule the test is run again on the repaired build. But at most 3 of the 7 failures go away with it (section 96 explains two more). The five wrong "done" are the real worry: the partner takes over in the middle, does not know for certain what the recipe has finished, and says it is complete. If the second set shows this again, recipes are only for tasks up to a certain length, and that limit needs its own rule before it is tested.
@@ -1711,3 +1711,33 @@ The 10 failures: "Garden Party" 6 of 6, "Invoice to accounting" 3, "most read" 1
 **The new set** (build d03e495, `plan40.sh`, prefix p50): the same three sides, 114 runs a side plus 24 siblings, the rule of section 98. Two pieces are new: Enter is held back after a bare name, and recipes come only from runs that ended with "done". Two tasks lose their recipe through that, "Invoice to accounting" and "order, then the user says no"; 46 recipes are left. There the recipe side runs like the form without one. "Garden Party" keeps its recipe, although it looks bad. Picking recipes by hand would be tuning.
 
 **E56, rule written now:** a recipe that fails should not fail forever. How the runs of this set would have gone with that rule is worked out afterwards, before anything is built.
+
+## 104. The answer to the main question: no (25 December 2026, 18:30)
+
+**Second full set of E39**, build d03e495, 114 runs a side at the same time, none lost:
+
+| Side | Hard | Corrections | Long | Ordinary | Together | Mistral calls | Time |
+|---|---|---|---|---|---|---|---|
+| plain growing | 24/24 | 18/18 | 18/24 | 48/48 | 108 | 1,907 | |
+| **final form, no recipe** | 24/24 | 18/18 | 22/24 | 48/48 | **112** | 1,836 | **-12.7%** against plain growing (other tasks -24 to +3%) |
+| final form, with a recipe | 18/24 | 18/18 | 19/24 | 45/48 | 100 | 1,205 | -25.3% against the form without (other tasks -46 to +3%) |
+
+*Corrected count: the long task "December invoice" checks the four replies in a fixed order, which the task does not ask for. One recipe run did everything right in another order. It counts as passed here (19 instead of 18). In the first set the same happened once: 97 of 111 instead of 96. Only recipe runs were hit.*
+
+**Against the rule of section 98:** at most 2 fewer over all (12 fewer), at most 2 fewer on long tasks (3 fewer), at least 15% faster (25%). **Not kept.** The form without recipes has now beaten plain growing twice, 218 of 225 against 206 of 224 together. **Kept.**
+
+**Can it be saved?** Two ideas had their rule before the set:
+- *Throw a failing recipe away (E56).* Worked out from the runs: 110 of 114, but 4.6% less time instead of 15%. The recipes that go are those of the long and hard tasks, where the time is.
+- *The partner checks its list before "done" (E54).* If every wrong "done" on the long tasks had been a pass, it would be 104 of 114. Not enough.
+
+So the chain is either fast or reliable. What remains when it is made reliable is not worth its code.
+
+**Why, from the failed runs of this set (all 14 real failures):**
+- 9 come from one recipe, "Garden Party". Its run had passed, but one click left no trace on the screen in that moment and was not saved. A recipe repeats such a gap for ever.
+- On the long tasks the recipe loses its place after Mistral has helped. Mistral does things in its own order, the code takes a similar step for a later one, and in the end neither knows what is still missing. Mistral then says "done".
+
+**An earlier number has to be put right.** On ordinary tasks the chain was reported 25 to 31% faster in four rounds (section 87 and before). Now it is 9.8% (-27 to +11%). Two things have changed since: recipes no longer contain the steps after the user has changed their mind, which the old ones had and could not have known, and steps are no longer passed over. How much each one counts was not measured. **The old figure should not be quoted any more.**
+
+**What stays from the chain:** Valen as a checker inside the normal form. It looks before a mail goes to a bare name, and code takes a second look before a click.
+
+**What happens to the code:** recipes go out of the version for `main`. They have broken in three places through our own code in one day, some of them about sending mail. The branch `exp/recipes` keeps them.
