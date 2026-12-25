@@ -1527,3 +1527,24 @@ Three quarters misses the time. **Half meets every limit, on the desktop with no
 **Not kept, by a wide margin** (1 in 100 more was allowed). The second desktop round is not needed any more. Mistral does not say that it cannot read something; it writes down a wrong number. The setting `[planner] image_scale` stays with 1.0 as the default and a warning in the example file.
 
 **What this says about our tests.** 71 of 72 at every size: our four web pages use large type, and none of their checks depends on a small number. A change that makes the agent blind to small print is invisible there. The desktop set showed it once, in 1 of 24 runs. So every later change to what the model *sees* gets this reading test as well.
+
+## 91. A fresh reader found safety gaps in the recipes (25 December 2026, 10:13)
+
+Before 17,000 lines go to `main`, an agent that did not know our reasoning read the code of the final candidate. Ten findings, each supported by a path through the code; the serious ones were read again here and hold.
+
+| Finding | What could happen | What we do |
+|---|---|---|
+| A recipe file is trusted when it says a step is not risky | A recipe from somebody else fills "Place order button", or types a command with a line break into a terminal, and nobody is asked | Code judges every recipe step again. Enter runs without Mistral only in a search field |
+| After the user says no to a mail, the recipe proposes it again | On the fourth try the mail to a bare name **goes out** | After a refusal Mistral takes the turn, and the name stays open until the user has said yes |
+| A correction is not heard while Valen looks at the recipient | Enter is pressed although the user has just cancelled | The look can be interrupted |
+| A pause while the recipe is being fitted | The steps for the old goal run | Goes away with the slow fitting path, which the final form does not use |
+| An interrupted text counts as typed | The next step runs on half a text | Mistral takes the turn |
+| Saving drops copy, Home and small checkboxes, because the screen hardly changes | The saved recipe pastes something old | Keeps them |
+| A run with a correction is saved under the first goal | "Mail Anna" would then write to Ben | Only the steps before the correction are saved |
+| A click that never ran is counted as done | A step is skipped | Fixed |
+| Inside a recipe the older partner ignores several settings | Wrong place typed into | Goes away: only the growing conversation remains as a partner |
+| Recipes with typed text can end up in git | A password becomes public | `/recipes/` is ignored, files are readable only by the owner |
+
+**None of our tests had seen this.** They use our own recipes on our own pages, and no user there says no twice. The review took three and a half minutes.
+
+**Effect on the measurements.** Eight of about 60 Enter steps in our recipes (promo code, playlist name and the like) will ask Mistral from now on. So the chain gets slightly slower. E39 is running on the build before the repair and counts as the first set. The second set, E50 and the unseen tasks run on the repaired build, and only those say how the final version does.
