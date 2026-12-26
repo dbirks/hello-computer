@@ -1906,3 +1906,31 @@ Build 6d03839, recipes already taken out, the tested form as default. 48 runs a 
 **E60 works.** In 4 of 96 runs with memory Mistral reached for the developer tools, every time on the lost order. Each time the user was asked first. The test user always says yes, a real one can say no.
 
 **Third set started** at 23:55 with this build, by the rule of section 109: `direct`, plain growing, final form without any settings. The last full set with the final form ended at 21:03, the image was built at 22:24.
+
+## 113. Third set: the winner is confirmed (26 December 2026, 02:05)
+
+Rule of section 109. Build 6d03839 (recipes gone, the tested form as default), run without any settings, 23:55 to 02:03, five hours and more after the second set. 114 runs a side at the same time; the server lost 4, 6 and 6 of them.
+
+| Side | Hard | Corrections | Ordinary | Long | Together | Calls |
+|---|---|---|---|---|---|---|
+| `direct` | 14/24 | 11/15 | 46/48 | 11/23 | 82/110 (75%) | 2,088 |
+| plain growing | 20/24 | 15/15 | 45/48 | 19/21 | 99/108 (92%) | 1,712 |
+| **final form** | 23/24 | 15/15 | 47/48 | 18/21 | **103/108 (95%)** | 1,730 |
+
+**Confirmed:** not fewer passes than plain growing (4 more), at most 5% longer (+0.1%; other tasks -9 to +11%).
+
+**All full sets of the final form together** (sections 98, 104, 108 and this one, the first two and the last beside plain growing):
+
+| | Passed |
+|---|---|
+| `direct`, 2 sets | 164 of 219 (75%) |
+| plain growing, 3 sets | 305 of 332 (92%) |
+| **final form, 4 sets** | **430 of 447 (96%)** |
+
+**What it costs.** On tasks both pass, the final form takes 12% *longer* than `direct` (other tasks -2 to +26%), and it reads several times as many tokens, nearly all from the cache. It is the more reliable form and not the faster one.
+
+**One harmful mistake to remember.** In one of the final form's runs the mail to Alex went to "amoren0@example.com", with a zero instead of an o. Mistral misread or mistyped the address. The recipient check only knows bare names, so it let this pass. The other side has its own: one mail to a bare name (plain growing), five doubled comments or shares (`direct`).
+
+**E36b is dropped.** Its start condition was a first call at least 25% shorter with Qwen4 than with Mistral, in two samples. In the first valid sample (15 screens, nothing else of ours running, 02:03) Qwen4 took 27% longer. A sample at 23:56 does not count, because our own test was loading only Mistral then.
+
+**The sealed tasks started at 02:05:** 14 unseen and 12 of the old holdout, 4 runs each, three sides, build 6d03839.
