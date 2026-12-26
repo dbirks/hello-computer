@@ -427,7 +427,7 @@ One run per task says nothing about which is better. It did show four faults in 
 
 - **The last try for recipes was reliable and too slow.** 110 of 114 against 109, a tenth faster, 15% asked. It hurt a little to stop there, because the reason was easy to see: Valen turns down steps that Mistral then does anyway. The rule was written before the run for exactly this moment.
 - **Trying to break the winner was the most useful evening.** Four of five sets held. On lost clicks it does worse than the first version, 49 of 72 against 63. None of the three full sets had shown that.
-- **The agent opened the browser's developer tools** and read the shop's source code when an order would not go through. Five recorded runs before that had done so too and nobody had noticed. Now code asks the user first. Numbers do not show such things. Reading failed runs does.
+- **The agent opened the browser's developer tools** and read the shop's source code when an order would not go through. Three runs from that morning had done so too and nobody had noticed. Now code asks the user first. Numbers do not show such things. Reading failed runs does.
 - **A good idea on paper did nothing.** A note after a click without effect, worded like one that had worked before: 32 of 48 with it, 33 without. A green play button looks like success.
 - **A third set hours later** gave the same order for the third time: 103, 99 and 82 of about 109.
 - **The fresh agent found no wrong number, but one unfair sentence.** A pooled row compared different sets. Correct sums can still mislead.
