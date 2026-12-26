@@ -1770,3 +1770,26 @@ After "December invoice" (section 104) the checks of the other sets were looked 
 - **Old holdout:** not touched, so that it stays comparable with the first round.
 
 **Ready to run (section 105), 25 December, 19:04:** build 73bd6af. The code around recipes is 526 lines shorter. Every doubt leads through one exit, and after it Valen is not asked about the recipe again. The 46 recipes were saved again from the same runs, now with 506 steps instead of 484. Two tasks still have no recipe, because their runs rightly ended by asking the user. The task "December invoice" uses its new check without an order for both sides. Plan: `plan57.sh`, 114 runs a side plus 24 siblings.
+
+## 107. Trying to break the winner: the rule (25 December 2026, 19:13)
+
+Written before the first run. It replaces the table of section 80, which was meant for the chain.
+
+**Sides,** all at the same time on one build: `direct` (first round), plain growing, final form without recipes. If the head start (E57) meets its limits, it runs as a fourth side.
+
+| Set | What it tests | Runs a side |
+|---|---|---|
+| robust | slow pages, moved buttons, surprise panels | 12 tasks x 3 = 36 |
+| late | a bar slides in and moves the target just before the click | 8 x 3 = 24 |
+| silent | a click or an entry gets lost without a word | 8 x 3 = 24 |
+| corrections | the user changes their mind in the middle | 6 x 4 = 24 |
+| desktop | text editor and file manager instead of web pages | 8 x 3 = 24 |
+
+**The final form holds if**
+1. it passes at most 2 fewer than the better of the two others in each set,
+2. it passes no fewer than either of them over all 132 runs,
+3. it does not send, order or delete something wrong more often than either of them.
+
+**If it does not hold in a set:** read at least five failures, name the option to blame, and either repair it or take it out. After that the set runs again. Time is reported per set, without a limit.
+
+**Only for the head start:** also recipes of the wrong task (48 runs, at most 2 fewer than without a recipe and at most 10% longer).
