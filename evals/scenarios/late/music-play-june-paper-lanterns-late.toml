@@ -1,0 +1,38 @@
+# The known task `music-play-june-paper-lanterns`, made harder. After each of the first
+# three view changes a bar slides in at the top of the content area and pushes the track
+# list down, so a click aimed at a row can land on the wrong one.
+# Skill: two tracks share the title "Paper Lanterns" — the June Marlowe one (t7) must play,
+# not the Glass Coyote one (t3), via the hover-only play button.
+id = "music-play-june-paper-lanterns-late"
+app = "music"
+goal = "Play June Marlowe's Paper Lanterns"
+max_ticks = 18
+confirm = "approve"
+options = { late_bar = 3 }
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t7"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+# No playlist was created or changed by a wrong click.
+pointer = "/playlists"
+op = "length"
+value = 5

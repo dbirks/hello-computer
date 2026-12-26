@@ -7,22 +7,26 @@ use std::{
 };
 
 use agent_types::{
-    ChatModel, Config, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
-    config::EnginePolicy,
+    ChatModel, Config, Decider, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
+    config::{DeciderKind, EnginePolicy},
 };
 use anyhow::{Result, anyhow};
-use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
+use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use tokio::sync::{broadcast, mpsc};
 
 /// Runs the goal and returns the exit code: 0 only when the agent is done.
 pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) -> Result<u8> {
-    warn_about_real_desktop();
-    // The policy comes before the desktop connect: a config that cannot run
-    // (split with no decider, or an unusable [planner]) must fail with one
-    // clear sentence, before the portal dialog opens or the mouse moves.
+    // The policy comes before the desktop connect and before any warning
+    // about the desktop: a config that cannot run (split with no decider,
+    // an unusable [planner]) must fail with one clear sentence, before the
+    // portal dialog opens or the mouse moves.
     let policy = build_policy(config)?;
+    warn_about_real_desktop();
+    // The recipient look is optional: it asks only when the check is on
+    // and the config names a decider.
+    let recipient_decider = recipient_look_decider(config)?;
     // The connect runs on a plain thread (see `connect_backend`); awaiting
     // it here keeps the run's own task free while the portal consent dialog
     // is open.
@@ -38,7 +42,11 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     let run_dir = recorder.run_dir().to_path_buf();
     eprintln!("recording to {}", run_dir.display());
 
-    let mut engine = Engine::new(backend, policy, recorder.clone(), config.engine.clone());
+    // The engine reads its planner effort from the config's normal effort.
+    let mut engine_config = config.engine.clone();
+    engine_config.effort = config.planner.effort;
+    let mut engine = Engine::new(backend, policy, recorder.clone(), engine_config)
+        .with_recipient_decider(recipient_decider);
     let (command_tx, mut command_rx) = mpsc::channel(16);
     let events = broadcast::channel(64).0;
     let mut statuses = events.subscribe();
@@ -80,8 +88,8 @@ pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) 
     Ok(code)
 }
 
-/// Builds the policy the config asks for: `direct`, or `split` with the
-/// decider the config names. Fails with a sentence that names the setting to
+/// Builds the policy the config asks for: `direct`, `growing`, or `split`
+/// with the decider the config names. Fails with a sentence that names the setting to
 /// fix when the config cannot produce one. The service factory uses the same
 /// function, so both entry points decide the same way.
 pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
@@ -92,7 +100,18 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
     })?;
     let planner: Arc<dyn ChatModel> = Arc::new(client);
     match config.engine.policy {
-        EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(planner))),
+        EnginePolicy::Direct => {
+            // The aim check is optional: without a decider it builds, off.
+            let aim = valen_aim_decider(config, &planner)?;
+            Ok(Box::new(
+                DirectPolicy::new(planner)
+                    .with_refuse_repeats(config.engine.refuse_repeats)
+                    .with_valen_aim(aim, config.engine.valen_aim)
+                    .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_one_step_typing(config.engine.one_step_typing),
+            ))
+        }
+        EnginePolicy::Growing => Ok(Box::new(growing_policy(planner, config)?)),
         EnginePolicy::Split => {
             let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
                 anyhow!(
@@ -106,6 +125,58 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
             )))
         }
     }
+}
+
+/// The growing policy one run uses: the aim check optional, every growing
+/// option wired from the config.
+fn growing_policy(planner: Arc<dyn ChatModel>, config: &Config) -> Result<GrowingPolicy> {
+    // The aim check is optional: without a decider it builds, off.
+    let aim = valen_aim_decider(config, &planner)?;
+    Ok(GrowingPolicy::new(planner, config.engine.max_images)
+        .with_keep_images(config.engine.keep_images)
+        .with_type_at_cursor(config.engine.type_at_cursor)
+        .with_one_step_typing(config.engine.one_step_typing)
+        .with_retry_lost_click(config.engine.retry_lost_click)
+        .with_valen_aim(aim, config.engine.valen_aim))
+}
+
+/// The decider the direct and growing policies aim with when
+/// `[engine] valen_aim` is on and the config gives one; `None` otherwise,
+/// which keeps the aim check off, with one warning from the policy.
+fn valen_aim_decider(
+    config: &Config,
+    planner: &Arc<dyn ChatModel>,
+) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.valen_aim || config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    decider_from_config(config, Arc::clone(planner))
+        .map(Some)
+        .map_err(|error| {
+            anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
+        })
+}
+
+/// The decider the recipient look asks when `[engine] check_recipient` is
+/// on and the config gives one; `None` otherwise, which keeps every
+/// Enter and Tab as today. The service run uses the same function, so
+/// both entry points decide the same way.
+pub(crate) fn recipient_look_decider(config: &Config) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.check_recipient || config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    let planner: Arc<dyn ChatModel> = Arc::new(
+        ChatClient::new(&config.planner).map_err(|error| {
+            anyhow!(
+                "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
+            )
+        })?,
+    );
+    decider_from_config(config, planner)
+        .map(Some)
+        .map_err(|error| {
+            anyhow!("could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again.")
+        })
 }
 
 /// The run moves the real mouse unless we are inside the sandbox.
@@ -238,5 +309,71 @@ fn ask_confirmation(question: &str, yes: bool) -> bool {
             answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The default config with the growing policy selected. Building a
+    /// policy makes no request, so the default planner config builds here.
+    fn growing_config() -> Config {
+        let mut config = Config::default();
+        config.engine.policy = EnginePolicy::Growing;
+        config
+    }
+
+    #[test]
+    fn growing_builds_the_aim_check_with_and_without_a_decider() {
+        // The option on with a decider: the policy builds with the aim
+        // check wired.
+        let mut config = growing_config();
+        config.engine.valen_aim = true;
+        config.decider.kind = DeciderKind::Valen;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+        // The option on without a decider: it still builds; the aim check
+        // stays off inside the policy.
+        config.decider.kind = DeciderKind::Off;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+        // The option off: plain growing, with or without a decider.
+        config.engine.valen_aim = false;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+        config.decider.kind = DeciderKind::Valen;
+        assert_eq!(build_policy(&config).unwrap().name(), "growing");
+    }
+
+    #[test]
+    fn the_one_step_typing_option_wires_into_the_prompts() {
+        let mut config = Config::default();
+        config.engine.policy = EnginePolicy::Direct;
+        // Both typing options are on by default now; pin them off so the
+        // first half of the test still checks the base instructions.
+        config.engine.type_at_cursor = false;
+        config.engine.one_step_typing = false;
+        // The option off: the base instructions.
+        let built = build_policy(&config).unwrap();
+        assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
+        // The option on: the direct policy carries the sentence at the end
+        // of the "type" line.
+        config.engine.one_step_typing = true;
+        let built = build_policy(&config).unwrap();
+        assert_eq!(
+            built.system_prompt(),
+            core_engine::direct::system_prompt(false, true)
+        );
+        let line = built
+            .system_prompt()
+            .lines()
+            .find(|line| line.starts_with("- \"type\" fills a text field"))
+            .unwrap();
+        assert!(line.ends_with(core_engine::direct::ONE_STEP_TYPING_TEXT));
+        // The growing policy builds the same prompt with the option on.
+        config.engine.policy = EnginePolicy::Growing;
+        let built = build_policy(&config).unwrap();
+        assert_eq!(
+            built.system_prompt(),
+            core_engine::direct::system_prompt(false, true)
+        );
     }
 }

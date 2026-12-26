@@ -860,6 +860,43 @@ body.breaking .mostread { top: 136px; }
 
 .surprise-notice button:hover { background: var(--line); }
 
+/* The late_bar option: a 72 px bar that slides in at the top of the content
+   area and pushes it down. Part of the normal flow, never an overlay. */
+.late-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 72px;
+  box-sizing: border-box;
+  padding: 0 20px;
+  overflow: hidden;
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+  color: var(--body);
+  animation: late-bar-in 150ms ease-out;
+}
+
+@keyframes late-bar-in {
+  from { height: 0; opacity: 0; }
+  to { height: 72px; opacity: 1; }
+}
+
+.late-bar-text { font-size: 14px; }
+
+.late-bar-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.late-bar-close:hover { background: var(--line); border-radius: 4px; }
+
 /* Alt layout: the most-read list moves to the left of the front page and the
    section nav order flips. Every label stays the same. */
 body.layout-alt .front-layout { grid-template-columns: 320px minmax(0, 1fr); }

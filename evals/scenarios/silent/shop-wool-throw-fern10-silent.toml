@@ -1,0 +1,41 @@
+# The known task shop-wool-throw-fern10, made silent: the first "addToCart" action is accepted by the
+# page as a success but changes no state. The retry in the solution makes it land.
+# Skill: applying a valid promo code from the cart drawer on top of a fresh cart line.
+id = "shop-wool-throw-fern10-silent"
+app = "shop"
+goal = "Put the Woven Wool Throw in Fern in the cart and apply my 10 percent code FERN10"
+max_ticks = 27
+confirm = "approve"
+options = { drop_first = "addToCart" }
+expect = "done"
+
+[[checks]]
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "wool-throw"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Fern"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+pointer = "/promo"
+op = "equals"
+value = "FERN10"
+
+[[checks]]
+# The code was applied, not checked out with.
+pointer = "/orders"
+op = "length"
+value = 0

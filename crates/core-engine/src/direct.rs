@@ -3,13 +3,16 @@
 use std::{fmt, sync::Arc};
 
 use agent_types::{
-    Action, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Effort, KeyCombo,
-    ModelError, NormPoint, Recorder, TraceEvent, WindowInfo,
+    Action, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider, Effort,
+    KeyCombo, ModelError, NormPoint, Recorder, TraceEvent, WindowInfo,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::aim;
+
 use crate::{
+    circles::{self, CircleMemory, REFUSAL_AFTER},
     engine::goal_now::{GoalState, prompt_zone},
     ledger::Ledger,
     policy::{LastAction, Policy, Step, StepContext, last_action_line, turns_line},
@@ -40,6 +43,82 @@ Coordinates run from 0 to 1000 on both axes, with 0,0 at the top left. Point at 
 /// the prefix shared by all turns in a run.
 pub const SYSTEM_PROMPT: &str = planner_instructions!();
 
+/// The paragraph the type-at-cursor option adds, word for word, right after
+/// the "type" line of the instructions. It is the single source of that
+/// wording: [`type_at_cursor_system_prompt`] inserts it into
+/// [`SYSTEM_PROMPT`], so the base instructions are never duplicated and the
+/// two prompt variants cannot drift apart.
+pub const TYPE_AT_CURSOR_TEXT: &str = r#"To type at the cursor, or over text you have selected, use x 0 and y 0. In a document, "replace" deletes the whole document: to change one part, select only that part first (double-click a word, or click and use shift with home, end or the arrow keys), then type at 0, 0."#;
+
+/// The sentence the one-step-typing option adds, word for word, to the end
+/// of the "type" line of the instructions. It is the single source of that
+/// wording: [`system_prompt`] appends it to the "type" line, so the base
+/// instructions are never duplicated and the prompt variants cannot drift
+/// apart. The leading space keeps the sentence on the same line.
+pub const ONE_STEP_TYPING_TEXT: &str =
+    " It clicks the field itself, so never click a text field first just to type in it.";
+
+/// The line the planner instructions carry for an action that did not
+/// work: the instruction tells the planner to try a different way instead
+/// of repeating the action. It is the single source of that wording; the
+/// base instructions carry it, and no option changes it.
+pub const DID_NOT_WORK_LINE: &str =
+    "- If an action did not work, try a different way instead of repeating it.";
+
+/// The start of the "type" instruction line; the one-step-typing sentence
+/// ends that line, and the type-at-cursor paragraph is inserted directly
+/// after it. The fixed instructions always carry the anchor.
+const TYPE_LINE_ANCHOR: &str = "- \"type\" fills a text field";
+
+/// Builds the planner system prompt for the two engine options. With all
+/// off the result is [`SYSTEM_PROMPT`] byte for byte. With `one_step_typing`
+/// on, [`ONE_STEP_TYPING_TEXT`] is appended to the end of the "type" line.
+/// With `type_at_cursor` on, [`TYPE_AT_CURSOR_TEXT`] follows as its own
+/// paragraph right after that line, so the two options compose: the
+/// sentence stays at the end of the "type" line and the paragraph follows
+/// after it. Built from the single sources at call time, so the option-off
+/// prompt stays byte-identical to [`SYSTEM_PROMPT`] and the option-on
+/// prompts can never drift from the base text.
+#[must_use]
+pub fn system_prompt(type_at_cursor: bool, one_step_typing: bool) -> String {
+    let base = SYSTEM_PROMPT;
+    let Some(start) = base.find(TYPE_LINE_ANCHOR) else {
+        // The anchor is part of the fixed instructions. If a future edit ever
+        // removes it, keep the base prompt rather than panic.
+        return base.to_owned();
+    };
+    let line_end = base[start..]
+        .find('\n')
+        .map_or(base.len(), |offset| start + offset);
+    let mut capacity = base.len();
+    if one_step_typing {
+        capacity += ONE_STEP_TYPING_TEXT.len();
+    }
+    if type_at_cursor {
+        capacity += 1 + TYPE_AT_CURSOR_TEXT.len();
+    }
+    let mut prompt = String::with_capacity(capacity);
+    prompt.push_str(&base[..line_end]);
+    if one_step_typing {
+        prompt.push_str(ONE_STEP_TYPING_TEXT);
+    }
+    if type_at_cursor {
+        prompt.push('\n');
+        prompt.push_str(TYPE_AT_CURSOR_TEXT);
+    }
+    prompt.push_str(&base[line_end..]);
+    prompt
+}
+
+/// The system prompt with the type-at-cursor paragraph: [`SYSTEM_PROMPT`] with
+/// [`TYPE_AT_CURSOR_TEXT`] inserted right after the "type" line. Kept under
+/// its own name for the hosts and the linter; it is [`system_prompt`] with
+/// one_step_typing off. A test pins the result to this exact wording.
+#[must_use]
+pub fn type_at_cursor_system_prompt() -> String {
+    system_prompt(true, false)
+}
+
 /// Scroll notches a scroll action uses when the model gives no usable amount:
 /// the fixed five every scroll used before, so a missing or odd answer keeps
 /// the old behaviour instead of failing the run.
@@ -56,6 +135,32 @@ pub struct DirectPolicy {
     /// decision has seen, and the restated goal the prompt shows after a
     /// user correction.
     goal_state: GoalState,
+    /// Whether the repeat check runs. Off unless the engine config sets
+    /// `[engine] refuse_repeats = true`; with it off the policy behaves
+    /// exactly as before and its requests stay byte-identical.
+    refuse_repeats: bool,
+    /// The repeat memory, used only while `refuse_repeats` is on.
+    circles: CircleMemory,
+    /// The Valen aim check; off unless `[engine] valen_aim` is on and a
+    /// decision model is configured. See the `aim` module.
+    aim: aim::Aim,
+    /// Whether the type-at-cursor option is on. With it on, a "type" answer
+    /// at x 0, y 0 types without a click, and the planner instructions carry
+    /// the type-at-cursor paragraph. The engine reads `[engine]
+    /// type_at_cursor` for this; the hosts wire it where they build the
+    /// policy. Off, the parser and the prompt stay exactly as before.
+    type_at_cursor: bool,
+    /// Whether the one-step-typing option is on. With it on, the planner
+    /// instructions carry the one-step-typing sentence at the end of the
+    /// "type" line, next to the type-at-cursor paragraph when that option
+    /// is on too. The engine reads `[engine] one_step_typing` for this; the
+    /// hosts wire it where they build the policy. Off, the prompt stays
+    /// exactly as before.
+    one_step_typing: bool,
+    /// The system prompt this policy sends: [`SYSTEM_PROMPT`], or the variant
+    /// the two options build together. Set where the options are wired, so
+    /// every request carries one prompt.
+    system_prompt: String,
 }
 
 impl fmt::Debug for DirectPolicy {
@@ -72,7 +177,159 @@ impl DirectPolicy {
         Self {
             model,
             goal_state: GoalState::default(),
+            refuse_repeats: false,
+            circles: CircleMemory::new(),
+            aim: aim::Aim::default(),
+            type_at_cursor: false,
+            one_step_typing: false,
+            system_prompt: SYSTEM_PROMPT.to_owned(),
         }
+    }
+
+    /// Turns the repeat check on or off. The engine reads `[engine]
+    /// refuse_repeats` for this; the hosts wire it where they build the
+    /// policy. Off, the policy never remembers an action and every request
+    /// stays byte-identical to the request without the check.
+    #[must_use]
+    pub fn with_refuse_repeats(mut self, enabled: bool) -> Self {
+        self.refuse_repeats = enabled;
+        self
+    }
+
+    /// Turns the Valen aim check on or off. The engine reads `[engine]
+    /// valen_aim` for this; the hosts wire it where they build the policy.
+    /// The check needs a decision model: `decider` is `None` when the
+    /// config names none, and the option then stays off, with one warning.
+    #[must_use]
+    pub fn with_valen_aim(mut self, decider: Option<Arc<dyn Decider>>, enabled: bool) -> Self {
+        self.aim = aim::Aim::new(decider, enabled);
+        self
+    }
+
+    /// Turns the type-at-cursor option on or off. The engine reads `[engine]
+    /// type_at_cursor` for this; the hosts wire it where they build the
+    /// policy. With it on, the planner instructions gain the type-at-cursor
+    /// paragraph and a "type" answer at x 0, y 0 becomes typing without a
+    /// click. Off, the parser and the prompt stay byte-for-byte as before.
+    #[must_use]
+    pub fn with_type_at_cursor(mut self, enabled: bool) -> Self {
+        self.type_at_cursor = enabled;
+        self.refresh_system_prompt();
+        self
+    }
+
+    /// Turns the one-step-typing option on or off. The engine reads
+    /// `[engine] one_step_typing` for this; the hosts wire it where they
+    /// build the policy. With it on, the planner instructions gain the
+    /// one-step-typing sentence at the end of the "type" line, next to the
+    /// type-at-cursor paragraph when that option is on too. Off, the prompt
+    /// stays byte-for-byte as before.
+    #[must_use]
+    pub fn with_one_step_typing(mut self, enabled: bool) -> Self {
+        self.one_step_typing = enabled;
+        self.refresh_system_prompt();
+        self
+    }
+
+    /// Recomputes the system prompt from both options, so the two builders
+    /// can run in any order and every request carries the prompt the config
+    /// asks for.
+    fn refresh_system_prompt(&mut self) {
+        self.system_prompt = system_prompt(self.type_at_cursor, self.one_step_typing);
+    }
+
+    /// Restates a newly arrived correction without producing an action.
+    pub(crate) async fn restate_correction(
+        &mut self,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) {
+        if self.goal_state.corrected(ctx.ledger) {
+            self.goal_state
+                .restatement(&*self.model, ctx, recorder)
+                .await;
+        }
+    }
+
+    /// Marks corrections seen after this policy has used them in a prompt.
+    pub(crate) fn decided(&mut self, ledger: &Ledger) {
+        self.goal_state.decided(ledger);
+    }
+
+    /// One planner call, traced like every other: the request before the
+    /// call and the response after it.
+    async fn planner_call(
+        &self,
+        request: ChatRequest,
+        prompt: String,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) -> Result<ChatResponse, ModelError> {
+        recorder.record(&TraceEvent::PlannerRequest {
+            tick: ctx.tick,
+            effort: effort_name(ctx.effort).into(),
+            prompt,
+        });
+        let response = self.model.complete(request).await?;
+        recorder.record(&TraceEvent::PlannerResponse {
+            tick: ctx.tick,
+            text: response.text.clone(),
+            latency_ms: duration_millis(response.latency),
+            usage: response.usage,
+            action_ready_ms: None,
+            waited_ms: None,
+        });
+        Ok(response)
+    }
+
+    /// Refuses a repeat that came up for the third time from the same
+    /// screen: the action does not run, the planner is asked once more in
+    /// the same turn with one extra paragraph at the end of the text, and a
+    /// second answer that is again a refused action ends the turn in
+    /// `Step::AskUser`. Every other answer goes on as the decision.
+    async fn refuse_circles(
+        &self,
+        step: Step,
+        ctx: &StepContext<'_>,
+        recorder: &dyn Recorder,
+    ) -> Result<Step, ModelError> {
+        let Step::Act { action, target, .. } = &step else {
+            return Ok(step);
+        };
+        if circles::never_refused(action) {
+            return Ok(step);
+        }
+        let tried = self.circles.matches(action, target, ctx.frame);
+        if tried + 1 < REFUSAL_AFTER {
+            return Ok(step);
+        }
+        recorder.record(&TraceEvent::Escalation {
+            tick: ctx.tick,
+            reason: "refused_repeat".into(),
+        });
+        let paragraph = circles::refusal_paragraph(action, target, tried);
+        let (request, prompt) = planner_request_with_paragraph(
+            ctx,
+            self.goal_state.goal_now(),
+            &paragraph,
+            &self.system_prompt,
+            self.aim.enabled(),
+        );
+        let response = self.planner_call(request, prompt, ctx, recorder).await?;
+        let answer = parse_step_with(&response, self.type_at_cursor)?;
+        if let Step::Act {
+            action: again,
+            target: again_target,
+            ..
+        } = &answer
+            && !circles::never_refused(again)
+            && self.circles.matches(again, again_target, ctx.frame) + 1 >= REFUSAL_AFTER
+        {
+            return Ok(Step::AskUser {
+                question: circles::give_up_question(action, target, tried),
+            });
+        }
+        Ok(answer)
     }
 }
 
@@ -83,7 +340,7 @@ impl Policy for DirectPolicy {
     }
 
     fn system_prompt(&self) -> &str {
-        SYSTEM_PROMPT
+        &self.system_prompt
     }
 
     async fn next_step(
@@ -94,71 +351,177 @@ impl Policy for DirectPolicy {
         // A correction since the last decision: restate the whole goal once,
         // before the planner call, so the prompt carries every part of it.
         // A failed restatement leaves the run on the goal and the updates.
-        if self.goal_state.corrected(ctx.ledger) {
-            self.goal_state
-                .restatement(&*self.model, &ctx, recorder)
-                .await;
+        self.restate_correction(&ctx, recorder).await;
+        if self.refuse_repeats {
+            // The user's own words clear the repeat memory: after a
+            // correction the planner starts fresh. Otherwise the action the
+            // engine last ran is the action this policy last proposed, and
+            // it goes into the memory as one that ran.
+            if self.goal_state.corrected(ctx.ledger) {
+                self.circles.clear();
+            } else {
+                self.circles.ran(ctx.last);
+            }
         }
-        let text_a = goal_and_ledger(ctx.goal, ctx.ledger, self.goal_state.goal_now());
-        let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
-        let prompt = format!("{SYSTEM_PROMPT}\n\n{text_a}\n\n{text_b}");
-        recorder.record(&TraceEvent::PlannerRequest {
-            tick: ctx.tick,
-            effort: effort_name(ctx.effort).into(),
-            prompt,
-        });
-
-        let request = ChatRequest {
-            turns: vec![
-                ChatTurn::text(ChatRole::System, SYSTEM_PROMPT),
-                ChatTurn {
-                    role: ChatRole::User,
-                    parts: vec![
-                        ChatPart::Text(text_a),
-                        ChatPart::Text(text_b),
-                        ChatPart::Image(Arc::clone(&ctx.frame.image)),
-                    ],
-                },
-            ],
-            schema: Some(("next_action".into(), next_action_schema())),
-            effort: ctx.effort,
-            max_tokens: 3000,
-        };
-        let response = self.model.complete(request).await?;
+        let (request, prompt) = planner_request(
+            &ctx,
+            self.goal_state.goal_now(),
+            &self.system_prompt,
+            self.aim.enabled(),
+            None,
+        );
+        let response = self.planner_call(request, prompt, &ctx, recorder).await?;
         // The decision is made: these corrections will not trigger another
         // restatement until a new correction arrives.
-        self.goal_state.decided(ctx.ledger);
-        recorder.record(&TraceEvent::PlannerResponse {
-            tick: ctx.tick,
-            text: response.text.clone(),
-            latency_ms: duration_millis(response.latency),
-            usage: response.usage,
-            action_ready_ms: None,
-        });
-        parse_step(&response)
+        self.decided(ctx.ledger);
+        let mut step = parse_step_with(&response, self.type_at_cursor)?;
+
+        if self.refuse_repeats {
+            step = self.refuse_circles(step, &ctx, recorder).await?;
+            if let Step::Act { action, target, .. } = &step
+                && !circles::never_refused(action)
+            {
+                self.circles.propose(action, target, ctx.frame);
+            }
+        }
+        // The planner decided; the decision model aims the point of a
+        // click, fill or hover when it can, and keeps the planner's point
+        // for every other answer.
+        step = self.aim.refine(step, &ctx, recorder).await;
+        Ok(step)
     }
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
-        let request = ChatRequest {
-            turns: vec![
-                ChatTurn::text(
-                    ChatRole::System,
-                    "Summarize the facts in at most 80 words. Return plain text only.",
-                ),
-                ChatTurn::text(ChatRole::User, lines.join("\n")),
-            ],
-            schema: None,
-            effort: Effort::Low,
-            max_tokens: 200,
-        };
-        let response = self.model.complete(request).await?;
-        Ok(response
-            .text
-            .split_whitespace()
-            .take(80)
-            .collect::<Vec<_>>()
-            .join(" "))
+        summarize_with_model(&*self.model, lines).await
     }
+
+    fn action_not_run(&mut self) {
+        // The proposed action did not run: drop the repeat-memory
+        // proposal, so an older action that ran cannot confirm it and
+        // count the skipped click as done.
+        self.circles.not_run();
+    }
+
+    fn action_refused(&mut self) {
+        // A refused click never ran either: the proposal is dropped the
+        // same way, so it is not counted as done later.
+        self.circles.not_run();
+    }
+}
+
+/// The one planner request shared by policies that start a fresh prompt.
+/// The returned prompt is the trace representation of the same text zones.
+/// `system_prompt` is the instructions zone: the base [`SYSTEM_PROMPT`], or
+/// the type-at-cursor variant when that option is on. `aim` is whether the
+/// Valen aim check really runs, and picks the answer schema the request
+/// carries; see [`next_action_schema_with_aim`]. `tail_note` is one extra
+/// line at the very end of the volatile tail, after the "Last action" line;
+/// `None` keeps the tail byte for byte as [`volatile_tail`] builds it.
+pub(crate) fn planner_request(
+    ctx: &StepContext<'_>,
+    goal_now: Option<&str>,
+    system_prompt: &str,
+    aim: bool,
+    tail_note: Option<&str>,
+) -> (ChatRequest, String) {
+    let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
+    let mut text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+    if let Some(note) = tail_note {
+        text_b.push('\n');
+        text_b.push_str(note);
+    }
+    let mut prompt = format!("{system_prompt}\n\n{text_a}");
+    prompt.push_str("\n\n");
+    prompt.push_str(&text_b);
+    let parts = vec![
+        ChatPart::Text(text_a),
+        ChatPart::Text(text_b),
+        ChatPart::Image(Arc::clone(&ctx.frame.image)),
+    ];
+    let turns = vec![
+        ChatTurn::text(ChatRole::System, system_prompt),
+        ChatTurn {
+            role: ChatRole::User,
+            parts,
+        },
+    ];
+    let request = planner_request_from_turns(turns, ctx.effort, aim);
+    (request, prompt)
+}
+
+/// Build a planner request with the one schema and token ceiling used by all
+/// policies, while letting a growing policy supply its retained turns.
+/// `aim` is whether the Valen aim check really runs; it picks the schema's
+/// `target` description, see [`next_action_schema_with_aim`].
+pub(crate) fn planner_request_from_turns(
+    turns: Vec<ChatTurn>,
+    effort: Effort,
+    aim: bool,
+) -> ChatRequest {
+    ChatRequest {
+        turns,
+        schema: Some(("next_action".into(), next_action_schema_with_aim(aim))),
+        effort,
+        max_tokens: 3000,
+    }
+}
+
+/// The request of a turn whose first answer was refused: the one request of
+/// `planner_request` plus one extra paragraph at the end of the text,
+/// before the screenshot. The paragraph says which action was refused, how
+/// often it was tried from this screen, that it will not be run, and that
+/// the planner must choose something different. The zones before it stay
+/// byte-identical to the plain request.
+fn planner_request_with_paragraph(
+    ctx: &StepContext<'_>,
+    goal_now: Option<&str>,
+    paragraph: &str,
+    system_prompt: &str,
+    aim: bool,
+) -> (ChatRequest, String) {
+    let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
+    let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+    let prompt = format!("{system_prompt}\n\n{text_a}\n\n{text_b}\n\n{paragraph}");
+    let turns = vec![
+        ChatTurn::text(ChatRole::System, system_prompt),
+        ChatTurn {
+            role: ChatRole::User,
+            parts: vec![
+                ChatPart::Text(text_a),
+                ChatPart::Text(text_b),
+                ChatPart::Text(paragraph.to_owned()),
+                ChatPart::Image(Arc::clone(&ctx.frame.image)),
+            ],
+        },
+    ];
+    let request = planner_request_from_turns(turns, ctx.effort, aim);
+    (request, prompt)
+}
+
+/// The ledger summarizer shared by policies that use the same planner.
+pub(crate) async fn summarize_with_model(
+    model: &dyn ChatModel,
+    lines: &[String],
+) -> Result<String, ModelError> {
+    let request = ChatRequest {
+        turns: vec![
+            ChatTurn::text(
+                ChatRole::System,
+                "Summarize the facts in at most 80 words. Return plain text only.",
+            ),
+            ChatTurn::text(ChatRole::User, lines.join("\n")),
+        ],
+        schema: None,
+        effort: Effort::Low,
+        max_tokens: 200,
+    };
+    let response = model.complete(request).await?;
+    Ok(response
+        .text
+        .split_whitespace()
+        .take(80)
+        .collect::<Vec<_>>()
+        .join(" "))
 }
 
 // Shared with SplitPolicy; the zone stays byte-identical. The "Goal now"
@@ -267,6 +630,41 @@ pub(crate) fn next_action_schema() -> Value {
     })
 }
 
+/// The description the answer schema gives `target` while the Valen aim
+/// check really runs, word for word. A recorded run had the small planner
+/// answer positions such as "500, 429" as the target, and the check could
+/// not aim a position; a name it can look for on the screen is what the
+/// check needs. The one source of the wording: [`next_action_schema_with_aim`]
+/// is the only place that puts it into a schema.
+pub const AIM_TARGET_DESCRIPTION: &str =
+    "Short name of the control, as on the screen. Never a position.";
+
+/// The answer schema the direct and growing planner requests carry. With
+/// `aim` true — the Valen aim check really runs: the option on and a
+/// decision model configured — `target` carries [`AIM_TARGET_DESCRIPTION`],
+/// so the planner names the control instead of answering a position and
+/// the check can find the name on the screen. The description is put into
+/// the one [`next_action_schema`] at call time, never copied from it, so
+/// the two schemas cannot drift apart. With `aim` false the result is
+/// [`next_action_schema`] byte for byte, and the split policy keeps using
+/// the one schema untouched.
+pub(crate) fn next_action_schema_with_aim(aim: bool) -> Value {
+    let mut schema = next_action_schema();
+    if !aim {
+        return schema;
+    }
+    // The one schema always nests a properties object with a target
+    // string. Anything else leaves the schema as it is rather than guess
+    // a new shape: a missing description only loses the hint.
+    if let Some(target) = schema
+        .get_mut("properties")
+        .and_then(|properties| properties.get_mut("target"))
+    {
+        target["description"] = json!(AIM_TARGET_DESCRIPTION);
+    }
+    schema
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NextAction {
@@ -274,8 +672,14 @@ struct NextAction {
     progress: String,
     action: ActionKind,
     target: String,
-    x: i64,
-    y: i64,
+    // The schema marks x and y required, but an answer without them still
+    // has to parse for a scroll: scroll_point reads the missing coordinates
+    // as 0, and parse_step_value keeps the old failure for every other
+    // action.
+    #[serde(default)]
+    x: Option<i64>,
+    #[serde(default)]
+    y: Option<i64>,
     text: String,
     // The schema marks amount required, but an answer without it still has to
     // parse: it falls back to SCROLL_DEFAULT.
@@ -311,19 +715,56 @@ enum ActionKind {
     AskUser,
 }
 
-fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
+/// Parse one planner answer with the type-at-cursor option off. The engine
+/// policies call [`parse_step_with`] with their own option; this shorthand is
+/// what the tests use for the unchanged, option-off behaviour. It is test-only
+/// so it is not dead code in the library build.
+#[cfg(test)]
+pub(crate) fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
+    parse_step_with(response, false)
+}
+
+/// [`parse_step`] with the type-at-cursor option. With the option on, a
+/// "type" answer at x 0, y 0 becomes [`Action::Type`] instead of a fill; with
+/// it off the result is exactly the option-off parse's.
+pub(crate) fn parse_step_with(
+    response: &ChatResponse,
+    type_at_cursor: bool,
+) -> Result<Step, ModelError> {
     let value = match &response.json {
         Some(value) => value.clone(),
         None => response_json(&response.text)?,
     };
-    parse_step_value(&value)
+    parse_step_value_with(&value, type_at_cursor)
 }
 
 // Shared with SplitPolicy, which strips its `then` field first.
 pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
+    parse_step_value_with(value, false)
+}
+
+// The type-at-cursor-aware answer parser. `type_at_cursor` only changes the
+// "type" branch: at x 0, y 0 it types without a click. Every other action and
+// the option-off path are untouched.
+pub(crate) fn parse_step_value_with(
+    value: &Value,
+    type_at_cursor: bool,
+) -> Result<Step, ModelError> {
     let parsed: NextAction = serde_json::from_value(value.clone())
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
-    let at = NormPoint::from_thousandths(parsed.x as f64, parsed.y as f64);
+    // The schema requires x and y; an answer without one used to fail to
+    // parse here for every action. A scroll reads its point through
+    // scroll_point, which covers the missing case; every other action keeps
+    // the failure.
+    if !matches!(parsed.action, ActionKind::ScrollDown | ActionKind::ScrollUp)
+        && (parsed.x.is_none() || parsed.y.is_none())
+    {
+        return Err(ModelError::BadResponse(
+            "planner answer is missing x or y".into(),
+        ));
+    }
+    let at =
+        NormPoint::from_thousandths(parsed.x.unwrap_or(0) as f64, parsed.y.unwrap_or(0) as f64);
     let note = (!parsed.progress.trim().is_empty()).then_some(parsed.progress.clone());
 
     match parsed.action {
@@ -369,10 +810,40 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         )),
         ActionKind::Type => {
             // Empty text is only meaningful with replace: it clears the field.
-            // Without replace there is nothing to type, as before.
-            if parsed.text.trim().is_empty() && !parsed.replace {
+            // Without replace there is nothing to type, as before. At the
+            // cursor a line break or a space alone is real text.
+            let at_cursor = type_at_cursor && parsed.x == Some(0) && parsed.y == Some(0);
+            let nothing_to_type = if at_cursor {
+                parsed.text.is_empty()
+            } else {
+                parsed.text.trim().is_empty()
+            };
+            if nothing_to_type && !parsed.replace {
                 return Err(ModelError::BadResponse(
                     "type action requires non-empty text".into(),
+                ));
+            }
+            // With the type-at-cursor option on, a type answer at x 0, y 0
+            // types where the cursor is, without clicking a target first and
+            // losing any selection. replace is ignored for it. The engine
+            // cannot press Enter for Action::Type. Refusing the answer could
+            // end the run, so the text is typed and the note, which the
+            // planner reads next turn, says that Enter is still missing.
+            if at_cursor {
+                let note = if parsed.submit {
+                    let missing = "Enter was not pressed; use a key step for Enter.";
+                    Some(
+                        note.map_or_else(|| missing.to_owned(), |note| format!("{note} {missing}")),
+                    )
+                } else {
+                    note
+                };
+                return Ok(act(
+                    Action::Type { text: parsed.text },
+                    parsed.target,
+                    note,
+                    parsed.risky,
+                    parsed.why_risky,
                 ));
             }
             Ok(act(
@@ -408,7 +879,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         }
         ActionKind::ScrollDown => Ok(act(
             Action::Scroll {
-                at,
+                at: scroll_point(parsed.x, parsed.y),
                 dx: 0,
                 dy: scroll_amount(parsed.amount),
             },
@@ -419,7 +890,7 @@ pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
         )),
         ActionKind::ScrollUp => Ok(act(
             Action::Scroll {
-                at,
+                at: scroll_point(parsed.x, parsed.y),
                 dx: 0,
                 dy: -scroll_amount(parsed.amount),
             },
@@ -461,6 +932,24 @@ fn scroll_amount(amount: Option<i64>) -> i32 {
             value as i32
         }
         _ => SCROLL_DEFAULT as i32,
+    }
+}
+
+/// The point a scroll action runs at. When the planner only wants to scroll
+/// the page it often answers x: 0, y: 0, and the engine then moves the mouse
+/// to the top-left corner of the screen, on the browser's edge, and scrolls
+/// there: of 2074 recorded scrolls, 291 landed at (0, 0), and at least 61%
+/// of those changed nothing, against 1% of all other scrolls. A scroll with
+/// no point — both coordinates 0 or missing — therefore scrolls at the
+/// middle of the screen. Any other point is kept as answered, including
+/// (0, 500) and (500, 0). Only scrolls call this: clicks, typing and hover
+/// keep their point untouched.
+fn scroll_point(x: Option<i64>, y: Option<i64>) -> NormPoint {
+    let (x, y) = (x.unwrap_or(0), y.unwrap_or(0));
+    if x == 0 && y == 0 {
+        NormPoint::new(0.5, 0.5)
+    } else {
+        NormPoint::from_thousandths(x as f64, y as f64)
     }
 }
 
@@ -569,6 +1058,48 @@ mod tests {
     }
 
     #[test]
+    fn the_schema_is_the_one_schema_when_the_aim_check_is_off() {
+        // Off, the request schema is the one schema byte for byte: same
+        // value, same wire text, and no description on target.
+        let schema = next_action_schema_with_aim(false);
+        assert_eq!(schema, next_action_schema());
+        assert_eq!(
+            serde_json::to_string(&schema).unwrap(),
+            serde_json::to_string(&next_action_schema()).unwrap()
+        );
+        assert!(schema["properties"]["target"].get("description").is_none());
+    }
+
+    #[test]
+    fn the_aim_schema_is_the_one_schema_with_one_description() {
+        // On, the target carries the aim description word for word; take
+        // it out again and the one schema comes back, in the same wire
+        // order, so nothing else in the schema changed.
+        let schema = next_action_schema_with_aim(true);
+        assert_eq!(
+            schema["properties"]["target"]["description"],
+            json!(AIM_TARGET_DESCRIPTION)
+        );
+        let mut stripped = schema.clone();
+        stripped["properties"]["target"]
+            .as_object_mut()
+            .unwrap()
+            .remove("description");
+        assert_eq!(
+            serde_json::to_string(&stripped).unwrap(),
+            serde_json::to_string(&next_action_schema()).unwrap()
+        );
+    }
+
+    #[test]
+    fn the_aim_description_is_the_wording_the_task_names() {
+        assert_eq!(
+            AIM_TARGET_DESCRIPTION,
+            "Short name of the control, as on the screen. Never a position."
+        );
+    }
+
+    #[test]
     fn empty_done_and_ask_user_messages_use_seen() {
         for action in ["done", "ask_user"] {
             let step = match parse_step(&response(action, "")) {
@@ -613,5 +1144,270 @@ mod tests {
             Err(error) => panic!("{error}"),
             Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
         }
+    }
+
+    /// The shared `response` helper answers x: 0, y: 0. This one writes the
+    /// two coordinates, so a test can give a scroll any point.
+    fn response_at(action: &str, x: Value, y: Value) -> ChatResponse {
+        let mut response = response(action, "");
+        response.json.as_mut().unwrap()["x"] = x;
+        response.json.as_mut().unwrap()["y"] = y;
+        response
+    }
+
+    fn scroll_at(response: &ChatResponse) -> (NormPoint, i32) {
+        match parse_step(response) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Scroll { at, dy, .. } => (at, dy),
+                _ => panic!("not a scroll"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_pointless_scroll_runs_at_the_middle_of_the_screen() {
+        // The planner answers a scroll it only wants to scroll with
+        // x: 0, y: 0; that point is the top-left corner, on the browser's
+        // edge, so the scroll runs at the middle instead.
+        let middle = NormPoint::new(0.5, 0.5);
+        let (at, down) = scroll_at(&response("scroll_down", ""));
+        assert_eq!(at, middle);
+        assert!(down > 0, "scroll_down should stay positive: {down}");
+        let (at, up) = scroll_at(&response("scroll_up", ""));
+        assert_eq!(at, middle);
+        assert!(up < 0, "scroll_up should stay negative: {up}");
+        // Missing x and y read as the same no-point answer.
+        let mut absent = response("scroll_down", "");
+        let object = absent.json.as_mut().unwrap();
+        object.as_object_mut().unwrap().remove("x");
+        object.as_object_mut().unwrap().remove("y");
+        let (at, _) = scroll_at(&absent);
+        assert_eq!(at, middle);
+    }
+
+    #[test]
+    fn a_scroll_with_a_point_keeps_it_and_a_click_at_zero_stays() {
+        // Any other point is kept as answered, including the two that
+        // carry only one zero.
+        let cases = [
+            (
+                json!(0),
+                json!(500),
+                NormPoint::from_thousandths(0.0, 500.0),
+            ),
+            (
+                json!(500),
+                json!(0),
+                NormPoint::from_thousandths(500.0, 0.0),
+            ),
+            (
+                json!(300),
+                json!(700),
+                NormPoint::from_thousandths(300.0, 700.0),
+            ),
+        ];
+        for (x, y, expected) in cases {
+            let (at, _) = scroll_at(&response_at("scroll_down", x.clone(), y.clone()));
+            assert_eq!(at, expected, "point ({x}, {y}) moved");
+            let (at, _) = scroll_at(&response_at("scroll_up", x, y));
+            assert_eq!(at, expected);
+        }
+        // A click at 0,0 keeps 0,0: the rule is only for scrolls.
+        match parse_step(&response("click", "")) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Click { at, .. } => assert_eq!(at, NormPoint::new(0.0, 0.0)),
+                _ => panic!("not a click"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+        // A click that misses x and y keeps the old failure: the schema
+        // requires both, and only a scroll reads a missing point.
+        let mut no_point = response("click", "");
+        let object = no_point.json.as_mut().unwrap();
+        object.as_object_mut().unwrap().remove("x");
+        object.as_object_mut().unwrap().remove("y");
+        assert!(parse_step(&no_point).is_err());
+    }
+
+    /// A "type" answer with the given text at the given point, with the two
+    /// fill flags set as given.
+    fn type_response(text: &str, x: i64, y: i64, replace: bool, submit: bool) -> ChatResponse {
+        let mut response = response("type", text);
+        let object = response.json.as_mut().unwrap();
+        object["x"] = json!(x);
+        object["y"] = json!(y);
+        object["replace"] = json!(replace);
+        object["submit"] = json!(submit);
+        response
+    }
+
+    #[test]
+    fn type_at_zero_zero_types_at_the_cursor_with_the_option_on() {
+        let response = type_response("corrected line", 0, 0, false, false);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Type { text } => assert_eq!(text, "corrected line"),
+                _ => panic!("not a type-at-cursor"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn type_at_zero_zero_stays_a_fill_with_the_option_off() {
+        let response = type_response("corrected line", 0, 0, false, false);
+        match parse_step_with(&response, false) {
+            Ok(Step::Act { action, .. }) => match action {
+                Action::Fill {
+                    at,
+                    text,
+                    replace,
+                    submit,
+                } => {
+                    assert_eq!(text, "corrected line");
+                    assert!(!replace);
+                    assert!(!submit);
+                    assert_eq!(at, NormPoint::new(0.0, 0.0));
+                }
+                _ => panic!("not a fill"),
+            },
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_type_with_any_other_point_stays_a_fill() {
+        // Only x 0 and y 0 together are the cursor; a single zero is a point.
+        for (x, y) in [(0, 500), (500, 0), (300, 700)] {
+            let response = type_response("corrected line", x, y, false, false);
+            match parse_step_with(&response, true) {
+                Ok(Step::Act { action, .. }) => match action {
+                    Action::Fill { at, .. } => {
+                        assert_eq!(at, NormPoint::from_thousandths(x as f64, y as f64));
+                    }
+                    _ => panic!("point ({x},{y}) should stay a fill"),
+                },
+                Err(error) => panic!("{error}"),
+                Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            }
+        }
+    }
+
+    #[test]
+    fn replace_is_ignored_at_zero_zero() {
+        // At the cursor there is no field to replace; Action::Type carries no
+        // replace flag, so the flag is simply dropped.
+        let response = type_response("corrected line", 0, 0, true, false);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act { action, .. }) => {
+                assert!(matches!(action, Action::Type { .. }));
+            }
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_line_break_at_the_cursor_is_typed() {
+        let response = type_response("\n", 0, 0, false, false);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act {
+                action: Action::Type { text },
+                ..
+            }) => assert_eq!(text, "\n"),
+            Ok(_) => panic!("wrong step"),
+            Err(error) => panic!("{error}"),
+        }
+        assert!(parse_step_with(&type_response("", 0, 0, false, false), true).is_err());
+        assert!(parse_step_with(&response, false).is_err());
+    }
+
+    #[test]
+    fn a_submitting_type_at_the_cursor_types_and_says_that_enter_is_missing() {
+        let response = type_response("corrected line", 0, 0, false, true);
+        match parse_step_with(&response, true) {
+            Ok(Step::Act { action, note, .. }) => {
+                assert!(matches!(action, Action::Type { .. }));
+                assert!(note.unwrap().contains("use a key step for Enter"));
+            }
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn a_submitting_type_stays_a_fill_with_the_option_off() {
+        // With the option off, submit is the fill's own Enter, which is fine.
+        let response = type_response("corrected line", 0, 0, false, true);
+        match parse_step_with(&response, false) {
+            Ok(Step::Act { action, .. }) => {
+                assert!(matches!(action, Action::Fill { submit: true, .. }));
+            }
+            Err(error) => panic!("{error}"),
+            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+        }
+    }
+
+    #[test]
+    fn the_type_at_cursor_variant_is_the_base_plus_one_paragraph() {
+        let variant = type_at_cursor_system_prompt();
+        assert!(variant.contains(TYPE_AT_CURSOR_TEXT));
+        // Removing the paragraph and the newline before it gives the base
+        // prompt back exactly, so the variant is the base and nothing else;
+        // the two prompts can never drift apart.
+        assert_eq!(
+            variant.replace(&format!("\n{TYPE_AT_CURSOR_TEXT}"), ""),
+            SYSTEM_PROMPT
+        );
+    }
+
+    #[test]
+    fn both_options_off_is_the_base_prompt_byte_for_byte() {
+        assert_eq!(system_prompt(false, false), SYSTEM_PROMPT);
+        // The old single-option name still builds the type-at-cursor variant.
+        assert_eq!(type_at_cursor_system_prompt(), system_prompt(true, false));
+    }
+
+    #[test]
+    fn the_one_step_typing_variant_is_the_base_plus_one_sentence() {
+        let variant = system_prompt(false, true);
+        assert!(variant.contains(ONE_STEP_TYPING_TEXT));
+        // Removing the sentence gives the base prompt back exactly, so the
+        // variant is the base and nothing else; the two prompts can never
+        // drift apart.
+        assert_eq!(variant.replace(ONE_STEP_TYPING_TEXT, ""), SYSTEM_PROMPT);
+        // The sentence stands once, at the end of the "type" line.
+        let line = variant
+            .lines()
+            .find(|line| line.starts_with(TYPE_LINE_ANCHOR))
+            .unwrap();
+        assert!(line.ends_with(ONE_STEP_TYPING_TEXT));
+        assert_eq!(line.matches(ONE_STEP_TYPING_TEXT).count(), 1);
+    }
+
+    #[test]
+    fn both_options_keep_the_sentence_on_the_type_line_and_the_paragraph_after() {
+        let prompt = system_prompt(true, true);
+        let line = prompt
+            .lines()
+            .find(|line| line.starts_with(TYPE_LINE_ANCHOR))
+            .unwrap();
+        // The sentence ends the "type" line, and the type-at-cursor
+        // paragraph follows after it.
+        assert!(line.ends_with(ONE_STEP_TYPING_TEXT));
+        assert!(prompt.contains(&format!("{ONE_STEP_TYPING_TEXT}\n{TYPE_AT_CURSOR_TEXT}")));
+        // Removing the paragraph with its newline and the sentence gives the
+        // base prompt back exactly, so the combination cannot drift apart.
+        assert_eq!(
+            prompt
+                .replace(&format!("\n{TYPE_AT_CURSOR_TEXT}"), "")
+                .replace(ONE_STEP_TYPING_TEXT, ""),
+            SYSTEM_PROMPT
+        );
     }
 }

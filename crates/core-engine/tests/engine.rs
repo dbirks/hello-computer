@@ -713,6 +713,48 @@ async fn no_progress_escalates_and_uses_high_effort_once() {
 }
 
 #[tokio::test]
+async fn a_default_run_sends_low_effort() {
+    // With the default config every request keeps the old Low effort.
+    let backend = Arc::new(FakeBackend::new(0));
+    let recorder = Arc::new(FakeRecorder::default());
+    let policy = ScriptedPolicy::new(vec![Ok(click("first")), Ok(done())]);
+    let (handle, _commands, _events, policy_handle) =
+        spawn_run(backend, policy, recorder, config());
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    let calls = policy_handle.calls();
+    assert_eq!(calls[0].effort, Effort::Low);
+    assert_eq!(calls[1].effort, Effort::Low);
+}
+
+#[tokio::test]
+async fn a_medium_run_escalates_to_high_and_back_to_medium() {
+    let backend = Arc::new(FakeBackend::new(0));
+    backend.set_change_on_action(false);
+    // The first two actions land on an unchanged screen and escalate; the
+    // third lands on a changed one, so the run recovers.
+    backend.set_action_frames(vec![frame(0), frame(0), frame(200)]);
+    let recorder = Arc::new(FakeRecorder::default());
+    let mut limits = config();
+    limits.effort = Effort::Medium;
+    let policy = ScriptedPolicy::new(vec![
+        Ok(click("first")),
+        Ok(click("second")),
+        Ok(click("third")),
+        Ok(done()),
+    ]);
+    let (handle, _commands, _events, policy_handle) = spawn_run(backend, policy, recorder, limits);
+    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
+    let calls = policy_handle.calls();
+    // The run starts at the configured effort, not at Low.
+    assert_eq!(calls[0].effort, Effort::Medium);
+    assert_eq!(calls[1].effort, Effort::Medium);
+    // The second no-change action escalates the next request to High...
+    assert_eq!(calls[2].effort, Effort::High);
+    // ...and the request after the escalation is the normal effort again.
+    assert_eq!(calls[3].effort, Effort::Medium);
+}
+
+#[tokio::test]
 async fn pointer_takeover_pauses_until_resume() {
     let backend = Arc::new(FakeBackend::new(0));
     let policy = ScriptedPolicy::new(vec![Ok(click("slow")), Ok(done())])
@@ -1348,11 +1390,11 @@ async fn ledger_names_what_was_typed_and_pressed() {
         lines,
         vec![
             "Did: click \"search field\". Screen changed.",
-            "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed.",
+            "Did: typed \"Tin Travel Candle\" at the cursor. Screen changed.",
             "Did: pressed ctrl+a in \"search input\". Small change.",
             "Did: scrolled down 5 in \"State dropdown list\". Screen changed.",
             format!(
-                "Did: typed \"{}…\" in \"message field\". Screen changed.",
+                "Did: typed \"{}…\" at the cursor. Screen changed.",
                 "a".repeat(80)
             )
             .as_str(),
@@ -1363,9 +1405,11 @@ async fn ledger_names_what_was_typed_and_pressed() {
     // The planner sees the typed text before it acts again, and the ledger
     // only ever grows: each render is a prefix of the next.
     let calls = policy_handle.calls();
-    assert!(calls[2].ledger.contains(
-        "Did: typed \"Tin Travel Candle\" in \"Search products field\". Screen changed."
-    ));
+    assert!(
+        calls[2]
+            .ledger
+            .contains("Did: typed \"Tin Travel Candle\" at the cursor. Screen changed.")
+    );
     assert!(calls[2].ledger.starts_with(&calls[1].ledger));
     assert!(calls[4].ledger.starts_with(&calls[3].ledger));
 }

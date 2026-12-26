@@ -6,10 +6,13 @@ import {
   DELIVERY_RATES,
   MAX_QTY,
   cartTotals,
+  createLateBarTracker,
   initialState,
+  LATE_BAR_DELAY_MS,
   reduce,
   view,
 } from "./app.mjs";
+import { renderApp } from "./page-render.js";
 
 const mug = { productId: "camp-mug", color: "Cream", size: "300 ml" };
 const towels = { productId: "tea-towels", color: "Ecru", size: "Standard" };
@@ -312,8 +315,8 @@ test("view leaves out the log and describes everything the page needs", () => {
   assert.equal("log" in v, false, "view must not expose the log");
   assert.equal(JSON.stringify(v).includes('"log"'), false);
   assert.deepEqual(Object.keys(v).sort(), [
-    "cart", "cartSummary", "categories", "deliveries", "layout", "orders", "products", "promo",
-    "promoError", "slow", "surprise",
+    "barsShown", "cart", "cartSummary", "categories", "deliveries", "lateBar", "layout", "orders",
+    "products", "promo", "promoError", "slow", "surprise",
   ]);
   // Cart lines arrive enriched with name and money so the page never does maths.
   assert.equal(v.cart.length, 0, "the order emptied the cart");
@@ -423,4 +426,205 @@ test("the view carries slow, layout and the surprise notice, and reduce stays pu
   const v1 = view(state);
   assert.ok(v1.surprise);
   assert.equal(v1.surprise.text, state.surprise.text);
+});
+
+// --- demo option: late_bar (off by default) --------------------------------
+
+// A fake clock for the tracker: it records scheduled callbacks instead of
+// waiting, so the tests drive time by hand.
+function fakeTimers() {
+  const scheduled = new Map();
+  let nextId = 1;
+  return {
+    set(fn, ms) {
+      const id = nextId++;
+      scheduled.set(id, { fn, ms });
+      return id;
+    },
+    clear(id) {
+      scheduled.delete(id);
+    },
+    fireLast() {
+      const ids = [...scheduled.keys()];
+      if (ids.length === 0) return;
+      const id = ids[ids.length - 1];
+      const entry = scheduled.get(id);
+      scheduled.delete(id);
+      entry.fn();
+    },
+    delays() {
+      return [...scheduled.values()].map((e) => e.ms);
+    },
+    pending() {
+      return scheduled.size;
+    },
+  };
+}
+
+// The shop's whole page is one string builder, so the "same HTML" check can
+// render the grid with and without the option.
+function gridHtml(state) {
+  return renderApp({
+    view: view(state),
+    route: { name: "grid" },
+    drawerOpen: false,
+    dialogOpen: false,
+    dropdown: null,
+    filters: { category: "all", price: "any", sort: "featured", search: "" },
+    productChoices: {},
+    promoDraft: "",
+    checkout: {
+      fields: { email: "", name: "", address: "", city: "", state: "", zip: "" },
+      delivery: "standard",
+      gift: false,
+      giftMessage: "",
+      errors: {},
+    },
+  });
+}
+
+test("late_bar is off by default and only accepts whole numbers 1 to 5", () => {
+  const plain = initialState({});
+  assert.equal(plain.lateBar, 0);
+  assert.equal(plain.barsShown, 0);
+  for (const junk of [0, -1, 6, 2.5, "3", null, undefined, {}, true]) {
+    assert.deepEqual(initialState({ late_bar: junk }), plain, `late_bar ${String(junk)} must stay off`);
+  }
+  for (const n of [1, 2, 3, 4, 5]) {
+    assert.equal(initialState({ late_bar: n }).lateBar, n);
+  }
+});
+
+test("with the option off the state and the rendered page are exactly as before", () => {
+  const plain = initialState({});
+  const on = initialState({ late_bar: 3 });
+  assert.equal(gridHtml(on), gridHtml(plain), "the option must not touch the page markup");
+  assert.ok(!gridHtml(on).includes("late-bar"), "the bar is page-side, never in the page");
+  assert.deepEqual(view(on).lateBar, 3);
+  assert.equal(view(on).barsShown, 0);
+});
+
+test("at most N bars appear, each 1100 ms after the view was drawn", () => {
+  assert.equal(LATE_BAR_DELAY_MS, 1100);
+  const timers = fakeTimers();
+  let shows = 0;
+  const tracker = createLateBarTracker(timers.set, timers.clear);
+  for (let i = 0; i < 7; i += 1) {
+    assert.equal(timers.delays().every((ms) => ms === 1100), true);
+    tracker.viewChanged(3, () => {
+      shows += 1;
+    });
+    timers.fireLast(); // let the bar appear before the next view change
+  }
+  assert.equal(shows, 3, "only the first three view changes get a bar");
+  assert.equal(timers.pending(), 0);
+});
+
+test("a view change before the timer cancels that bar without counting it", () => {
+  const timers = fakeTimers();
+  let shows = 0;
+  const tracker = createLateBarTracker(timers.set, timers.clear);
+  tracker.viewChanged(3, () => {
+    shows += 1;
+  });
+  assert.equal(timers.pending(), 1, "the first view change schedules one bar");
+  tracker.viewChanged(3, () => {
+    shows += 1;
+  }); // the user changes the view before 1100 ms are over
+  assert.equal(timers.pending(), 1, "the cancelled bar is gone, the new one is scheduled");
+  timers.fireLast();
+  assert.equal(shows, 1, "the cancelled bar never appeared");
+  for (let i = 0; i < 4; i += 1) {
+    tracker.viewChanged(3, () => {
+      shows += 1;
+    });
+    timers.fireLast();
+  }
+  assert.equal(shows, 3, "a cancelled bar does not use up one of the three");
+});
+
+test("a late bar appearance touches only barsShown and is not a user action", () => {
+  const mug = { productId: "camp-mug", color: "Forest", size: "300 ml", qty: 1 };
+  let state = initialState({ late_bar: 3 });
+  state = reduce(state, { type: "addToCart", ...mug });
+  const before = structuredClone(state);
+  const after = reduce(state, { type: "lateBarShown" });
+  assert.equal(after.barsShown, before.barsShown + 1);
+  assert.equal(after.log.length, before.log.length, "the user action count stays the same");
+  delete after.barsShown;
+  delete before.barsShown;
+  assert.deepEqual(after, before, "no other field changed");
+});
+
+test("closing the bar logs a user action and changes nothing else", () => {
+  const state = initialState({ late_bar: 3 });
+  const after = reduce(state, { type: "closeLateBar" });
+  assert.equal(after.log.length, 1);
+  assert.equal(after.log[0].type, "closeLateBar");
+  assert.equal(after.barsShown, state.barsShown);
+  assert.deepEqual(after.cart, state.cart);
+  assert.deepEqual(after.orders, state.orders);
+  // With the option off there is no bar to close, not even a log entry.
+  const plain = initialState({});
+  assert.equal(reduce(plain, { type: "closeLateBar" }), plain);
+});
+
+test("bar appearances do not count for the surprise option", () => {
+  const mug = { productId: "camp-mug", color: "Forest", size: "300 ml", qty: 1 };
+  let state = initialState({ late_bar: 3, surprise: 2 });
+  state = reduce(state, { type: "addToCart", ...mug });
+  state = reduce(state, { type: "lateBarShown" }); // not a user action
+  state = reduce(state, { type: "applyPromo", code: "FERN10" }); // the second user action
+  assert.ok(state.surprise, "surprise still fires after the second user action");
+  assert.equal(state.barsShown, 1);
+});
+
+// --- demo option: drop_first (off by default) ----------------------------------------
+
+test("drop_first is off by default and rejects junk values", () => {
+  assert.equal(initialState({}).dropFirst, null);
+  assert.equal(initialState({ drop_first: 42 }).dropFirst, null);
+  assert.equal(initialState({ drop_first: "addToCart" }).dropFirst, "addToCart");
+  assert.equal(initialState({ drop_first: "not_an_action" }).dropFirst, null);
+  assert.equal(initialState({ drop_first: null }).dropFirst, null);
+  assert.equal(initialState({ drop_first: ["addToCart"] }).dropFirst, null);
+});
+
+test("drop_first drops the first addToCart, the second works, no trace on the page", () => {
+  const add = { type: "addToCart", productId: "travel-tin", color: "Cedar", size: "One size", qty: 1 };
+  let state = initialState({ drop_first: "addToCart" });
+  const viewBefore = view(state);
+  state = reduce(state, add);
+  // The cart did not grow and the view the page renders is identical.
+  assert.deepEqual(state.cart, []);
+  assert.deepEqual(view(state), viewBefore);
+  assert.equal(state.log.length, 1);
+  assert.equal(state.log[0].type, "addToCart");
+  assert.equal(state.log[0].dropped, 1);
+  assert.equal(view(state).log, undefined);
+  state = reduce(state, add);
+  assert.equal(state.cart.length, 1);
+  assert.equal(state.log.length, 2);
+  assert.equal(state.log[1].dropped, undefined);
+});
+
+test("drop_first leaves other action types untouched", () => {
+  let state = initialState({ drop_first: "addToCart" });
+  state = reduce(state, { type: "applyPromo", code: "FERN10" }); // another type works
+  assert.equal(state.promo, "FERN10");
+  state = reduce(state, { type: "addToCart", ...mug }); // first add: dropped
+  assert.deepEqual(state.cart, []);
+  state = reduce(state, { type: "addToCart", productId: "travel-tin", color: "Cedar", size: "One size", qty: 1 });
+  assert.equal(state.cart.length, 1, "the second add works"); // second add works
+});
+
+test("a dropped dismissal still closes the notice it would close", () => {
+  // The surprise notice lives in state, so the drop keeps the page looking
+  // like a success: the notice closes, the log records the drop.
+  let state = initialState({ surprise: 1, drop_first: "dismissSurprise" });
+  state = reduce(state, { type: "addToCart", ...mug }); // arms the notice
+  assert.ok(state.surprise);
+  state = reduce(state, { type: "dismissSurprise" });
+  assert.equal(state.surprise, null);
+  assert.equal(state.log[state.log.length - 1].dropped, 1);
 });

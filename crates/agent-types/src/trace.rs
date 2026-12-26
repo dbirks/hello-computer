@@ -95,6 +95,13 @@ pub enum TraceEvent {
         /// action before the rest of the plan arrived; skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         action_ready_ms: Option<u64>,
+        /// Time from the end of the action until this answer became the
+        /// run's decision, in milliseconds, for a head-start call that was
+        /// kept. `latency_ms` counts from the request; this is the part of
+        /// it the user really waited, because the settle loop ran under it.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waited_ms: Option<u64>,
     },
     DeciderTick {
         tick: u32,

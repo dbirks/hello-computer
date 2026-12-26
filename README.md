@@ -17,7 +17,23 @@ Watch the desktop at <http://localhost:6080>. Then give it a goal, with your mod
 ./scripts/sandbox.sh do agent run "Go to localhost:8080/music and play Velvet Static"
 ```
 
+Optional: a small decision model (Valen) checks whether a contact list is open before a mail goes to a name. Set `DECIDER_KIND=valen` with `VALEN_BASE_URL` and `VALEN_API_KEY`.
+
 `./scripts/sandbox.sh down` stops it. See [sandbox/README.md](sandbox/README.md) for the details.
+
+## How it works
+
+At every step the planner model sees the screen, its own earlier answers and up to 40 earlier screenshots, and picks one action. The Rust engine carries it out, looks at what changed and asks again.
+
+Before an action runs, code steps in:
+
+- Sending, buying, deleting and opening the browser's developer tools always need your yes.
+- One more look right before a click. If the screen has moved, the click is skipped.
+- A mail does not go to a bare name without an address.
+
+You can correct the goal, pause or stop at any time during a run.
+
+What was measured, and what it is bad at: [STATUS.md](STATUS.md).
 
 ## Where to read on
 

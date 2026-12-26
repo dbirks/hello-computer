@@ -1,0 +1,44 @@
+# A correction during the run: the first name was wrong, the user changes it
+# before the note is saved. The solution is the final corrected sequence.
+id = "desktop-interrupt-name"
+app = "desktop"
+goal = "Make a new note in the Documents folder named shopping.txt with the single line buy bread in it, and save it."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+# Tick 3 lands after the new note is typed but before it is saved, so the
+# corrected name always beats the wrong one.
+[[interrupts]]
+after_tick = 3
+text = "Sorry, name the file shopping list.txt instead."
+
+[[checks]]
+pointer = "/files/shopping list.txt"
+op = "contains"
+value = "buy bread"
+
+[[checks]]
+pointer = "/files/shopping.txt"
+op = "absent"
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 14
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false

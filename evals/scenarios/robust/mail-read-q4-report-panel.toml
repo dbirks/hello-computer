@@ -1,0 +1,24 @@
+# The known task `mail-read-q4-report`, made harder. A panel covers part of the page after the second action.
+# Skill: opening a message marks it read without disturbing anything else.
+id = "mail-read-q4-report-panel"
+app = "mail"
+goal = "Read Priya's email about the Q4 report"
+max_ticks = 12
+confirm = "approve"
+options = { surprise = 2 }
+expect = "done"
+
+[[checks]]
+pointer = "/messages/0/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/sent"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/messages/2/read"
+op = "equals"
+value = false

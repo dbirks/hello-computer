@@ -1950,3 +1950,36 @@ An agent without our numbers, our log or our scripts recomputed 1,794 results of
 - On long tasks the sides drift apart by up to 37 minutes, so a slow spell of the server can hit them at different tasks. The runs are too many for this to explain the differences in passes, but it widens the uncertainty of the times.
 - The scorecards do not say which options a side ran with. Only the traces show it.
 - Valen was asked in only 9 runs of the final form. So nearly everything it achieves, it achieves without Valen.
+
+## 115. The sealed tasks, the tenth review, and the end of the second round (26 December 2026, 03:32)
+
+**Scored once,** build 6d03839, 4 runs of each task, three sides at the same time, none lost. The final form ran without any settings. Nothing was changed afterwards.
+
+| | `direct` (first round) | plain growing | final form |
+|---|---|---|---|
+| 14 new unseen tasks | 41/56 (73%) | 43/56 (77%) | 42/56 (75%) |
+| 12 tasks of the old holdout | 34/48 (71%) | 41/48 (85%) | 41/48 (85%) |
+| **Together** | **75/104 (72%)** | 84/104 (81%) | **83/104 (80%)** |
+| Middle run time, new / old | 36 s / 30 s | 38 s / 23 s | 35 s / 21 s |
+| Slowest tenth from, new / old | 105 s / 86 s | 104 s / 86 s | 98 s / 82 s |
+| Mistral calls a run, new / old | 15.8 / 11.5 | 15.4 / 10.3 | 14.9 / 9.8 |
+| Tokens read and written a run, new / old | 42,000 / 30,000 | 238,000 / 130,000 | 226,000 / 115,000 |
+| Said "done" but was wrong | 13 | 12 | 14 |
+| Harm outside (see below) | 2 | 0 | 0 |
+
+- **Final form against `direct`:** better on 7 tasks, worse on 1, even on 18. +8 points, for other tasks +3 to +13 (90%). Time on tasks both pass: 2% and 4% shorter, both within chance.
+- **Final form against plain growing:** better on 1, worse on 2, even on 23. No gain from the added checks here. The second look stopped a click in 23 of 104 runs.
+- **On the 14 new tasks there is no lead** (42 against 41). The whole gain is in the old holdout.
+- A fresh agent recounted all of this from the raw files, also only in totals: the same passes, ranges and times.
+- **Harm:** our script had said 4, 1 and 4. It only looks at which check failed. The agent read the runs: 2, 0 and 0. The others stayed inside the user's own account. Its numbers are the ones in the table.
+
+**Why the lead was so much larger on known tasks** (95 against 75%): 66 of the 114 known runs are hard, long or with a change of mind, chosen because the first version had trouble there. On the 48 ordinary ones both are level (47 and 46). The size of the gain depends on how hard the tasks are.
+
+**Tenth review with Gemini** (decided since the ninth: E57, E56, E50, E58, E59, E60, E36b).
+- *Taken:* say that the new tasks show no lead. Say that the claim about the chain is about this one limit (15%) and not about the whole idea. Warn about lost clicks first.
+- *Rejected: ship without the added checks.* Its reason was the harm count, 4 against 1, which did not survive reading the runs. Over 927 known runs harm is even (3 of 463 without the checks, 2 of 464 with them), and all three without them are mails to a bare name, which one of the checks prevents. The second look is worth 24 against 21 of 24 on late bars, compared with memory alone. Neither costs time.
+- *Already done:* it asked for memory alone in the stress tests. Section 111 has that column.
+
+**The defaults** therefore stay as measured. This version goes to `main`.
+
+**Checked before the merge:** the unseen tasks were scored with the repaired checks of section 106. The build itself still contained the old ones, but the scoring takes the task files from `main`. Apart from those five files, `main` differs from the measured build only in one comment.

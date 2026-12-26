@@ -1,0 +1,43 @@
+# Find which of three notes names a certain date and add a line to it.
+id = "desktop-find-date"
+app = "desktop"
+goal = "One of the notes diary.txt, plans.txt or ideas.txt mentions the date March 14. Find out which one it is, add the line confirmed for March 14 at the end of that note, and save it."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/files/plans.txt"
+op = "contains"
+value = "confirmed for March 14"
+
+[[checks]]
+pointer = "/files/diary.txt"
+op = "equals"
+value = "Diary\nQuiet week, no visitors."
+
+[[checks]]
+pointer = "/files/ideas.txt"
+op = "equals"
+value = "Ideas\nA blog about old cameras"
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 13
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false

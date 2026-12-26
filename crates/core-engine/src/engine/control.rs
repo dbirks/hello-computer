@@ -7,7 +7,7 @@ use agent_types::{
 };
 use tokio::sync::{broadcast, mpsc};
 
-use super::state::{CommandEffect, RunIo, RunState, failed};
+use super::state::{CommandEffect, RunIo, RunState, failed, status_message};
 use crate::screen_diff::changed_fraction;
 
 #[derive(Clone, Copy)]
@@ -449,4 +449,81 @@ pub(crate) async fn settle(
     }
     let changed = changed_fraction(&before.image, &previous.image);
     Ok((previous, changed))
+}
+
+/// The outcome of [`watch`]: the future's own answer, or the user command,
+/// takeover or deadline that ended the wait first. The variants mean the
+/// same as the [`super::state::PolicyOutcome`] the policy call returns, so
+/// the loop can end a turn the same way wherever it waits.
+pub(crate) enum Watched<T> {
+    Done(T),
+    Cancelled,
+    Paused,
+    Corrected,
+    Failed(String),
+}
+
+/// Runs `future` to completion while commands, takeovers and the deadline
+/// are watched, exactly as the policy call is watched in decide.rs. The
+/// future must not borrow the command channel, the `io`, the takeover
+/// receiver or the state, so it can simply be dropped when the user
+/// interrupts; commands win ties with an already-ready future, the way a
+/// correction must not be lost just because the answer is ready.
+pub(crate) async fn watch<F>(
+    future: F,
+    commands: &mut mpsc::Receiver<SessionCommand>,
+    io: &mut RunIo<'_>,
+    takeover: &mut broadcast::Receiver<TakeoverEvent>,
+    state: &mut RunState,
+) -> Watched<F::Output>
+where
+    F: std::future::Future,
+{
+    let mut future = Box::pin(future);
+    loop {
+        tokio::select! {
+            biased;
+            command = commands.recv(), if state.commands_open => {
+                match command {
+                    Some(command) => match apply_command(command, state, io) {
+                        CommandEffect::Cancelled => return Watched::Cancelled,
+                        CommandEffect::Corrected => return Watched::Corrected,
+                        CommandEffect::Paused => {
+                            io.status(SessionStatus::Paused);
+                            return Watched::Paused;
+                        }
+                        CommandEffect::Resumed => {
+                            io.status(SessionStatus::Running);
+                        }
+                        CommandEffect::Continue => {}
+                    },
+                    None => state.commands_open = false,
+                }
+            }
+            event = takeover.recv(), if state.takeover_open => {
+                match event {
+                    Ok(event) => {
+                        if let Some(status) = apply_takeover(event, io, state) {
+                            return match status {
+                                SessionStatus::Cancelled => Watched::Cancelled,
+                                other => Watched::Failed(status_message(&other)),
+                            };
+                        }
+                        if state.paused {
+                            io.status(SessionStatus::Paused);
+                            return Watched::Paused;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => {
+                        state.takeover_open = false;
+                    }
+                }
+            }
+            _ = tokio::time::sleep_until(state.deadline) => {
+                return Watched::Failed("maximum run time reached".into());
+            }
+            result = future.as_mut() => return Watched::Done(result),
+        }
+    }
 }

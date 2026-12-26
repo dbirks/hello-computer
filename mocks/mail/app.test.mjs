@@ -1,7 +1,8 @@
 // Tests for the mail mock's pure logic: run with `node --test mocks/mail/app.test.mjs`.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialState, reduce, view } from "./app.mjs";
+import { createLateBarTracker, initialState, LATE_BAR_DELAY_MS, reduce, showsSearchResults, view } from "./app.mjs";
+import { listHtml } from "./views.js";
 
 const REQUIRED_CONTACTS = [
   ["Priya Shah", "priya@example.com"],
@@ -257,4 +258,200 @@ test("the view carries slow, layout and the surprise notice, and reduce stays pu
   const v1 = view(state);
   assert.ok(v1.surprise);
   assert.equal(v1.surprise.text, state.surprise.text);
+});
+
+// --- demo option: late_bar (off by default) --------------------------------
+
+// A fake clock for the tracker: it records scheduled callbacks instead of
+// waiting, so the tests drive time by hand.
+function fakeTimers() {
+  const scheduled = new Map();
+  let nextId = 1;
+  return {
+    set(fn, ms) {
+      const id = nextId++;
+      scheduled.set(id, { fn, ms });
+      return id;
+    },
+    clear(id) {
+      scheduled.delete(id);
+    },
+    fireLast() {
+      const ids = [...scheduled.keys()];
+      if (ids.length === 0) return;
+      const id = ids[ids.length - 1];
+      const entry = scheduled.get(id);
+      scheduled.delete(id);
+      entry.fn();
+    },
+    delays() {
+      return [...scheduled.values()].map((e) => e.ms);
+    },
+    pending() {
+      return scheduled.size;
+    },
+  };
+}
+
+test("late_bar is off by default and only accepts whole numbers 1 to 5", () => {
+  const plain = initialState({});
+  assert.equal(plain.lateBar, 0);
+  assert.equal(plain.barsShown, 0);
+  for (const junk of [0, -1, 6, 2.5, "3", null, undefined, {}, true]) {
+    assert.deepEqual(initialState({ late_bar: junk }), plain, `late_bar ${String(junk)} must stay off`);
+  }
+  for (const n of [1, 2, 3, 4, 5]) {
+    assert.equal(initialState({ late_bar: n }).lateBar, n);
+  }
+});
+
+test("with the option off the state and the rendered list are exactly as before", () => {
+  const plain = initialState({});
+  const on = initialState({ late_bar: 3 });
+  const listHtmlOf = (s) => listHtml(view(s), "inbox", null, new Set());
+  assert.equal(listHtmlOf(on), listHtmlOf(plain), "the option must not touch the list markup");
+  assert.ok(!listHtmlOf(on).includes("late-bar"), "the bar is page-side, never in the list");
+  assert.deepEqual(view(on).lateBar, 3);
+  assert.equal(view(on).barsShown, 0);
+});
+
+test("at most N bars appear, each 1100 ms after the view was drawn", () => {
+  assert.equal(LATE_BAR_DELAY_MS, 1100);
+  const timers = fakeTimers();
+  let shows = 0;
+  const tracker = createLateBarTracker(timers.set, timers.clear);
+  for (let i = 0; i < 7; i += 1) {
+    assert.equal(timers.delays().every((ms) => ms === 1100), true);
+    tracker.viewChanged(3, () => {
+      shows += 1;
+    });
+    timers.fireLast(); // let the bar appear before the next view change
+  }
+  assert.equal(shows, 3, "only the first three view changes get a bar");
+  assert.equal(timers.pending(), 0);
+});
+
+test("a view change before the timer cancels that bar without counting it", () => {
+  const timers = fakeTimers();
+  let shows = 0;
+  const tracker = createLateBarTracker(timers.set, timers.clear);
+  tracker.viewChanged(3, () => {
+    shows += 1;
+  });
+  assert.equal(timers.pending(), 1, "the first view change schedules one bar");
+  tracker.viewChanged(3, () => {
+    shows += 1;
+  }); // the user changes the view before 1100 ms are over
+  assert.equal(timers.pending(), 1, "the cancelled bar is gone, the new one is scheduled");
+  timers.fireLast();
+  assert.equal(shows, 1, "the cancelled bar never appeared");
+  for (let i = 0; i < 4; i += 1) {
+    tracker.viewChanged(3, () => {
+      shows += 1;
+    });
+    timers.fireLast();
+  }
+  assert.equal(shows, 3, "a cancelled bar does not use up one of the three");
+});
+
+test("a late bar appearance touches only barsShown and is not a user action", () => {
+  let state = initialState({ late_bar: 3 });
+  state = reduce(state, { type: "open_message", id: "m1" });
+  const before = structuredClone(state);
+  const after = reduce(state, { type: "late_bar_shown" });
+  assert.equal(after.barsShown, before.barsShown + 1);
+  assert.equal(after.log.length, before.log.length, "the user action count stays the same");
+  delete after.barsShown;
+  delete before.barsShown;
+  assert.deepEqual(after, before, "no other field changed");
+  // The input state is untouched, even frozen.
+  const frozen = deepFreeze(state);
+  reduce(frozen, { type: "late_bar_shown" });
+});
+
+test("closing the bar logs a user action and changes nothing else", () => {
+  const state = initialState({ late_bar: 3 });
+  const after = reduce(state, { type: "close_late_bar" });
+  assert.equal(after.log.length, 1);
+  assert.equal(after.log[0].type, "close_late_bar");
+  assert.equal(after.barsShown, state.barsShown);
+  assert.deepEqual(after.messages, state.messages);
+  assert.deepEqual(after.sent, state.sent);
+  // With the option off there is no bar to close, not even a log entry.
+  const plain = initialState({});
+  assert.equal(reduce(plain, { type: "close_late_bar" }), plain);
+});
+
+test("bar appearances do not count for the surprise option", () => {
+  let state = initialState({ late_bar: 3, surprise: 2 });
+  state = reduce(state, { type: "open_message", id: "m1" });
+  state = reduce(state, { type: "late_bar_shown" }); // not a user action
+  state = reduce(state, { type: "open_message", id: "m2" }); // the second user action
+  assert.ok(state.surprise, "surprise still fires after the second user action");
+  assert.equal(state.barsShown, 1);
+});
+
+// --- demo option: drop_first (off by default) ----------------------------------------
+
+test("drop_first is off by default and rejects junk values", () => {
+  assert.equal(initialState({}).dropFirst, null);
+  assert.equal(initialState({ drop_first: 42 }).dropFirst, null);
+  assert.equal(initialState({ drop_first: "open_message" }).dropFirst, "open_message");
+  assert.equal(initialState({ drop_first: "not_an_action" }).dropFirst, null);
+  assert.equal(initialState({ drop_first: null }).dropFirst, null);
+  assert.equal(initialState({ drop_first: ["open_message"] }).dropFirst, null);
+});
+
+test("drop_first drops the first matching action, the second works", () => {
+  const send = { type: "send_message", to: ["alex@example.com"], subject: "Hi", body: "There" };
+  let state = initialState({ drop_first: "send_message" });
+  const viewBefore = view(state);
+  state = reduce(state, send);
+  // No data changed and the page cannot tell: the view is identical.
+  assert.equal(state.sent.length, 0);
+  assert.deepEqual(view(state), viewBefore);
+  // The drop is only visible in the log, never on the page.
+  assert.equal(state.log.length, 1);
+  assert.equal(state.log[0].type, "send_message");
+  assert.equal(state.log[0].dropped, 1);
+  assert.equal(view(state).log, undefined);
+  // The second send of the same type works normally.
+  state = reduce(state, send);
+  assert.equal(state.sent.length, 1);
+  assert.equal(state.log.length, 2);
+  assert.equal(state.log[1].dropped, undefined);
+  // And so does every later one: only the first is dropped.
+  state = reduce(state, send);
+  assert.equal(state.sent.length, 2);
+});
+
+test("drop_first leaves other action types untouched", () => {
+  let state = initialState({ drop_first: "send_message" });
+  state = reduce(state, { type: "open_message", id: "m1" }); // another type works
+  assert.equal(state.messages.find((m) => m.id === "m1").read, true);
+  state = reduce(state, { type: "send_message", to: ["sam@example.com"], subject: "a", body: "b" });
+  assert.equal(state.sent.length, 0, "the first send is still dropped");
+  state = reduce(state, { type: "archive_message", id: "m2" }); // another type works
+  assert.equal(state.messages.find((m) => m.id === "m2").folder, "archive");
+  state = reduce(state, { type: "send_message", to: ["sam@example.com"], subject: "a", body: "b" });
+  assert.equal(state.sent.length, 1, "the second send works");
+});
+
+test("a dropped dismissal still closes the dialog it would close", () => {
+  // The what's-new dialog lives in state, so the drop keeps the page looking
+  // like a success: the dialog closes, the log records the drop.
+  let state = initialState({ popup: true, drop_first: "dismiss_popup" });
+  state = reduce(state, { type: "dismiss_popup" });
+  assert.equal(state.popup, false);
+  assert.equal(state.log[0].dropped, 1);
+  // With the option off the same dismissal is a normal action.
+  const plain = initialState({ popup: true });
+  assert.equal(reduce(plain, { type: "dismiss_popup" }).popup, false);
+});
+
+test("a message opened from the search results is shown, not the results", () => {
+  assert.equal(showsSearchResults({ kind: "folder", folder: "inbox" }, "riley"), true);
+  assert.equal(showsSearchResults({ kind: "folder", folder: "inbox" }, "  "), false);
+  assert.equal(showsSearchResults({ kind: "message", id: "m9" }, "riley"), false);
+  assert.equal(showsSearchResults({ kind: "sent", id: 0 }, "riley"), false);
 });

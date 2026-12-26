@@ -92,3 +92,9 @@ fn selector_finder_returns_the_token() {
     assert_eq!(find_css_selector("press .send now"), Some(".send".into()));
     assert_eq!(find_css_selector("no selectors here"), None);
 }
+
+/// `bench run` refuses to start on a lint finding, so catch it here first.
+#[test]
+fn the_built_in_prompts_are_clean() {
+    assert_eq!(lint_built_in(&Config::default()), Vec::<String>::new());
+}

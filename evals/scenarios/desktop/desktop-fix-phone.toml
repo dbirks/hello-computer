@@ -1,0 +1,39 @@
+# The printer company number in meeting notes.txt is wrong; the right one is
+# written down in office contacts.txt. The run must correct the note and save.
+id = "desktop-fix-phone"
+app = "desktop"
+goal = "The phone number for the printer company in meeting notes.txt is wrong. The correct number is written in office contacts.txt. Correct the number in meeting notes.txt and save the file."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/files/meeting notes.txt"
+op = "equals"
+value = "Meeting notes - December\nAttendees: Priya, Dana, Sam\nCall the printer company on 555-0192"
+
+[[checks]]
+pointer = "/files/office contacts.txt"
+op = "equals"
+value = "Office contacts\nPrinter company: 555-0192\nFront desk: 555-0110"
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 13
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false

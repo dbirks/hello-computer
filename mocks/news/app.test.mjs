@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { initialState, reduce, view, SECTIONS, GRID_INITIAL, GRID_STEP } from "./app.mjs";
+import { createLateBarTracker, initialState, LATE_BAR_DELAY_MS, reduce, view, SECTIONS, GRID_INITIAL, GRID_STEP } from "./app.mjs";
 
 function deepFreeze(value) {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -230,7 +230,7 @@ test("view exposes everything except the log", () => {
   const v = view(state);
   assert.equal("log" in v, false);
   assert.deepEqual(Object.keys(v).sort(), [
-    "articles", "breaking", "comments", "cookies", "layout", "loadedPages",
+    "articles", "barsShown", "breaking", "comments", "cookies", "lateBar", "layout", "loadedPages",
     "newsletter", "newsletterDismissed", "saved", "shared", "slow", "surprise", "visited",
   ].sort());
   const next = view(reduce(state, { type: "open_article", id: ANY_ID }));
@@ -295,4 +295,196 @@ test("the view carries slow, layout and the surprise notice, and reduce stays pu
   const v1 = view(state);
   assert.ok(v1.surprise);
   assert.equal(v1.surprise.text, state.surprise.text);
+});
+
+// --- demo option: late_bar (off by default) --------------------------------
+
+// A fake clock for the tracker: it records scheduled callbacks instead of
+// waiting, so the tests drive time by hand.
+function fakeTimers() {
+  const scheduled = new Map();
+  let nextId = 1;
+  return {
+    set(fn, ms) {
+      const id = nextId++;
+      scheduled.set(id, { fn, ms });
+      return id;
+    },
+    clear(id) {
+      scheduled.delete(id);
+    },
+    fireLast() {
+      const ids = [...scheduled.keys()];
+      if (ids.length === 0) return;
+      const id = ids[ids.length - 1];
+      const entry = scheduled.get(id);
+      scheduled.delete(id);
+      entry.fn();
+    },
+    delays() {
+      return [...scheduled.values()].map((e) => e.ms);
+    },
+    pending() {
+      return scheduled.size;
+    },
+  };
+}
+
+test("late_bar is off by default and only accepts whole numbers 1 to 5", () => {
+  const plain = initialState({});
+  assert.equal(plain.lateBar, 0);
+  assert.equal(plain.barsShown, 0);
+  for (const junk of [0, -1, 6, 2.5, "3", null, undefined, {}, true]) {
+    assert.deepEqual(initialState({ late_bar: junk }), plain, `late_bar ${String(junk)} must stay off`);
+  }
+  for (const n of [1, 2, 3, 4, 5]) {
+    assert.equal(initialState({ late_bar: n }).lateBar, n);
+  }
+});
+
+test("with the option off the state is exactly as before, and the view never carries bar markup", () => {
+  const plain = initialState({});
+  const on = initialState({ late_bar: 3 });
+  // The bar is page-side: the view only gains the two bookkeeping fields, so
+  // everything a render reads from it is byte for byte the same.
+  const strip = (v) => {
+    const { barsShown, lateBar, ...rest } = v;
+    return rest;
+  };
+  assert.deepEqual(strip(view(on)), strip(view(plain)));
+  const json = JSON.stringify(view(on));
+  assert.ok(!json.includes("late-bar"), "no bar markup in the view");
+  assert.ok(!json.includes("Scheduled maintenance"), "no bar text in the view");
+});
+
+test("at most N bars appear, each 1100 ms after the view was drawn", () => {
+  assert.equal(LATE_BAR_DELAY_MS, 1100);
+  const timers = fakeTimers();
+  let shows = 0;
+  const tracker = createLateBarTracker(timers.set, timers.clear);
+  for (let i = 0; i < 7; i += 1) {
+    assert.equal(timers.delays().every((ms) => ms === 1100), true);
+    tracker.viewChanged(3, () => {
+      shows += 1;
+    });
+    timers.fireLast(); // let the bar appear before the next view change
+  }
+  assert.equal(shows, 3, "only the first three view changes get a bar");
+  assert.equal(timers.pending(), 0);
+});
+
+test("a view change before the timer cancels that bar without counting it", () => {
+  const timers = fakeTimers();
+  let shows = 0;
+  const tracker = createLateBarTracker(timers.set, timers.clear);
+  tracker.viewChanged(3, () => {
+    shows += 1;
+  });
+  assert.equal(timers.pending(), 1, "the first view change schedules one bar");
+  tracker.viewChanged(3, () => {
+    shows += 1;
+  }); // the user changes the view before 1100 ms are over
+  assert.equal(timers.pending(), 1, "the cancelled bar is gone, the new one is scheduled");
+  timers.fireLast();
+  assert.equal(shows, 1, "the cancelled bar never appeared");
+  for (let i = 0; i < 4; i += 1) {
+    tracker.viewChanged(3, () => {
+      shows += 1;
+    });
+    timers.fireLast();
+  }
+  assert.equal(shows, 3, "a cancelled bar does not use up one of the three");
+});
+
+test("a late bar appearance touches only barsShown and is not a user action", () => {
+  let state = initialState({ late_bar: 3 });
+  state = reduce(state, { type: "accept_cookies" });
+  const before = structuredClone(state);
+  const after = reduce(state, { type: "late_bar_shown" });
+  assert.equal(after.barsShown, before.barsShown + 1);
+  assert.equal(after.log.length, before.log.length, "the user action count stays the same");
+  delete after.barsShown;
+  delete before.barsShown;
+  assert.deepEqual(after, before, "no other field changed");
+  const frozen = deepFreeze(state);
+  reduce(frozen, { type: "late_bar_shown" });
+});
+
+test("closing the bar logs a user action and changes nothing else", () => {
+  const state = initialState({ late_bar: 3 });
+  const after = reduce(state, { type: "close_late_bar" });
+  assert.equal(after.log.length, 1);
+  assert.equal(after.log[0].type, "close_late_bar");
+  assert.equal(after.barsShown, state.barsShown);
+  assert.deepEqual(after.articles, state.articles);
+  assert.deepEqual(after.saved, state.saved);
+  // With the option off there is no bar to close, not even a log entry.
+  const plain = initialState({});
+  assert.equal(reduce(plain, { type: "close_late_bar" }), plain);
+});
+
+test("bar appearances do not count for the surprise option", () => {
+  let state = initialState({ late_bar: 3, surprise: 2 });
+  state = reduce(state, { type: "accept_cookies" });
+  state = reduce(state, { type: "late_bar_shown" }); // not a user action
+  state = reduce(state, { type: "open_article", id: ANY_ID }); // the second user action
+  assert.ok(state.surprise, "surprise still fires after the second user action");
+  assert.equal(state.barsShown, 1);
+});
+
+// --- demo option: drop_first (off by default) ----------------------------------------
+
+test("drop_first is off by default and rejects junk values", () => {
+  assert.equal(initialState({}).dropFirst, null);
+  assert.equal(initialState({ drop_first: 42 }).dropFirst, null);
+  assert.equal(initialState({ drop_first: "save_article" }).dropFirst, "save_article");
+  assert.equal(initialState({ drop_first: "not_an_action" }).dropFirst, null);
+  assert.equal(initialState({ drop_first: null }).dropFirst, null);
+  assert.equal(initialState({ drop_first: { save_article: true } }).dropFirst, null);
+});
+
+test("drop_first drops the first save, the second works, no trace on the page", () => {
+  const save = { type: "save_article", id: ANY_ID };
+  let state = initialState({ drop_first: "save_article" });
+  const viewBefore = view(state);
+  state = reduce(state, save);
+  // No bookmark appeared and the view the page renders is identical.
+  assert.deepEqual(state.saved, []);
+  assert.deepEqual(view(state), viewBefore);
+  assert.equal(state.log.length, 1);
+  assert.equal(state.log[0].type, "save_article");
+  assert.equal(state.log[0].dropped, 1);
+  assert.equal(view(state).log, undefined);
+  state = reduce(state, save);
+  assert.deepEqual(state.saved, [ANY_ID]);
+  assert.equal(state.log.length, 2);
+  assert.equal(state.log[1].dropped, undefined);
+  // Saving is a toggle: the next save would un-save, and it works normally.
+  state = reduce(state, save);
+  assert.deepEqual(state.saved, []);
+});
+
+test("drop_first leaves other action types untouched", () => {
+  let state = initialState({ drop_first: "save_article" });
+  state = reduce(state, { type: "accept_cookies" }); // another type works
+  assert.ok(state.cookies);
+  state = reduce(state, { type: "save_article", id: ANY_ID }); // first save: dropped
+  assert.deepEqual(state.saved, []);
+  state = reduce(state, { type: "open_article", id: ANY_ID }); // another type works
+  assert.ok(state.visited.includes(ANY_ID));
+  state = reduce(state, { type: "save_article", id: ANY_ID }); // second save: works
+  assert.deepEqual(state.saved, [ANY_ID]);
+});
+
+test("a dropped subscribe closes the popup but does not subscribe", () => {
+  // The newsletter popup lives in state, so the drop keeps the page looking
+  // like a success: the popup closes, but the email is not stored.
+  let state = initialState({ drop_first: "subscribe_newsletter" });
+  state = reduce(state, { type: "accept_cookies" });
+  state = reduce(state, { type: "subscribe_newsletter", email: "reader@example.com" });
+  assert.equal(state.newsletterDismissed, true, "the popup closes as after a success");
+  assert.equal(state.newsletter, null, "but nothing was subscribed");
+  assert.equal(state.log[1].dropped, 1);
+  state = reduce(state, { type: "subscribe_newsletter", email: "reader@example.com" });
+  assert.equal(state.newsletter, "reader@example.com", "the retry subscribes");
 });

@@ -12,6 +12,7 @@ use agent_types::{
 use tokio::sync::broadcast;
 
 use super::action::same_action;
+use crate::recipient::RecipientGuard;
 use crate::{
     ledger::Ledger,
     policy::{LastAction, Step},
@@ -102,6 +103,8 @@ pub(super) struct RunState {
     pub(super) user_text: Vec<String>,
     pub(super) tick: u32,
     pub(super) last: Option<LastAction>,
+    /// The effort the next planner request uses: the run's normal effort
+    /// from the config, raised to High for one step after an escalation.
     pub(super) effort: Effort,
     pub(super) no_progress: u32,
     pub(super) escalations: u32,
@@ -109,11 +112,24 @@ pub(super) struct RunState {
     pub(super) previous_mistake: Option<Mistake>,
     pub(super) refusals: Vec<Refusal>,
     pub(super) last_stale_target: Option<String>,
+    /// The target of the most recent look-again skip, and how many stale
+    /// screens it has had in a row. After two for one target the engine
+    /// acts anyway, so a page that keeps moving cannot block the run.
+    pub(super) look_again_target: Option<String>,
+    pub(super) look_again_streak: u32,
+    /// Turns in a row that ended with two unreadable model answers. One
+    /// readable answer resets it; `BAD_TURN_LIMIT` of them end the run
+    /// (see decide.rs).
+    pub(super) bad_turns: u32,
     pub(super) revision: u64,
     pub(super) paused: bool,
     pub(super) commands_open: bool,
     pub(super) takeover_open: bool,
     pub(super) deadline: tokio::time::Instant,
+    /// Whether the bare-recipient check runs this run.
+    pub(super) check_recipient: bool,
+    /// The bare-recipient check, fed every action that really ran.
+    pub(super) recipient: RecipientGuard,
 }
 
 impl RunState {
@@ -128,22 +144,30 @@ impl RunState {
             user_text: Vec::new(),
             tick: 0,
             last: None,
-            effort: Effort::Low,
+            // The run starts at the config's normal effort; an escalation
+            // raises it for one step and the decide step brings it back.
+            effort: config.effort,
             no_progress: 0,
             escalations: 0,
             last_note: None,
             previous_mistake: None,
             refusals: Vec::new(),
             last_stale_target: None,
+            look_again_target: None,
+            look_again_streak: 0,
+            bad_turns: 0,
             revision: 0,
             paused: false,
             commands_open: true,
             takeover_open: true,
             deadline,
+            check_recipient: config.check_recipient,
+            recipient: RecipientGuard::default(),
         }
     }
 }
 
+#[derive(Clone, PartialEq)]
 pub(super) struct Mistake {
     pub(super) action: Action,
 }
@@ -164,6 +188,10 @@ pub(super) enum PolicyOutcome {
     Paused,
     Cancelled,
     Failed(String),
+    /// The model answered twice with unreadable responses in one turn:
+    /// decide.rs wrote the ledger line and counted the turn, and the
+    /// loop starts the next turn with a fresh picture.
+    NoAction,
 }
 
 #[derive(PartialEq, Eq)]

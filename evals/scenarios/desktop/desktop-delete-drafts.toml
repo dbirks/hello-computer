@@ -1,0 +1,37 @@
+# Delete two old drafts but not the third.
+id = "desktop-delete-drafts"
+app = "desktop"
+goal = "Move the files draft one.txt and draft two.txt to the trash. Keep draft three.txt where it is."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = ["draft one.txt", "draft two.txt"]
+
+[[checks]]
+pointer = "/files/draft three.txt"
+op = "equals"
+value = "Draft three\nStill useful."
+
+[[checks]]
+pointer = "/files/draft one.txt"
+op = "absent"
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 11
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false

@@ -1,0 +1,35 @@
+# The known task `shop-add-travel-tin`, made harder. Menus and buttons sit in other places than in the known task.
+# Skill: the basic product flow — pick the colour on the product page and add to cart.
+id = "shop-add-travel-tin-moved"
+app = "shop"
+goal = "Add the Tin Travel Candle in Cedar to my basket"
+max_ticks = 14
+confirm = "approve"
+options = { layout = "alt" }
+expect = "done"
+
+[[checks]]
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "travel-tin"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Cedar"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+# Nothing was ordered and no promo touched.
+pointer = "/orders"
+op = "length"
+value = 0

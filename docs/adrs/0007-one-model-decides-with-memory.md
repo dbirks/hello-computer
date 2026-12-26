@@ -12,7 +12,7 @@ The plan was a chain: a small, fast model (Valen, 0.4 s) makes most decisions, a
 What did help was memory: Mistral keeps its own earlier answers and up to 40 screenshots.
 
 ## Decision
-The `growing` policy is the default. Mistral decides every step. Code checks before an action runs: a second look right before a click, no mail to a bare name, and a question to the user before anything risky, including the browser's developer tools. Valen is optional and answers one question: is a contact list open?
+The `growing` policy is the default. Mistral decides every step. Code checks before an action runs: a second look right before a click, no mail to a bare name, and a question to the user before a click whose target is named like something risky (send, buy, delete), including the browser's developer tools. Valen is optional and answers one question: is a contact list open?
 
 Recipes are not in the product. The branch `exp/recipes` keeps them.
 

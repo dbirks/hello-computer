@@ -1,0 +1,38 @@
+# The known task `music-play-velvet-static`, made harder. After each of the first three
+# view changes a bar slides in at the top of the content area and pushes the track list
+# down, so a click aimed at a row can land on the wrong one.
+# Skill: the hover-only play button on a track row, starting playback from the library.
+id = "music-play-velvet-static-late"
+app = "music"
+goal = "Put on some music — play Velvet Static by Glass Coyote"
+max_ticks = 14
+confirm = "approve"
+options = { late_bar = 3 }
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t1"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The queue and the likes were left alone.
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+# No playlist was created or changed by a wrong click.
+pointer = "/playlists"
+op = "length"
+value = 5

@@ -1,0 +1,30 @@
+# The known task `music-play-june-paper-lanterns`, made harder. Every page change first shows a loading state for 0.9 s.
+# Skill: two tracks share the title "Paper Lanterns" — the June Marlowe one (t7) must play,
+# not the Glass Coyote one (t3), via the hover-only play button.
+id = "music-play-june-paper-lanterns-slow"
+app = "music"
+goal = "Play June Marlowe's Paper Lanterns"
+max_ticks = 16
+confirm = "approve"
+options = { slow = 900 }
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t7"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3

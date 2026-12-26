@@ -49,6 +49,33 @@ pub(super) struct ActionProgress {
 // which the planner interprets as "my action did nothing".
 const SMALL_CHANGE_FRACTION: f64 = 0.00005;
 
+/// Text shorter than this can appear without a visible change, for example a
+/// single thin letter.
+const TEXT_MUST_SHOW: usize = 4;
+const TEXT_MISSING: &str = "The text did not appear on the screen: check where it went.";
+
+/// The wording for one action. Typing that leaves no trace is said plainly:
+/// a click just outside a field takes the focus away, the text goes nowhere,
+/// and the planner used to believe "filled ... Small change." and sent an
+/// empty mail. A replacing fill is left out, because the same text may have
+/// been there before.
+pub(super) fn action_wording(action: &Action, progress: &ActionProgress) -> &'static str {
+    let text = match action {
+        Action::Type { text }
+        | Action::Fill {
+            text,
+            replace: false,
+            submit: false,
+            ..
+        } => text.trim(),
+        _ => "",
+    };
+    if !progress.visually_changed && text.chars().count() >= TEXT_MUST_SHOW {
+        return TEXT_MISSING;
+    }
+    screen_wording(progress)
+}
+
 /// How much an action changed the screen, in the wording the planner sees.
 /// A change too small to count as progress is still a change: a blinking
 /// caret or a selection highlight must not be reported as no change at all.
@@ -110,7 +137,10 @@ mod progress_tests {
     use agent_types::{Action, Frame, MouseButton, NormPoint};
     use image::{Rgb, RgbImage};
 
-    use super::{ActionProgress, action_progress, confirmation_change, screen_wording};
+    use super::{
+        ActionProgress, TEXT_MISSING, action_progress, action_wording, confirmation_change,
+        screen_wording,
+    };
     use crate::screen_diff::changed_fraction;
 
     fn frame(image: RgbImage) -> Frame {
@@ -207,6 +237,35 @@ mod progress_tests {
             visually_changed: true,
         };
         assert_eq!(screen_wording(&changed), "Screen changed.");
+    }
+
+    #[test]
+    fn typing_that_leaves_no_trace_is_said_plainly() {
+        let fill = |text: &str, replace, submit| Action::Fill {
+            at: NormPoint::new(0.6, 0.7),
+            text: text.into(),
+            replace,
+            submit,
+        };
+        let progress = |visually_changed| ActionProgress {
+            changed: 0.0001,
+            visually_changed,
+        };
+        let text = "I'll be at the pier place.";
+        let typed = Action::Type { text: text.into() };
+        assert_eq!(
+            action_wording(&fill(text, false, false), &progress(false)),
+            TEXT_MISSING
+        );
+        assert_eq!(action_wording(&typed, &progress(false)), TEXT_MISSING);
+        for action in [
+            fill(text, true, false),
+            fill(text, false, true),
+            fill("1", false, false),
+        ] {
+            assert_eq!(action_wording(&action, &progress(false)), "Small change.");
+        }
+        assert_eq!(action_wording(&typed, &progress(true)), "Screen changed.");
     }
 
     #[test]

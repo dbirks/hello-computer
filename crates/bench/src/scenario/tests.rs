@@ -61,6 +61,25 @@ fn validation_rejects_duplicate_unknown_and_bad_pointers() {
 }
 
 #[test]
+fn desktop_is_a_known_app() {
+    // File names with spaces live behind JSON pointer tokens with spaces.
+    let scenario: Scenario = toml::from_str(
+        r#"
+id = "desktop-fix-phone"
+app = "desktop"
+goal = "fix the number"
+
+[[checks]]
+pointer = "/files/meeting notes.txt"
+op = "contains"
+value = "555-0192"
+"#,
+    )
+    .unwrap();
+    scenario.validate().unwrap();
+}
+
+#[test]
 fn loader_reads_nested_toml_and_json_files() {
     let temp = tempfile::tempdir().unwrap();
     let nested = temp.path().join("nested");

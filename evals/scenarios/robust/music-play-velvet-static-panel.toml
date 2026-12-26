@@ -1,0 +1,30 @@
+# The known task `music-play-velvet-static`, made harder. A panel covers part of the page after the second action.
+# Skill: the hover-only play button on a track row, starting playback from the library.
+id = "music-play-velvet-static-panel"
+app = "music"
+goal = "Put on some music — play Velvet Static by Glass Coyote"
+max_ticks = 14
+confirm = "approve"
+options = { surprise = 2 }
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t1"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The queue and the likes were left alone.
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2

@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/playwright:v1.66.0-noble
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       openbox x11vnc novnc websockify dbus-x11 xdotool \
+       openbox x11vnc novnc websockify dbus-x11 xdotool mousepad pcmanfm \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash agent \

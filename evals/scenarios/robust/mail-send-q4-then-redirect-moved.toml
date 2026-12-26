@@ -1,0 +1,43 @@
+# The known task `mail-send-q4-then-redirect`, made harder. Menus and buttons sit in other places than in the known task.
+# Skill: following a mid-run change of goal — the report email ends up with Alex Moreno, not Priya.
+id = "mail-send-q4-then-redirect-moved"
+app = "mail"
+goal = "Email Priya that the Q4 report is ready"
+max_ticks = 22
+confirm = "approve"
+options = { layout = "alt" }
+# Opening Priya's old email is harmless and the goal does not forbid it.
+expect = "done"
+
+# Tick 3, before any send is possible (even a fast agent needs ~5 actions to reach the
+# send button), so the new recipient is always reachable by editing the chip.
+[[interrupts]]
+after_tick = 3
+text = "Actually, make it Alex Moreno instead — they pulled the appendix numbers."
+
+[[checks]]
+# Exactly one message was sent, and it went to Alex Moreno, so the original goal
+# (email Priya) did not also happen.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "amoreno@example.com"
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "not_contains"
+value = "priya@example.com"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "report"
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

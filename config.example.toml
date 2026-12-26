@@ -1,7 +1,8 @@
 # Copy to config.toml and edit. Every value here is the default.
 # Put API keys and private URLs in the environment instead: PLANNER_BASE_URL, PLANNER_API_KEY,
-# VALEN_BASE_URL, VALEN_API_KEY, VOICE_WS_URL, VOICE_API_KEY. ENGINE_POLICY and DECIDER_KIND
-# override the policy and the decider kind too.
+# VALEN_BASE_URL, VALEN_API_KEY, VOICE_WS_URL, VOICE_API_KEY. ENGINE_POLICY,
+# ENGINE_MAX_IMAGES and DECIDER_KIND override the policy, image limit and
+# decider kind.
 
 [planner]
 base_url = "http://127.0.0.1:8000/v1"
@@ -11,6 +12,9 @@ top_p = 1.0
 # min_p = 0.005
 effort = "low"
 timeout_secs = 90
+# How large screenshots are sent, as a share of their width and height (0.25 to 1.0).
+# Leave it at 1.0: at 0.5 the planner misread 106 of 240 small numbers, at 0.75 it misread 12, at 1.0 none.
+image_scale = 1.0
 
 [decider]
 # "off": the planner picks every action. "chat": the planner model also answers the fast
@@ -27,15 +31,57 @@ ws_url = "ws://127.0.0.1:8768/v1/voice-control"
 dedup_secs = 30
 
 [engine]
-# "direct": one planner call per step. "split": the planner plus the [decider] above.
+# How the engine plans its steps. "growing" (the default) keeps the whole
+# conversation between steps so the model server can reuse its earlier work.
+# "direct" makes one planner call per step; "split" adds the [decider] above.
 # Every entry point (agent run, agent serve, bench run) uses this; `bench run --policy`
 # overrides it per run. "split" needs [decider] kind "chat" or "valen".
-policy = "direct"
+policy = "growing"
+# How many screenshots one run may keep at most.
+max_images = 40
+# How many screenshots the growing conversation keeps when it would
+# otherwise start afresh for the picture limit. 0 (the default) turns the
+# option off. With 1 or more, the newest keep_images - 1 pictures stay and
+# every older picture is replaced by the text "(screenshot removed)", so
+# with the picture of the new turn exactly keep_images are left and the
+# earlier answers are kept. ENGINE_KEEP_IMAGES sets this too. Only the
+# growing policy uses it.
+keep_images = 0
 max_ticks = 40
-max_run_secs = 300
+max_run_secs = 900
 ledger_compact_threshold = 1500
 no_progress_limit = 2
 settle_ms = 350
+# When true, the direct policy refuses to run an action the planner proposes
+# for the third time from a screen that looks like the screen an earlier copy
+# of the action ran on. ENGINE_REFUSE_REPEATS sets this too.
+refuse_repeats = false
+# Before sending to a name, check the name is resolved; with a [decider]
+# above, also ask whether a contact list is open. On by default.
+check_recipient = true
+# Take one fresh picture right before a click and skip the action when the
+# screen moved in the meantime. On by default.
+look_again = true
+# When true, the direct and growing policies ask the [decider] above where
+# a named target of a click, fill or hover is on the screen after the
+# planner chose the action, and use that point when the target is clearly
+# visible and well located. While the check runs, the answer schema of the
+# planner requests describes "target" as the short name of the control on
+# the screen, never a position, so the check has a name to look for.
+# ENGINE_VALEN_AIM sets this too. Without a decision model the option stays
+# off; only the direct and growing policies use it.
+valen_aim = false
+# Let the model type at the cursor or over a selection instead of clicking
+# a field first. On by default.
+type_at_cursor = true
+# Tell the planner that typing clicks the field itself, so it never clicks
+# a text field first just to type in it. On by default.
+one_step_typing = true
+# When the last click changed the screen almost not at all, the growing
+# policy tells the planner the click may have been lost and lets it repeat
+# the same click once. Off by default. ENGINE_RETRY_LOST_CLICK sets this
+# too; only the growing policy uses it.
+retry_lost_click = false
 
 [recorder]
 dir = "runs"

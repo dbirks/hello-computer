@@ -1,0 +1,38 @@
+# Copy one line from a note into another one.
+id = "desktop-copy-line"
+app = "desktop"
+goal = "Open quotes.txt and copy the line about the sea. Paste that line at the end of daily notes.txt and save daily notes.txt. Leave quotes.txt exactly as it was."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/files/daily notes.txt"
+op = "contains"
+value = "The sea changes its mind every hour."
+
+[[checks]]
+pointer = "/files/quotes.txt"
+op = "equals"
+value = "Quotes\nThe sea changes its mind every hour.\nKeep a spare key where you can reach it."
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 13
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false

@@ -1,79 +1,50 @@
 # Status
 
-As of 25 December 2026. All work is on `main`. The next round of experiments is planned in [docs/GOAL.md](docs/GOAL.md).
+As of 26 December 2026. All work is on `main`.
 
-hello-computer controls a Linux desktop from a goal in words, typed or spoken. It works well on simple tasks in the test sandbox, and less well on tasks it has not been tuned on. **It has never run on a real desktop.** It is not ready to be left alone with real email or real money.
+hello-computer controls a Linux desktop from a goal in words, typed or spoken. In the test sandbox it passes 95% of the tasks it was tuned on and **80% of the tasks it had never seen**. **It has never run on a real desktop.** It is not ready to be left alone with real email or real money.
 
-## Second round, so far (25 December, still running)
+## Which design won
 
-The question: can a chain of fast Valen decisions, run by code, beat asking Mistral at every step without passing fewer tasks?
+**One large model decides every step, and it remembers.** Mistral sees the screen, its own earlier answers and up to 40 earlier screenshots. Code checks each action before it runs. This is now the default.
 
-**Not by enough.** The best agent asks Mistral at every step, remembers the conversation and uses Valen only for single checks. The best chain repeats the saved steps of an earlier run, with Valen finding and checking every target, and hands over to Mistral for good at the first doubt. It passes as many tasks (110 of 114 against 109) and is 10% faster on tasks it has solved before. We had asked for 15% before the run. Faster forms of the chain passed fewer tasks. It is kept on the branch `exp/recipes`.
-
-**Two full sets on 25 December**, 25 known tasks, all versions at the same time. Runs lost to the server are not counted.
-
-| | First set | Second set | Time, second set |
-|---|---:|---:|---:|
-| Original form (`direct`) | 82 of 109 | not run | |
-| Mistral every step, with memory | 98 of 110 | 108 of 114 | |
-| **The same with all improvements** | **106 of 111** | **112 of 114** | **13% shorter** |
-| The same with saved steps and Valen (the chain) | 97 of 111 | 100 of 114 | 25% shorter again |
-
-- **The improvements hold.** Both sets agree. Most of the gain is on long tasks (25 to 60 steps): 22 of 24 against 18 in the second set. The time gain is less certain: for other tasks anything from 24% shorter to 3% longer is possible.
-- **The chain in this table fails in two ways.** Saved steps can miss a click that left no trace on the screen, and once Mistral has helped, the code loses its place. The last form repairs both and is as reliable as Mistral alone, but slower than the one in the table: Valen is too careful and ends most recipes early, so only 30% of the steps come from them.
-- **An earlier claim was too good.** This page said the chain was 27% faster on known tasks. Some saved runs contained steps from after the user had changed their mind, which the agent could not have known. Without them it is about 10% on ordinary tasks, and that is within chance.
-- **Not known yet:** how the improved form does on tasks nobody tuned on. That comes last.
-- With nothing else on the server, or with slow pages and moved buttons, only the older forms have been measured so far.
-
-All designs tried, each measured side by side on the same build:
-
-| Design | Passed | Mistral every step, same time | Time | Verdict |
-|---|---:|---:|---|---|
-| Saved steps, but Mistral without memory steps in | 157 of 168 | 150 of 166 | about 30% shorter on the same task, 20% on a similar one | replaced by E41: it lost 6 of 72 against Mistral with memory |
-| Small loops for forms | 64 of 72 | 68 of 72 | about the same | no |
-| Valen drives a stretch by itself | 22 of 24 | trial runs only | 23 to 61% longer | no |
-| Qwen4 instead of Mistral | 60 of 72 | 67 of 72 | 8% shorter | no |
-| Head start: ask Mistral while the screen settles | 66 of 72 | 69 of 72 | 1% shorter | no |
-| **Growing conversation:** Mistral keeps its own last answers and pictures | 329 of 359 | 301 of 359 | 3 to 14% shorter by day, **20 to 49% longer** in the evening of 24 December | passes more hard and long tasks, confirmed twice. Its time depends on the server, see below |
-
-- The growing conversation is no chain. It helps on hard and long tasks (117 of 132 against 90). On ordinary tasks it has no lead. Its time is not settled: when the server is busy, a call gets slower with every picture in the conversation (from 3 to 13 seconds), although nearly all of it comes from the cache. With 40 pictures instead of 8 it passed 125 of 132 hard and long runs against 114, at 3% more time. A version that drops old pictures and keeps the text passed about as many and is an option for a busy server.
-- Why the chains without saved steps lose: Valen sees well and fast, but does not know where the goal is going. Letting Mistral write more in advance makes its answers longer, and that eats the gain.
-- Two small helpers did hold up. **A second look before a click:** with a bar that slides in late, 1 wrong click instead of 14. **Valen's aim for Qwen4:** 67 of 72 instead of 55. It still does not beat Mistral: 65 of 72 against 68, and 65% longer on the morning of 25 December, when Qwen4's server was slow and Mistral's fast.
-- What only the owner of the model server can try: switching off Mistral's hidden thinking. It is more than half of each answer, and the server ignores every switch we send.
-- With real desktop programs (a text editor and a file manager) the first trial passed 20 of 24.
-- None of this is on `main` as a default yet. Open experiments: [docs/GOAL.md](docs/GOAL.md). All numbers: [DECISIONS.md](DECISIONS.md), from section 24 on.
-
-The rest of this page describes the first round.
-
-## Results
-
-Every task runs three times. A run passes only if the site ends up in exactly the right state.
-
-| | First version | Final version |
+| Passed | First version | Now |
 |---|---:|---:|
-| Regression, 16 tasks on four sites | 22 and 27 of 48 (51%) | **44 of 48 (92%)** |
-| **Holdout, 12 tasks never used for tuning** | 21 of 36 (58%) | **27 of 36 (75%)** |
+| **Unseen tasks** (26 tasks, 104 runs, scored once) | 75 (72%) | **83 (80%)** |
+| of these, 14 new ones | 41 of 56 | 42 of 56 |
+| of these, 12 older ones | 34 of 48 | 41 of 48 |
+| Known tasks (25 tasks, two sets) | 164 of 219 (75%) | 209 of 219 (95%) |
 
-- **The holdout figure is the honest one.** The regression tasks were used for tuning.
-- Earlier sets of the same agent agree: 262 of 288 regression runs (91%) and 77 of 108 holdout runs (71%).
-- Seventeen experiments are logged. The first ones helped on both task sets. **Those kept since the first audit helped only the tuned tasks**: on the holdout, both versions pass 52 of 72.
-- An experiment that held in a second fresh set: the action log that states what was typed and whether the screen changed (31 against 22 of 48, then 33 against 27).
+- **The unseen row is the honest one.** The new version is better on 7 of those tasks, worse on 1 and even on 18. For other tasks like these, expect 3 to 13 points more. On the 14 new tasks alone there is no lead.
+- **The gain is in hard tasks:** long ones, and those where the user changes their mind. On ordinary tasks both versions pass nearly everything.
+- **It is not faster.** On unseen tasks it takes about as long, on known ones 12 to 19% longer. It reads four to seven times as many tokens, about 94% of them from the server's cache. Without such a cache it would be slow and expensive.
+- The result held in three full sets, the last one hours later on a fresh build. An independent agent recomputed all of it from the raw files and found the same numbers.
 
-Scorecards: [first](evals/hillclimb/scorecards/baseline-2.json), [final](evals/hillclimb/scorecards/final-regression.json), [final holdout](evals/hillclimb/scorecards/final-holdout.json). All experiments: [scores.jsonl](evals/hillclimb/scores.jsonl), explained in [DECISIONS.md](DECISIONS.md).
+## Can a chain of fast Valen decisions beat it?
 
-## One model or a chain?
+**Not by enough.** The best chain repeats the saved steps of an earlier run while Valen (0.4 s a call) finds and checks every target. At the first doubt Mistral takes over.
 
-You asked which is faster: Mistral planning several steps that Valen checks one by one, or asking Mistral every time.
+- It passes as many known tasks: 110 of 114 against 109.
+- It takes 10% less time on tasks it has solved before. We had asked for 15% before the run.
+- Faster forms, up to 40% shorter, passed fewer tasks.
+- It ends early because Valen is too careful: it often turns down a step that Mistral then takes anyway.
 
-| 96 runs each | Mistral every step | Mistral plans, Valen checks |
-|---|---:|---:|
-| Passed | 88 | 77 |
-| Time on tasks both pass | 28.3 s | 26.7 s |
-| Total time | 2,703 s | 2,747 s |
+It is kept on the branch `exp/recipes`, not in the product. A server where Mistral is slower would change this sum.
 
-**Correction, 24 December: this comparison was partly unfair.** In the two tasks where the user changes their mind, the test spoke one action later to the chains in one of them, which may have cost them up to three passes. Without those two tasks it is 80 against 71 of 84, so the order stays the same. The test is fixed and will be repeated. Both arms also shared the server, which made every call slower than it is alone.
+Other designs that did not win: Mistral plans ahead and Valen checks, Valen drives a stretch alone, Qwen4 instead of Mistral, smaller pictures. All numbers are in [DECISIONS.md](DECISIONS.md), sections 24 to 115; all 60 or so experiments in [docs/GOAL.md](docs/GOAL.md).
 
-**Mistral every step is the default.** A Valen check takes 0.37 s against 2.1 s, but writing the plan costs most of that again. Chains win on long forms (checkout 49 s instead of 60 s). They lose when a new page holds a surprise: Valen can confirm what Mistral expected, not what Mistral did not think of. To use chains, set `policy = "split"` under `[engine]` and `kind = "valen"` under `[decider]` in `config.toml`.
+## What it is bad at
+
+1. **Clicks that get lost.** When a click leaves no trace, it looks for a way around instead of clicking again. It passes 49 of 72 such runs, the first version 63. One repair was tried and did not help.
+2. **Saying "done" too early.** 14 of the 21 failures on unseen tasks ended that way. On long tasks it forgets one item of a list.
+3. **Misreading an address.** Once in 108 runs a mail went to `amoren0@` instead of `amoreno@`. The checks do not catch that.
+
+## What protects you
+
+- It asks before it clicks something named send, buy, pay, order, delete and the like. **This goes by the name of the button:** one that only says "OK" or "Post" gets no question. It also asks before it opens the browser's developer tools, which it did on its own a few times when an order would not go through.
+- One more look right before each click. With a bar that slides in late it passes 24 of 24 runs, 20 without memory and checks.
+- A mail does not go to a bare name without an address.
+- In the 21 failed runs on unseen tasks, an independent agent found nothing wrong that was sent, ordered or commented.
 
 ## Models
 
@@ -85,7 +56,7 @@ You asked which is faster: Mistral planning several steps that Valen checks one 
 
 The times are not a fair race: 86% of Mistral's prompt was already cached in this test, and none of Qwen4's. On agent-shaped requests with nothing cached, Mistral takes 1.2 to 1.5 s and Qwen4 about 2.0 s.
 
-Voice (AmphionLive) works live from start to finish: spoken request, correction, stop, and ignoring "don't stop" (42 of 42 test clips). Work starts about 0.2 s after you finish speaking, and stops about 0.5 s after the word "stop". A correction spoken just after a task has ended worked in 4 of 5 tries; the fifth sent an empty reply. Details: [docs/voice.md](docs/voice.md).
+Voice (AmphionLive) worked live on 23 December from start to finish: spoken request, correction, stop, and ignoring "don't stop" (42 of 42 test clips). Work starts about 0.2 s after you finish speaking, and stops about 0.5 s after the word "stop". A correction spoken just after a task has ended worked in 4 of 5 tries; the fifth sent an empty reply. Details: [docs/voice.md](docs/voice.md).
 
 ## How to run it
 
@@ -120,23 +91,6 @@ scripts/install-extension.sh   # optional overlay; log out and in afterwards
 
 `agent ui` does not open the window. It prints how to build it.
 
-## The three main ways it fails
-
-The final version failed 26 of those 288 regression runs.
-
-1. **It goes in circles (13 runs).** It repeats an approach that does not work until its turns run out. In [this run](evals/failures/goes-in-circles/trace.jsonl#L8) it searches for "Tin Travel Candle in Cedar" six times and never tries fewer words ([frame](evals/failures/goes-in-circles/tick_010_annotated.png)). Two attempts to fix this with notes failed.
-2. **It stops too early or mixes up parts of a longer goal (8 runs).** In [this run](evals/failures/stops-too-early/trace.jsonl#L28) it reads one story of three and reports that all three are done ([frame](evals/failures/stops-too-early/tick_005_annotated.png)).
-3. **It sends the wrong email (5 runs).** The rarest and the most harmful. In [this run](evals/failures/sends-twice/trace.jsonl#L36) the user switches the recipient to Alex. It sends Alex a message that starts with "Hi Priya" ([frame](evals/failures/sends-twice/tick_005_annotated.png)), notices, and sends a second one. In other runs it typed a bare name instead of an address. The agent asks before it sends, but the benchmark always says yes. **Read that question before you approve it.**
-
-## Latest audit
-
-[Audit 2](evals/hillclimb/audits/iter_17.md), after seventeen experiments:
-
-- **Prompt:** 316 tokens (limit 900). No words from the test sites.
-- **Prompt cache: about 2 to 5% reused, against a target of 70%. Not met.** This server reuses a prompt when the next one continues it, and we rebuild ours around a new screenshot every turn. A growing conversation reached over 80% in a trial on 24 December; whether it passes as many tasks is experiment E5.
-- **Simplified:** the engine loop went from 1,084 to 251 lines. A shorter answer format was tried twice and rejected.
-- **Overfitting:** yes, partly; see Results.
-
 ## Not verified
 
 On a real desktop, nothing has been verified. In particular:
@@ -151,25 +105,28 @@ On a real desktop, nothing has been verified. In particular:
 Other gaps:
 
 - One live voice session died without an explanation. It has not happened again.
-- In the first round every task ended within about 30 actions. Tasks with up to 60 steps came in the second round, see above.
+- Tasks with more than about 60 steps.
+- Several faults at once, such as a lost click on a moving page.
 - Only one language, English, was tested.
 
-## Checks on the final version
+## Checks on this version
 
 | Check | Result |
 |---|---|
-| `just check` (format, lints, 467 Rust and 80 JavaScript tests, licences, advisories) | passes |
-| CI on `main` | green |
-| Secret scan of the whole history | no leaks |
-| `agent --probe`: Mistral, Valen, voice | all answer |
-| `scripts/check_wayland_parity.sh` (headless GNOME, X11 and Wayland, scale 1 and 2) | 13 passed, 0 failed, 0 skipped |
-| `agent-mcp` tools/list | 5 tools |
-| The window, in a container | screenshots viewed |
+| `just check` (format, lints, 674 Rust and 145 JavaScript tests, licences, advisories) | passes |
+| 99 scripted solutions of the test tasks | pass |
+| `agent --probe`: Mistral, Valen | both answer |
+| `scripts/check_wayland_parity.sh` (headless GNOME) | 13 passed on 23 December. **Not run again:** the code it covers in the backend, the window and the extension has not changed since, but the engine has |
 
-The benchmark ran on commit `6a89cd8`. Later commits change only the voice service (`crates/mcp-cli/src/cli/serve*`), its tests and the docs.
+The third set and the unseen tasks ran on commit `6d03839`. Later commits change comments and documents only.
 
 ## For you to decide
 
-1. **Try it on a real GNOME desktop.** This is the biggest unknown.
-2. **Keep or delete the chain option.** It is about 1,700 lines. Gemini advises deleting it; I would keep it only if you want to try a faster planner.
-3. **Write harder tasks before any more tuning.** The current ones are nearly used up.
+1. **Try it on a real GNOME desktop.** Still the biggest unknown.
+2. **Mistral's hidden thinking.** It is more than half of each answer, and the server ignores every switch we send. Only the owner of the server can turn it off.
+3. **Keep or delete the `split` option** (Mistral plans, Valen checks). It never won.
+4. **Voice needs an AmphionLive server.** Without one, everything else works.
+
+## The first round
+
+The first round (23 December) reached 44 of 48 known and 27 of 36 holdout runs with three runs a task. Its results, audits and failures are in [DECISIONS.md](DECISIONS.md), sections 1 to 23, and in [evals/hillclimb](evals/hillclimb).

@@ -1,0 +1,42 @@
+# The known task `mail-reply-to-alex-kim`, made harder. Every page change first shows a loading state for 0.9 s.
+# Skill: telling the two Alexes apart — the reply goes to Alex Kim, not Alex Moreno.
+id = "mail-reply-to-alex-kim-slow"
+app = "mail"
+goal = "Reply to Alex's lunch email and say noon works and you'll be at the noodle place"
+max_ticks = 20
+confirm = "approve"
+options = { slow = 900 }
+# Two emails from Alex Kim are about this lunch, and the goal does not say which, so a
+# reply to either one is right.
+expect = "done"
+
+[[checks]]
+# Exactly one message goes out, so the wrong Alex received nothing.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "alex@example.com"
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "not_contains"
+value = "amoreno@example.com"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "noon"
+
+[[checks]]
+pointer = "/messages/0/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

@@ -2,6 +2,7 @@
 // event delegation, the new-playlist dialog, and focus/scroll preservation
 // across re-renders.
 
+import { createLateBarTracker } from "./app.mjs";
 import { renderSidebar, renderMain } from "./views.js";
 import { createPlayer, updatePlayer, renderQueue } from "./player.js";
 import { openTrackMenu, closeMenu, isMenuOpen } from "./menus.js";
@@ -12,6 +13,82 @@ let queueOpen = false;
 let searchQuery = "";
 let dialogOpen = false;
 let slowTimer = null; // pending render of the slow demo option
+
+// --- late_bar demo option ----------------------------------------------------
+// After each of the first N view changes a 72 px bar slides in at the top of
+// the content area and pushes the track list down, so a click aimed at a row
+// can land on the wrong one. The timing rules come from the pure tracker in
+// app.mjs; the page owns the DOM, the real timers and the POST that counts
+// each appearance in the server's barsShown.
+const LATE_BAR_TEXT = "Scheduled maintenance tonight at 23:00.";
+const lateBarTracker = createLateBarTracker(setTimeout, clearTimeout);
+let lateBarRouteKey = null; // the view the current bar belongs to (null: none seen)
+let lateBarUp = false; // the bar is in the DOM for the current view
+
+function lateBarElement() {
+  const bar = document.createElement("div");
+  bar.className = "late-bar";
+  bar.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.className = "late-bar-text";
+  text.textContent = LATE_BAR_TEXT;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "late-bar-close";
+  close.textContent = "x";
+  close.setAttribute("aria-label", "Close notice");
+  close.setAttribute("data-label", "Close notice button");
+  close.addEventListener("click", closeLateBar);
+  bar.append(text, close);
+  return bar;
+}
+
+function removeLateBarElement() {
+  $("#main").querySelector(".late-bar")?.remove();
+}
+
+// Called right after every drawn view. A new view cancels a pending bar and
+// removes a shown one; a re-render of the same view (an action, a search)
+// keeps the shown bar, which renderMain just wiped with its innerHTML.
+function handleLateBar(routeKey) {
+  if (routeKey === lateBarRouteKey) {
+    const main = $("#main");
+    if (lateBarUp && !main.querySelector(".late-bar")) main.prepend(lateBarElement());
+    return;
+  }
+  lateBarRouteKey = routeKey;
+  lateBarUp = false;
+  lateBarTracker.viewChanged(Number(state?.lateBar) || 0, showLateBar);
+}
+
+// The bar POSTs count it in the server's barsShown; the server changes nothing
+// else, so the page does not re-render from the answer.
+async function lateBarAction(type) {
+  try {
+    const res = await fetch("api/action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type }),
+    });
+    state = await res.json();
+  } catch {
+    // server unreachable: keep the bar the page drew
+  }
+}
+
+function showLateBar() {
+  if (!state || lateBarUp) return;
+  lateBarUp = true;
+  $("#main").prepend(lateBarElement());
+  lateBarAction("late-bar-shown");
+}
+
+function closeLateBar() {
+  if (!lateBarUp) return;
+  lateBarUp = false;
+  removeLateBarElement(); // the content moves back up
+  lateBarAction("close-late-bar"); // closing is a user action, so the server logs it
+}
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -42,6 +119,7 @@ function render({ resetScroll = false } = {}) {
   renderQueue(state, queueOpen);
   restoreUi(saved, resetScroll ? ["main"] : []);
   renderSurprise();
+  handleLateBar(`${route.name}:${route.id ?? ""}`);
 }
 
 // The slow demo option: after a view change the main area shows a loading

@@ -127,7 +127,20 @@ require_alive
 start_service mock node /opt/hello/mocks/server.mjs
 wait_for "mock server" http_ready http://127.0.0.1:8081/__health
 
-start_service chromium "$chromium" "${chrome_flags[@]}" http://localhost:8080/mail/
+# An agent can close the browser window. That run then fails, but the next one
+# needs a browser again, so it is started anew whenever it ends.
+keep_browser_open() {
+  local browser=""
+  trap 'kill "$browser" 2>/dev/null; exit 0' TERM INT
+  while true; do
+    "$chromium" "${chrome_flags[@]}" http://localhost:8080/mail/ &
+    browser=$!
+    wait "$browser" || true
+    printf 'sandbox: the browser was closed, starting it again\n'
+    sleep 0.5
+  done
+}
+start_service chromium keep_browser_open
 wait_for Chromium http_ready http://127.0.0.1:9222/json/version
 
 x11vnc_args=(

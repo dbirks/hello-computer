@@ -11,8 +11,8 @@ use model_clients::planner::ChatClient;
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
-    FailureClass, UserPlan, build_policy, classify_reason, count_escalations, play_user,
-    selected_policy, shard_filter, unit_in_shard,
+    FailureClass, UserPlan, build_policy, classify_reason, count_escalations, counts_towards_score,
+    play_user, recipient_look_decider, selected_policy, shard_filter, unit_in_shard,
 };
 
 #[test]
@@ -40,6 +40,63 @@ fn each_attempt_gets_a_policy_that_matches_the_config() {
     // in run_command were bypassed.
     config.decider.kind = DeciderKind::Off;
     assert!(build_policy(EnginePolicy::Split, &planner, &config).is_err());
+}
+
+#[test]
+fn growing_builds_the_aim_check_with_and_without_a_decider() {
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    // The option on with a decider: the policy builds with the aim check.
+    let mut config = Config::default();
+    config.engine.valen_aim = true;
+    config.decider.kind = DeciderKind::Valen;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+    // The option on without a decider: it still builds; the aim check
+    // stays off inside the policy.
+    config.decider.kind = DeciderKind::Off;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+    // The option off: plain growing, with or without a decider.
+    config.engine.valen_aim = false;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+    config.decider.kind = DeciderKind::Valen;
+    let policy = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(policy.name(), "growing");
+}
+
+#[test]
+fn the_one_step_typing_option_wires_into_the_direct_and_growing_prompts() {
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    let mut config = Config::default();
+    // Both typing options are on by default now; pin them off so the first
+    // half of the test still checks the base instructions.
+    config.engine.type_at_cursor = false;
+    config.engine.one_step_typing = false;
+    // The option off: both policies keep the base instructions.
+    let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
+    assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
+    let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
+    // The option on: both policies carry the sentence at the end of the
+    // "type" line.
+    config.engine.one_step_typing = true;
+    let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
+    assert_eq!(
+        built.system_prompt(),
+        core_engine::direct::system_prompt(false, true)
+    );
+    let built = build_policy(EnginePolicy::Growing, &planner, &config).unwrap();
+    assert_eq!(
+        built.system_prompt(),
+        core_engine::direct::system_prompt(false, true)
+    );
+    let line = built
+        .system_prompt()
+        .lines()
+        .find(|line| line.starts_with("- \"type\" fills a text field"))
+        .unwrap();
+    assert!(line.ends_with(core_engine::direct::ONE_STEP_TYPING_TEXT));
 }
 
 /// Builds each `ModelError` variant, formats it the way the engine does
@@ -129,7 +186,7 @@ fn the_policy_flag_overrides_the_config() {
         selected_policy(Some("direct"), EnginePolicy::Split).unwrap(),
         EnginePolicy::Direct
     );
-    // Anything else is a clear error naming the two valid values.
+    // Anything else is a clear error naming the valid values.
     let error = selected_policy(Some("hybrid"), EnginePolicy::Direct)
         .unwrap_err()
         .to_string();
@@ -207,6 +264,7 @@ fn planner_response(tick: u32) -> SessionEvent {
             latency_ms: 1,
             usage: Usage::default(),
             action_ready_ms: None,
+            waited_ms: None,
         },
     }
 }
@@ -348,4 +406,48 @@ async fn confirmations_follow_the_scenario_policy() {
         })
         .unwrap();
     assert_eq!(handle.await.unwrap(), 0);
+}
+
+#[test]
+fn the_score_keeps_the_optional_records_out() {
+    // A refused send is a real escalation and counts.
+    assert!(counts_towards_score("bare_recipient"));
+    // The aim and recipient look records each trace one question about a
+    // screen or an answer; none of them is an escalation to the planner,
+    // so the score keeps them out.
+    assert!(!counts_towards_score("aim_moved (12)"));
+    assert!(!counts_towards_score("aim_kept (decider_error)"));
+    assert!(!counts_towards_score("recipient_look (list)"));
+    assert!(!counts_towards_score("recipient_look (no list)"));
+    assert!(!counts_towards_score("recipient_look (error)"));
+    // The picture records say that old pictures were replaced by text; they
+    // are not an escalation to the planner, so the score keeps them out.
+    assert!(!counts_towards_score("pictures_removed (4)"));
+    assert!(!counts_towards_score("pictures_removed (1)"));
+}
+
+#[test]
+fn the_recipient_look_gets_a_decider_only_with_the_check_and_one() {
+    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
+    // The check off: no decider, however the [decider] section reads.
+    let mut config = Config::default();
+    // The check is on by default now; pin it off for this half of the test.
+    config.engine.check_recipient = false;
+    config.decider.kind = DeciderKind::Valen;
+    assert!(
+        recipient_look_decider(&config, Arc::clone(&planner))
+            .unwrap()
+            .is_none()
+    );
+    // The check on without a decider: still none.
+    config.engine.check_recipient = true;
+    config.decider.kind = DeciderKind::Off;
+    assert!(
+        recipient_look_decider(&config, Arc::clone(&planner))
+            .unwrap()
+            .is_none()
+    );
+    // The check on with a decider: the engine gets one.
+    config.decider.kind = DeciderKind::Valen;
+    assert!(recipient_look_decider(&config, planner).unwrap().is_some());
 }

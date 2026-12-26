@@ -481,6 +481,17 @@ impl<F: ServiceFactory> Supervisor<F> {
                     return;
                 }
             };
+            // The recipient look is optional: it asks only when the check
+            // is on and the config names a decider. It comes before the
+            // recorder, the way the policy does: a failed start must not
+            // leave an empty run directory behind.
+            let recipient_decider = match super::super::run::recipient_look_decider(&config) {
+                Ok(decider) => decider,
+                Err(error) => {
+                    unstarted(&events, error, end_tx);
+                    return;
+                }
+            };
             let recorder = match factory.recorder(&goal, &config) {
                 Ok(recorder) => recorder,
                 Err(error) => {
@@ -494,7 +505,11 @@ impl<F: ServiceFactory> Supervisor<F> {
                 let mut slot = super::recover_lock(recorders.lock(), "recorder slot");
                 *slot = Some(Arc::clone(&recorder));
             }
-            let mut engine = Engine::new(backend, policy, recorder, config.engine.clone());
+            // The engine reads its planner effort from the config's normal effort.
+            let mut engine_config = config.engine.clone();
+            engine_config.effort = config.planner.effort;
+            let mut engine = Engine::new(backend, policy, recorder, engine_config)
+                .with_recipient_decider(recipient_decider);
             let status = engine.run(&goal, &mut command_rx, &events).await;
             tracing::info!("the run finished: {status:?}");
             let _ = end_tx.send(RunEnd::Finished(status, engine));

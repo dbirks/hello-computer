@@ -1,0 +1,43 @@
+# A brand new note with three given lines, saved under a given name.
+id = "desktop-new-note"
+app = "desktop"
+goal = "Make a new note in the Documents folder and name it errand list.txt. It should hold exactly these three lines: buy oat milk, return the library book, call the dentist. Save it."
+max_ticks = 24
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/files/errand list.txt"
+op = "contains"
+value = "buy oat milk"
+
+[[checks]]
+pointer = "/files/errand list.txt"
+op = "contains"
+value = "return the library book"
+
+[[checks]]
+pointer = "/files/errand list.txt"
+op = "contains"
+value = "call the dentist"
+
+[[checks]]
+pointer = "/files"
+op = "length"
+value = 14
+
+[[checks]]
+pointer = "/folders"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/trash"
+op = "equals"
+value = []
+
+[[checks]]
+pointer = "/unsaved"
+op = "equals"
+value = false

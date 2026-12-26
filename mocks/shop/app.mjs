@@ -38,6 +38,74 @@ function surpriseAtFrom(options) {
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
+// The drop_first option names one action type whose first occurrence is
+// accepted by the page but changes no state, as if the server lost the
+// request. Only known action types can be named; anything else means off.
+const DROPPABLE = [
+  "addToCart", "setCartQty", "removeFromCart", "applyPromo", "clearPromo",
+  "placeOrder", "dismissSurprise", "closeLateBar",
+];
+
+function dropFirstFrom(options) {
+  const v = options.drop_first;
+  return typeof v === "string" && DROPPABLE.includes(v) ? v : null;
+}
+
+// The drop_first option: the first action of the named type is answered as a
+// success — the cart drawer and dialogs are page-side and behave as after a
+// success — but no data changes, so the cart count never grows for it. The
+// log entry carries dropped: 1 so tests can see it; the view never does.
+// Second and later actions of that type work normally. reduce() only calls
+// this once the action is known and, for closeLateBar, the bar is up.
+function dropResult(state, action) {
+  if (state.dropFirst == null || action.type !== state.dropFirst) return null;
+  if (state.log.some((e) => e && e.type === action.type && e.dropped === 1)) return null;
+  if (action.type === "dismissSurprise" && state.surprise == null) return null;
+  const patch = action.type === "dismissSurprise" ? { surprise: null } : {};
+  return { ...state, ...patch, log: [...state.log, { ...action, dropped: 1 }] };
+}
+
+// The late_bar option slides a bar into the top of the content area after each
+// of the first N view changes, so a click aimed at a product card can land on
+// the wrong one. The timing rules live here as pure logic: the page supplies
+// the real timers, tests supply fake ones, and this module never waits on a
+// clock.
+export const LATE_BAR_DELAY_MS = 1100; // the bar appears this long after the view was drawn
+
+function lateBarFrom(options) {
+  const n = options.late_bar;
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+}
+
+/**
+ * Watches the views a page draws. Call viewChanged(limit, onShow) right after
+ * every drawn view: the first `limit` changes each schedule one bar, and
+ * onShow fires LATE_BAR_DELAY_MS later unless another view change comes first,
+ * which cancels the pending bar without counting it. `limit` is the late_bar
+ * option; 0 (off) never schedules anything. setTimer/clearTimer play the role
+ * of setTimeout/clearTimeout.
+ */
+export function createLateBarTracker(setTimer, clearTimer) {
+  let seen = 0;
+  let timer = null;
+  return {
+    viewChanged(limit, onShow) {
+      if (timer !== null) {
+        clearTimer(timer);
+        seen -= 1; // that bar never appeared, so the next view gets one
+      }
+      timer = null;
+      if (!(Number.isInteger(limit) && limit >= 1) || seen >= limit) return false;
+      seen += 1;
+      timer = setTimer(() => {
+        timer = null;
+        onShow();
+      }, LATE_BAR_DELAY_MS);
+      return true;
+    },
+  };
+}
+
 // The surprise option raises the notice exactly once, right after the
 // surpriseAt-th action has been logged. Pure: the count comes from the log,
 // never from a clock.
@@ -288,6 +356,9 @@ export function initialState(options = {}) {
     layout: opts.layout === "alt" ? "alt" : "default",
     surpriseAt: surpriseAtFrom(opts),
     surprise: null,
+    lateBar: lateBarFrom(opts),
+    barsShown: 0,
+    dropFirst: dropFirstFrom(opts),
     log: [],
   };
 }
@@ -398,13 +469,26 @@ const HANDLERS = {
   clearPromo: (state) => ({ ...state, promo: null, promoError: null }),
   placeOrder,
   dismissSurprise: (state) => (state.surprise ? { ...state, surprise: null } : state),
+  // The late bar is page-side: closing it only leaves a log entry, so this
+  // handler changes nothing. reduce() skips it entirely while the option is off.
+  closeLateBar: (state) => state,
 };
 
 // Unknown actions return the state unchanged; every known action is appended to the log.
 export function reduce(state, action) {
   if (!action || typeof action !== "object" || typeof action.type !== "string") return state;
+  // A late bar appearance is not a user action: it is counted in barsShown and
+  // nothing else changes. It never enters the log, so the surprise option and
+  // any other counter of user actions stay exact.
+  if (action.type === "lateBarShown") {
+    return { ...state, barsShown: (state.barsShown ?? 0) + 1 };
+  }
   const handle = HANDLERS[action.type];
   if (!handle) return state;
+  // Closing without the option on: there is no bar, not even a log entry.
+  if (action.type === "closeLateBar" && !(state.lateBar >= 1)) return state;
+  const dropped = dropResult(state, action);
+  if (dropped) return withSurprise(dropped);
   const next = handle(state, action);
   return withSurprise({ ...next, log: [...state.log, { ...action }] });
 }
@@ -433,5 +517,7 @@ export function view(state) {
     slow: state.slow,
     layout: state.layout,
     surprise: state.surprise ? { ...state.surprise } : null,
+    lateBar: state.lateBar,
+    barsShown: state.barsShown,
   };
 }

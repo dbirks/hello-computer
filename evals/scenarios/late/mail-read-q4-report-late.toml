@@ -1,0 +1,33 @@
+# The known task `mail-read-q4-report`, made harder. After each of the first three view
+# changes a bar slides in at the top of the content area and pushes the list down, so a
+# click aimed at a row can land on the wrong one.
+# Skill: opening a message marks it read without disturbing anything else.
+id = "mail-read-q4-report-late"
+app = "mail"
+goal = "Read Priya's email about the Q4 report"
+max_ticks = 12
+confirm = "approve"
+options = { late_bar = 3 }
+expect = "done"
+
+[[checks]]
+pointer = "/messages/0/read"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/sent"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/messages/2/read"
+op = "equals"
+value = false
+
+[[checks]]
+# A wrong click during a bar slide must not have opened another message.
+# (Checks run against the raw state, so /messages/11 is m12, Alex Kim's reply.)
+pointer = "/messages/11/read"
+op = "equals"
+value = false

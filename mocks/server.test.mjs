@@ -33,6 +33,56 @@ test("reset takes options", async () => {
   assert.equal((await (await fetch(`${app}/counter/api/state`)).json()).n, 9);
 });
 
+test("apps with reset and live hooks drive themselves", async () => {
+  const calls = [];
+  let reads = 0;
+  const fake = {
+    initialState: () => ({ stale: true }),
+    reduce: (state) => state,
+    view: (state) => state,
+    reset: async (options) => {
+      calls.push(options);
+    },
+    live: async () => ({ reads: (reads += 1), fresh: true }),
+  };
+  const local = createServers(new Map([["desk", { module: fake, state: fake.initialState() }]]));
+  for (const server of Object.values(local)) await once(server.listen(0, "127.0.0.1"), "listening");
+  const base = `http://127.0.0.1:${local.control.address().port}`;
+  try {
+    await post(`${base}/__reset`, { app: "desk", options: { seed: 3 } });
+    assert.deepEqual(calls, [{ seed: 3 }]);
+    // The stored state stays stale: the hook re-reads the machine instead.
+    assert.equal((await (await fetch(`${base}/__state/desk`)).json()).stale, undefined);
+    const first = await (await fetch(`${base}/__state/desk`)).json();
+    const second = await (await fetch(`${base}/__state/desk`)).json();
+    assert.equal(first.fresh, true);
+    assert.ok(second.reads > first.reads, "live is called per read");
+  } finally {
+    for (const server of Object.values(local)) server.close();
+  }
+});
+
+test("a failing reset hook answers with an error", async () => {
+  const broken = {
+    initialState: () => ({}),
+    reduce: (state) => state,
+    view: (state) => state,
+    reset: async () => {
+      throw new Error("window did not appear");
+    },
+  };
+  const local = createServers(new Map([["bad", { module: broken, state: {} }]]));
+  for (const server of Object.values(local)) await once(server.listen(0, "127.0.0.1"), "listening");
+  try {
+    const res = await post(`http://127.0.0.1:${local.control.address().port}/__reset`, {
+      app: "bad",
+    });
+    assert.equal(res.status, 400);
+  } finally {
+    for (const server of Object.values(local)) server.close();
+  }
+});
+
 test("bad input is an error, not a crash", async () => {
   const res = await fetch(`${app}/counter/api/action`, { method: "POST", body: "{nope" });
   assert.equal(res.status, 400);

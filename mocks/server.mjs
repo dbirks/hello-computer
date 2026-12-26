@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { readdir, readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { raiseBrowser } from "./desktop/desktop.mjs";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const TYPES = {
@@ -86,13 +87,25 @@ export function createServers(apps, root = ROOT) {
       if (pathname === "/__health") return send(res, 200, { apps: [...apps.keys()] });
       if (pathname.startsWith("/__state/")) {
         const entry = apps.get(pathname.slice("/__state/".length));
-        return entry ? send(res, 200, entry.state) : send(res, 404, { error: "no such app" });
+        if (!entry) return send(res, 404, { error: "no such app" });
+        // Apps with a `live` hook (desktop) are read from the real machine.
+        if (typeof entry.module.live === "function") {
+          return send(res, 200, await entry.module.live());
+        }
+        return send(res, 200, entry.state);
       }
       if (pathname === "/__reset" && req.method === "POST") {
         const { app: name, options = {} } = await readJson(req);
         const entry = apps.get(name);
         if (!entry) return send(res, 404, { error: "no such app" });
-        entry.state = entry.module.initialState(options);
+        if (typeof entry.module.reset === "function") {
+          // The desktop reset drives the real programs and raises their
+          // window itself; a web reset puts the browser back on top.
+          await entry.module.reset(options);
+        } else {
+          entry.state = entry.module.initialState(options);
+          raiseBrowser();
+        }
         return send(res, 200, { ok: true });
       }
       return send(res, 404, { error: "not found" });

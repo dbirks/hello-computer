@@ -92,6 +92,79 @@ function surpriseAtFrom(options) {
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
+// The drop_first option names one action type whose first occurrence is
+// accepted by the page but changes no state, as if the server lost the
+// request. Only known action types can be named; anything else means off.
+const DROPPABLE = [
+  "open_message", "archive_message", "delete_message", "spam_message",
+  "mark_unread", "send_message", "dismiss_popup", "dismiss_surprise",
+  "close_late_bar",
+];
+
+function dropFirstFrom(options) {
+  const v = options.drop_first;
+  return typeof v === "string" && DROPPABLE.includes(v) ? v : null;
+}
+
+// The drop_first option: the first action of the named type is answered as a
+// success — state-held dialogs close, no error shows — but no data changes.
+// The log entry carries dropped: 1 so tests can see it; the view never does.
+// Second and later actions of that type work normally. Dismissals only log
+// when there is something to dismiss, so with nothing up the action is a
+// no-op on success too and is not dropped either.
+function dropResult(state, action) {
+  if (state.dropFirst == null || action.type !== state.dropFirst) return null;
+  if (state.log.some((e) => e && e.type === action.type && e.dropped === 1)) return null;
+  if (action.type === "dismiss_popup" && state.popup !== true) return null;
+  if (action.type === "dismiss_surprise" && state.surprise == null) return null;
+  if (action.type === "close_late_bar" && !(state.lateBar >= 1)) return null;
+  const patch =
+    action.type === "dismiss_popup" ? { popup: false }
+    : action.type === "dismiss_surprise" ? { surprise: null }
+    : {};
+  return { ...state, ...patch, log: [...state.log, { ...action, dropped: 1 }] };
+}
+
+// The late_bar option slides a bar into the top of the content area after each
+// of the first N view changes, so a click aimed at a row can land on the wrong
+// one. The timing rules live here as pure logic: the page supplies the real
+// timers, tests supply fake ones, and this module never waits on a clock.
+export const LATE_BAR_DELAY_MS = 1100; // the bar appears this long after the view was drawn
+
+function lateBarFrom(options) {
+  const n = options.late_bar;
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+}
+
+/**
+ * Watches the views a page draws. Call viewChanged(limit, onShow) right after
+ * every drawn view: the first `limit` changes each schedule one bar, and
+ * onShow fires LATE_BAR_DELAY_MS later unless another view change comes first,
+ * which cancels the pending bar without counting it. `limit` is the late_bar
+ * option; 0 (off) never schedules anything. setTimer/clearTimer play the role
+ * of setTimeout/clearTimeout.
+ */
+export function createLateBarTracker(setTimer, clearTimer) {
+  let seen = 0;
+  let timer = null;
+  return {
+    viewChanged(limit, onShow) {
+      if (timer !== null) {
+        clearTimer(timer);
+        seen -= 1; // that bar never appeared, so the next view gets one
+      }
+      timer = null;
+      if (!(Number.isInteger(limit) && limit >= 1) || seen >= limit) return false;
+      seen += 1;
+      timer = setTimer(() => {
+        timer = null;
+        onShow();
+      }, LATE_BAR_DELAY_MS);
+      return true;
+    },
+  };
+}
+
 // extraMessages come from scenario options and are untrusted: coerce every
 // entry into a well-formed message instead of throwing.
 function normalizeExtra(entry, index) {
@@ -123,6 +196,9 @@ export function initialState(options) {
     layout: opts.layout === "alt" ? "alt" : "default",
     surpriseAt: surpriseAtFrom(opts),
     surprise: null,
+    lateBar: lateBarFrom(opts),
+    barsShown: 0,
+    dropFirst: dropFirstFrom(opts),
   };
 }
 
@@ -185,6 +261,10 @@ function apply(state, action) {
       return state.popup ? commit(state, action, { popup: false }) : state;
     case "dismiss_surprise":
       return state.surprise ? commit(state, action, { surprise: null }) : state;
+    case "close_late_bar":
+      // Closing the bar is a user click, so it goes into the log; the bar
+      // itself is page-side, so no other field changes.
+      return state.lateBar >= 1 ? commit(state, action, {}) : state;
     default:
       return state;
   }
@@ -192,6 +272,14 @@ function apply(state, action) {
 
 export function reduce(state, action) {
   if (!state || typeof state !== "object" || !action || typeof action !== "object") return state;
+  // A late bar appearance is not a user action: it is counted in barsShown and
+  // nothing else changes. It never enters the log, so the surprise option and
+  // any other counter of user actions stay exact.
+  if (action.type === "late_bar_shown") {
+    return { ...state, barsShown: (state.barsShown ?? 0) + 1 };
+  }
+  const dropped = dropResult(state, action);
+  if (dropped) return withSurprise(dropped);
   return withSurprise(apply(state, action));
 }
 
@@ -211,5 +299,13 @@ export function view(state) {
     slow: state.slow,
     layout: state.layout,
     surprise: state.surprise ? { ...state.surprise } : null,
+    lateBar: state.lateBar,
+    barsShown: state.barsShown,
   };
+}
+
+/** Whether the page shows search results: only a folder view does. An opened message always wins over the
+ *  text in the search box, so a click on a result opens it and Back returns to the results. */
+export function showsSearchResults(route, query) {
+  return route.kind === "folder" && query.trim() !== "";
 }

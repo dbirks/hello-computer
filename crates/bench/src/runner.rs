@@ -9,11 +9,12 @@ use std::{
 };
 
 use agent_types::{
-    ChatModel, DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus, TraceEvent,
-    config::{Config, EnginePolicy},
+    ChatModel, Decider, DesktopBackend, Recorder, SessionCommand, SessionEvent, SessionStatus,
+    TraceEvent,
+    config::{Config, DeciderKind, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use core_engine::{DirectPolicy, Engine, Policy, SplitConfig, SplitPolicy};
+use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use os_backend::x11::X11Backend;
@@ -38,7 +39,7 @@ pub struct RunOptions {
     pub label: String,
     pub out: Option<PathBuf>,
     pub config_path: Option<PathBuf>,
-    /// `--policy` override: "direct" or "split", else the config decides.
+    /// `--policy` override: any engine.policy name, else the config decides.
     pub policy: Option<String>,
     pub hide_details: bool,
 }
@@ -47,6 +48,11 @@ pub struct RunOptions {
 pub struct RunOutcome {
     pub result: RunResult,
     pub infra: bool,
+}
+
+#[derive(Clone, Copy)]
+struct PolicyRequest {
+    kind: EnginePolicy,
 }
 
 /// How the engine task ended: normally, panicked, or past the time limit.
@@ -60,7 +66,7 @@ async fn attempt(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
-    policy: EnginePolicy,
+    policy: PolicyRequest,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
@@ -72,10 +78,16 @@ async fn attempt(
     let backend: Arc<dyn DesktopBackend> = Arc::new(
         X11Backend::connect(None).map_err(|error| anyhow!("could not connect to X11: {error}"))?,
     );
-    sandbox
-        .open_tab(&scenario.app)
-        .await
-        .context("could not open the app tab")?;
+    // A desktop task drives the real programs in the sandbox, not a web
+    // page: no Chromium tab is opened. The desktop reset already raised the
+    // file manager above the browser window, and the next web task's reset
+    // raises the browser again.
+    if scenario.app != "desktop" {
+        sandbox
+            .open_tab(&scenario.app)
+            .await
+            .context("could not open the app tab")?;
+    }
     wait_screen_stable(backend.as_ref()).await;
 
     let recorder = Arc::new(
@@ -89,16 +101,22 @@ async fn attempt(
     if let Some(max_ticks) = scenario.max_ticks {
         engine_config.max_ticks = max_ticks;
     }
+    // The engine reads its planner effort from the config's normal effort.
+    engine_config.effort = config.planner.effort;
     let gate = RecorderGate {
         inner: Arc::clone(&recorder),
         save_frames,
     };
+    // The recipient look is optional: it asks only when the check is on
+    // and the config names a decider.
+    let recipient_decider = recipient_look_decider(config, Arc::clone(&planner))?;
     let mut engine = Engine::new(
         Arc::clone(&backend),
-        build_policy(policy, &planner, config)?,
+        build_policy(policy.kind, &planner, config)?,
         Arc::new(gate),
         engine_config,
-    );
+    )
+    .with_recipient_decider(recipient_decider);
 
     let (commands_tx, mut commands_rx) = mpsc::channel::<SessionCommand>(16);
     let (events, _) = broadcast::channel::<SessionEvent>(256);
@@ -210,6 +228,14 @@ async fn attempt(
         .await
         .context("could not read the mock state")?;
     let (checks_ok, failed_checks) = evaluate_all(&state, &scenario.checks);
+    if save_frames {
+        // The app's own final state holds its log of clicks, so a click on
+        // the wrong thing can be counted later. Hidden sets keep nothing.
+        let path = recorder.run_dir().join("final_state.json");
+        if let Err(error) = fs::write(&path, state.to_string()) {
+            tracing::warn!(path = %path.display(), %error, "could not save the final state");
+        }
+    }
     let status_name = status_name(&status);
     let status_ok = match scenario.expect {
         ExpectedStatus::Done => status_name == "done",
@@ -253,7 +279,18 @@ async fn attempt(
             duration_ms: summary.duration_ms,
             ticks: summary.ticks,
             planner_calls: summary.planner_calls,
-            escalations: summary.escalations.values().sum(),
+            // The aim records (`aim_moved`, `aim_kept`) trace where the
+            // point of an action came from; the recipient look records ask
+            // the decider about one screen; the picture records say that
+            // old pictures were replaced by text. None of them are
+            // escalations to the planner, so the score keeps them out (see
+            // `counts_towards_score`).
+            escalations: summary
+                .escalations
+                .iter()
+                .filter(|(reason, _)| counts_towards_score(reason))
+                .map(|(_, count)| *count)
+                .sum(),
             // Checked above: a run with decider errors never reaches here.
             decider_errors: 0,
             repeated_mistakes: summary.repeated_mistakes,
@@ -270,20 +307,27 @@ async fn attempt(
     })
 }
 
-/// Builds a fresh policy for one attempt. SplitPolicy keeps plan state
-/// between ticks, so every attempt, and every retry, gets its own.
+/// Builds a fresh policy for one attempt. Most policies keep state between
+/// ticks, so every attempt, and every retry, gets its own.
 fn build_policy(
     policy: EnginePolicy,
     planner: &Arc<dyn ChatModel>,
     config: &Config,
 ) -> Result<Box<dyn Policy>> {
     match policy {
-        EnginePolicy::Direct => Ok(Box::new(DirectPolicy::new(Arc::clone(planner)))),
+        EnginePolicy::Direct => {
+            // The aim check is optional: without a decider it builds, off.
+            let aim = aim_decider(config, Arc::clone(planner))?;
+            Ok(Box::new(
+                DirectPolicy::new(Arc::clone(planner))
+                    .with_refuse_repeats(config.engine.refuse_repeats)
+                    .with_valen_aim(aim, config.engine.valen_aim)
+                    .with_type_at_cursor(config.engine.type_at_cursor)
+                    .with_one_step_typing(config.engine.one_step_typing),
+            ))
+        }
+        EnginePolicy::Growing => Ok(Box::new(growing_policy(planner, config)?)),
         EnginePolicy::Split => {
-            // The decider choice lives in model-clients, so `agent run` and
-            // `agent serve` build it the same way. run_command refuses split
-            // without a decider before any scenario runs; the shared builder
-            // repeats the check so a split run can never start without one.
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
             Ok(Box::new(SplitPolicy::new(
@@ -293,6 +337,60 @@ fn build_policy(
             )))
         }
     }
+}
+
+/// The growing policy one run uses: the aim check optional, every growing
+/// option wired from the config.
+fn growing_policy(planner: &Arc<dyn ChatModel>, config: &Config) -> Result<GrowingPolicy> {
+    // The aim check is optional: without a decider it builds, off.
+    let aim = aim_decider(config, Arc::clone(planner))?;
+    Ok(
+        GrowingPolicy::new(Arc::clone(planner), config.engine.max_images)
+            .with_keep_images(config.engine.keep_images)
+            .with_type_at_cursor(config.engine.type_at_cursor)
+            .with_one_step_typing(config.engine.one_step_typing)
+            .with_retry_lost_click(config.engine.retry_lost_click)
+            .with_valen_aim(aim, config.engine.valen_aim),
+    )
+}
+
+/// The decider the direct and growing policies aim with when
+/// `[engine] valen_aim` is on and the config gives it one; `None`
+/// otherwise, which keeps the aim off.
+fn aim_decider(config: &Config, planner: Arc<dyn ChatModel>) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.valen_aim || config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    Ok(Some(decider_from_config(config, planner).map_err(
+        |error| anyhow!("could not build the decider client: {error}"),
+    )?))
+}
+
+/// The decider the recipient look asks when `[engine] check_recipient`
+/// is on and the config gives it one; `None` otherwise, which keeps
+/// every Enter and Tab as today.
+fn recipient_look_decider(
+    config: &Config,
+    planner: Arc<dyn ChatModel>,
+) -> Result<Option<Arc<dyn Decider>>> {
+    if !config.engine.check_recipient || config.decider.kind == DeciderKind::Off {
+        return Ok(None);
+    }
+    Ok(Some(decider_from_config(config, planner).map_err(
+        |error| anyhow!("could not build the decider client: {error}"),
+    )?))
+}
+
+/// Whether an escalation reason counts towards the score. The aim
+/// records trace where the point of an action came from; the recipient
+/// look records ask the decider about one screen; the picture records say
+/// that old pictures were replaced by text. None of them are escalations
+/// to the planner, so the score keeps them out; a real refusal, like
+/// `bare_recipient`, counts.
+fn counts_towards_score(reason: &str) -> bool {
+    !core_engine::is_aim_reason(reason)
+        && !core_engine::recipient::is_recipient_look_reason(reason)
+        && !core_engine::growing::is_pictures_removed_reason(reason)
 }
 
 /// Wraps the recorder so holdout runs can skip saving frames.
@@ -532,7 +630,7 @@ async fn attempt_with_retry(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
-    policy: EnginePolicy,
+    policy: PolicyRequest,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
@@ -665,13 +763,21 @@ fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
     line
 }
 
+/// Whether a policy asks the decision model, so that it must be healthy.
+pub(crate) fn needs_decider(policy: EnginePolicy) -> bool {
+    matches!(policy, EnginePolicy::Split)
+}
+
 /// The policy a run uses: the `--policy` flag when given, else the config.
 fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<EnginePolicy> {
     match flag {
         None => Ok(from_config),
         Some("direct") => Ok(EnginePolicy::Direct),
         Some("split") => Ok(EnginePolicy::Split),
-        Some(other) => bail!("unknown policy {other:?}; expected \"direct\" or \"split\""),
+        Some("growing") => Ok(EnginePolicy::Growing),
+        Some(other) => {
+            bail!("unknown policy {other:?}; expected direct, split or growing")
+        }
     }
 }
 
@@ -717,7 +823,8 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // that is down must stop the run before any scenario does. The probe
     // details name the failing rows; keys and URLs are redacted by the model
     // clients before they ever get here.
-    if policy == EnginePolicy::Split {
+    let decider_run = needs_decider(policy);
+    if decider_run {
         crate::health::ensure_decider(&config).await?;
     }
 
@@ -761,7 +868,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     // the checker talks to the live planner (and the decider on split).
     let model_health = crate::health::ModelHealth {
         config: config.clone(),
-        split: policy == EnginePolicy::Split,
+        split: decider_run,
     };
     let mut breaker = crate::health::InfraBreaker::new(
         crate::health::HealthGate::default(),
@@ -780,7 +887,9 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
                 &sandbox,
                 scenario,
                 &config,
-                policy,
+                PolicyRequest {
+                    kind: policy,
+                },
                 &runs_dir,
                 save_frames,
                 repeat,
@@ -830,7 +939,7 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
 
     // The totals count the system prompt of the policy that actually ran.
     let system_prompt = match policy {
-        EnginePolicy::Direct => core_engine::direct::SYSTEM_PROMPT,
+        EnginePolicy::Direct | EnginePolicy::Growing => core_engine::direct::SYSTEM_PROMPT,
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();

@@ -3,7 +3,7 @@
 use agent_types::{Action, Effort, Frame, ModelError, NormPoint, Recorder, WindowInfo};
 use async_trait::async_trait;
 
-use crate::ledger::Ledger;
+use crate::{ledger::Ledger, safety};
 
 /// The previous action and the amount of the screen it changed.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,7 +26,7 @@ impl LastAction {
 
 /// Everything a policy needs for one decision. The references deliberately do
 /// not include a clock or a run identifier: those would break prompt prefixes.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StepContext<'a> {
     pub goal: &'a str,
     pub ledger: &'a Ledger,
@@ -79,6 +79,24 @@ pub trait Policy: Send {
     ) -> Result<Step, ModelError>;
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError>;
+
+    /// The engine returned a step but did not carry it out: the
+    /// confirmation skipped it, or the last look before acting found the
+    /// screen had moved. A policy that moved its own state when it proposed
+    /// the step can go back here; the turn starts over with a fresh
+    /// picture. The default does nothing.
+    fn action_not_run(&mut self) {}
+
+    /// The engine refused the step it returned: the recipient check
+    /// refused a send on a bare recipient, or the user said no to the
+    /// confirmation. Unlike a look-again skip the step is spent: the
+    /// policy must not propose it again, and the planner takes the next
+    /// turn. The default treats a refusal as a step that did not run, so
+    /// a policy that only overrides [`Policy::action_not_run`] still
+    /// hears about it.
+    fn action_refused(&mut self) {
+        self.action_not_run();
+    }
 }
 
 /// A short human-readable action name for prompts, banners and ledger lines.
@@ -117,9 +135,13 @@ pub fn action_point(action: &Action) -> Option<NormPoint> {
 
 /// The question asked before a risky action runs. A risky fill shows the
 /// text it would type: the user confirms the whole action, click and all,
-/// before anything happens.
+/// before anything happens. The developer-tools guard of [`safety::is_devtools`]
+/// asks its own fixed question instead, whatever the target is called.
 #[must_use]
 pub fn confirm_question(action: &Action, target: &str) -> String {
+    if safety::is_devtools(action, target) {
+        return safety::DEVTOOLS_CONFIRM_QUESTION.to_owned();
+    }
     match action {
         Action::Fill {
             text,
@@ -173,7 +195,10 @@ const TYPED_TEXT_LIMIT: usize = 80;
 pub fn action_phrase(action: &Action, target: &str) -> String {
     match action {
         Action::Type { text } => {
-            format!("typed \"{}\" in \"{target}\"", clip_typed_text(text))
+            // Action::Type is typing without a target: there is no click point
+            // and no field to name, the text goes where the cursor is. The
+            // ledger line and the planner's "Last action" line both say that.
+            format!("typed \"{}\" at the cursor", clip_typed_text(text))
         }
         Action::Fill {
             text,
@@ -235,7 +260,7 @@ fn clip_typed_text(text: &str) -> String {
 /// The fraction at or above which the "Last action" line reports the screen
 /// as changed. Kept at the engine's old 0.001: the wording change must not
 /// also change what the policies consider a change.
-const LAST_ACTION_CHANGED_FRACTION: f64 = 0.001;
+pub(crate) const LAST_ACTION_CHANGED_FRACTION: f64 = 0.001;
 
 /// Whether the last action changed the screen enough to count as a change.
 /// Shared so the wording and the split policy's follow-up gate cannot
@@ -382,13 +407,15 @@ mod tests {
     }
 
     #[test]
-    fn typed_text_names_the_text_and_the_target() {
+    fn typed_text_names_the_text_and_says_at_the_cursor() {
+        // Action::Type is typing without a target: the line names the text
+        // and says it went at the cursor, never a field.
         let action = Action::Type {
             text: "Tin Travel Candle".into(),
         };
         assert_eq!(
             action_phrase(&action, "Search products field"),
-            "typed \"Tin Travel Candle\" in \"Search products field\""
+            "typed \"Tin Travel Candle\" at the cursor"
         );
     }
 
@@ -448,7 +475,7 @@ mod tests {
         let action = Action::Type { text: text.clone() };
         let phrase = action_phrase(&action, "field");
         assert!(phrase.contains(&"a".repeat(80)));
-        assert!(phrase.ends_with("…\" in \"field\""));
+        assert!(phrase.ends_with("…\" at the cursor"));
         // Exactly 80 characters fit without an ellipsis.
         let exact = Action::Type {
             text: "b".repeat(80),
@@ -464,7 +491,7 @@ mod tests {
         };
         assert_eq!(
             action_phrase(&action, "field"),
-            "typed \"line one\\nline two\" in \"field\""
+            "typed \"line one\\nline two\" at the cursor"
         );
     }
 
@@ -583,6 +610,65 @@ mod tests {
     }
 
     #[test]
+    fn the_developer_tools_cases_ask_the_fixed_question() {
+        for combo in ["f12", "ctrl+shift+i", "ctrl+shift+j"] {
+            let press = Action::Press {
+                combo: combo.parse().unwrap(),
+            };
+            assert_eq!(
+                confirm_question(&press, "browser window"),
+                safety::DEVTOOLS_CONFIRM_QUESTION,
+                "{combo}"
+            );
+        }
+        let click = Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: agent_types::MouseButton::Left,
+            count: 1,
+        };
+        assert_eq!(
+            confirm_question(&click, "Developer Tools"),
+            safety::DEVTOOLS_CONFIRM_QUESTION
+        );
+        assert_eq!(
+            confirm_question(&click, "Inspect Element"),
+            safety::DEVTOOLS_CONFIRM_QUESTION
+        );
+        // The question is the fixed wording, word for word.
+        assert_eq!(
+            safety::DEVTOOLS_CONFIRM_QUESTION,
+            "Use the browser's developer tools? They can read and change everything on the page."
+        );
+    }
+
+    #[test]
+    fn ordinary_risky_actions_keep_their_old_questions() {
+        let click = Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: agent_types::MouseButton::Left,
+            count: 1,
+        };
+        // "Console" in a game shop is not a developer-tools case.
+        assert_eq!(
+            confirm_question(&click, "Console table"),
+            "Confirm click \"Console table\"?"
+        );
+        assert_eq!(
+            confirm_question(&click, "Send button"),
+            "Confirm click \"Send button\"?"
+        );
+        let press = Action::Press {
+            combo: "ctrl+c".parse().unwrap(),
+        };
+        // ctrl+c is not a developer-tools combo; with a safe target it is
+        // not risky at all, and the generic wording stays as it was.
+        assert_eq!(
+            confirm_question(&press, "Copy button"),
+            "Confirm key \"Copy button\"?"
+        );
+    }
+
+    #[test]
     fn last_action_line_is_shared_and_keeps_the_fraction() {
         assert_eq!(
             last_action_line(None),
@@ -597,7 +683,7 @@ mod tests {
         );
         assert_eq!(
             last_action_line(Some(&last)),
-            "Last action: typed \"hello\" in \"field\". Screen changed: yes (0.002)."
+            "Last action: typed \"hello\" at the cursor. Screen changed: yes (0.002)."
         );
         let tiny = LastAction::new(
             Action::Press {

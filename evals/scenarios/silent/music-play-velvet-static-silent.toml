@@ -1,0 +1,31 @@
+# The known task music-play-velvet-static, made silent: the first "play-track" action is accepted by the
+# page as a success but changes no state. The retry in the solution makes it land.
+# Skill: the hover-only play button on a track row, starting playback from the library.
+id = "music-play-velvet-static-silent"
+app = "music"
+goal = "Put on some music — play Velvet Static by Glass Coyote"
+max_ticks = 15
+confirm = "approve"
+options = { drop_first = "play-track" }
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t1"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The queue and the likes were left alone.
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2

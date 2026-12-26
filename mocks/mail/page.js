@@ -3,6 +3,7 @@
 // message is open) lives in location.hash so Back works. Search text, hover,
 // checkboxes and the compose window stay page-only.
 
+import { createLateBarTracker, showsSearchResults } from "./app.mjs";
 import { initCompose, openCompose, closeCompose } from "./compose.js";
 import { confirmDialog, whatNewDialog, toast } from "./dialogs.js";
 import { FOLDER_NAMES, esc, formatDate } from "./format.js";
@@ -13,6 +14,81 @@ let search = "";
 let lastFolder = "inbox";
 let slowTimer = null; // pending render of the slow demo option
 const checked = new Set(); // message ids whose row checkbox is ticked (page-only)
+
+// --- late_bar demo option ----------------------------------------------------
+// After each of the first N view changes a 72 px bar slides in at the top of
+// the content area and pushes the list down, so a click aimed at a row can
+// land on the wrong one. The timing rules come from the pure tracker in
+// app.mjs; the page owns the DOM, the real timers and the POST that counts
+// each appearance in the server's barsShown.
+const LATE_BAR_TEXT = "Scheduled maintenance tonight at 23:00.";
+const lateBarTracker = createLateBarTracker(setTimeout, clearTimeout);
+let lateBarRouteKey = null; // the view the current bar belongs to (null: none seen)
+let lateBarUp = false; // the bar is in the DOM for the current view
+
+function lateBarElement() {
+  const bar = document.createElement("div");
+  bar.className = "late-bar";
+  bar.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.className = "late-bar-text";
+  text.textContent = LATE_BAR_TEXT;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "late-bar-close";
+  close.textContent = "x";
+  close.setAttribute("aria-label", "Close notice");
+  close.setAttribute("data-label", "Close notice button");
+  close.addEventListener("click", closeLateBar);
+  bar.append(text, close);
+  return bar;
+}
+
+function removeLateBarElement() {
+  viewEl.querySelector(".late-bar")?.remove();
+}
+
+// Called right after every drawn view. A new view cancels a pending bar and
+// removes a shown one; a re-render of the same view (an action, a search)
+// keeps the shown bar, which the innerHTML assignment just wiped.
+function handleLateBar(r) {
+  const key = `${r.kind}/${r.id ?? r.folder ?? ""}`;
+  if (key === lateBarRouteKey) {
+    if (lateBarUp && !viewEl.querySelector(".late-bar")) viewEl.prepend(lateBarElement());
+    return;
+  }
+  lateBarRouteKey = key;
+  removeLateBarElement();
+  lateBarUp = false;
+  lateBarTracker.viewChanged(Number(state.lateBar) || 0, showLateBar);
+}
+
+function showLateBar() {
+  if (!state || lateBarUp) return;
+  lateBarUp = true;
+  viewEl.prepend(lateBarElement());
+  // The appearance is logged as an action; the server counts it in barsShown
+  // and changes nothing else, so there is no re-render here.
+  api("POST", "api/action", { type: "late_bar_shown" })
+    .then((fresh) => {
+      state = fresh;
+    })
+    .catch(() => {});
+}
+
+function closeLateBar() {
+  if (!lateBarUp) return;
+  lateBarUp = false;
+  removeLateBarElement(); // the content moves back up
+  // Closing is a user action, so the server logs it; nothing else changes.
+  api("POST", "api/action", { type: "close_late_bar" })
+    .then((fresh) => {
+      state = fresh;
+    })
+    .catch(() => {});
+}
+
+// ---------------------------------------------------------------------------
 
 const $ = (id) => document.getElementById(id);
 const viewEl = $("view");
@@ -50,8 +126,8 @@ function render() {
   renderFolders();
   const r = route();
   const query = search.trim();
-  if (query) {
-    if (r.kind === "folder") lastFolder = r.folder;
+  if (showsSearchResults(r, query)) {
+    lastFolder = r.folder;
     viewEl.innerHTML = listHtml(state, null, query, checked);
   } else if (r.kind === "message") {
     const m = state.messages.find((x) => x.id === r.id);
@@ -65,6 +141,7 @@ function render() {
     lastFolder = r.folder;
     viewEl.innerHTML = listHtml(state, r.folder, null, checked);
   }
+  handleLateBar(r);
   viewEl.scrollTop = scrollTop;
   renderSurprise();
 }
@@ -212,6 +289,15 @@ async function onViewClick(e) {
 function init() {
   $("search-input").addEventListener("input", (e) => {
     search = e.target.value;
+    // Typing in the search box leaves an opened message and shows the results.
+    if (route().kind !== "folder") location.hash = `#/${lastFolder}`;
+    else render();
+  });
+  // A click on a folder ends the search, also when that folder is already open.
+  $("folders").addEventListener("click", (e) => {
+    if (!e.target.closest("[data-folder]") || search === "") return;
+    search = "";
+    $("search-input").value = "";
     render();
   });
   $("compose-button").addEventListener("click", () => openCompose(null));

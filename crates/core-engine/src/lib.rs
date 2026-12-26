@@ -1,15 +1,22 @@
 //! See docs/ARCHITECTURE.md.
 
+mod aim;
+/// The repeat memory of `DirectPolicy`; see the module for the rules.
+pub(crate) mod circles;
 pub mod direct;
 pub mod engine;
+pub mod growing;
 pub mod ledger;
 pub mod policy;
+pub mod recipient;
 pub mod safety;
 pub mod screen_diff;
 pub mod split;
 
+pub use aim::is_aim_reason;
 pub use direct::DirectPolicy;
 pub use engine::{Engine, EngineConfig};
+pub use growing::GrowingPolicy;
 pub use ledger::Ledger;
 pub use policy::{LastAction, Policy, Step, StepContext};
 pub use split::{SplitConfig, SplitPolicy};

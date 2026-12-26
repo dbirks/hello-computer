@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use agent_types::{Effort, ModelError, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent};
+use agent_types::{ModelError, SessionCommand, SessionStatus, TakeoverEvent, TraceEvent};
 use tokio::sync::{broadcast, mpsc};
 
 use super::{
@@ -18,6 +18,12 @@ use super::{
     },
 };
 use crate::policy::StepContext;
+
+/// How many turns in a row may end with two unreadable model answers
+/// before the run gives up with the failure message of today. A single
+/// readable answer resets the count, so only a model that stays
+/// unreadable turn after turn ends the run.
+const BAD_TURN_LIMIT: u32 = 3;
 
 impl Engine {
     pub(super) async fn policy_step(
@@ -111,8 +117,13 @@ impl Engine {
                     result = model.as_mut() => {
                         match result {
                             Ok(step) => {
-                                // High effort is a one-step escalation, not a new default.
-                                state.effort = Effort::Low;
+                                // A raised effort is a one-step escalation, not a new
+                                // default: the request goes back to the run's normal
+                                // effort.
+                                state.effort = self.config.effort;
+                                // A readable answer breaks any streak of turns
+                                // that ended with two unreadable ones.
+                                state.bad_turns = 0;
                                 return PolicyOutcome::Step(step);
                             }
                             Err(error) => {
@@ -129,6 +140,23 @@ impl Engine {
                                     }
                                     retries += 1;
                                     continue 'call;
+                                }
+                                // The second answer of this turn. An unreadable
+                                // one does not end the run on its own: the
+                                // turn is counted, the ledger says the model
+                                // failed twice, and the next turn starts with
+                                // a fresh picture. Any other error, and the
+                                // streak limit, fail the run as before.
+                                if matches!(&error, ModelError::BadResponse(_))
+                                    && state.bad_turns + 1 < BAD_TURN_LIMIT
+                                {
+                                    let line = format!(
+                                        "MISTAKE: model response failed twice: {error}. Choose a different action."
+                                    );
+                                    push_ledger(state, line, io);
+                                    state.tick = state.tick.saturating_add(1);
+                                    state.bad_turns += 1;
+                                    return PolicyOutcome::NoAction;
                                 }
                                 return PolicyOutcome::Failed(format!(
                                     "model failed after one retry: {error}"
