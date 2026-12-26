@@ -2,8 +2,8 @@
 //! bare name does not run until the planner has had its turns.
 //!
 //! The state machine is pure and lives in the engine, so it covers every
-//! policy. It runs only when `[engine] check_recipient = true` (default
-//! off), which the `ENGINE_CHECK_RECIPIENT` environment variable can
+//! policy. It runs only when `[engine] check_recipient = true` (the
+//! default), which the `ENGINE_CHECK_RECIPIENT` environment variable can
 //! override. A person's name never appears here: the recipient text is
 //! the agent's own, read off the field at run time.
 //!

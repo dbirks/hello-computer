@@ -73,11 +73,17 @@ pub trait Policy: Send {
 }
 ```
 
-- **`direct` is the default policy** (`DECISIONS.md` section 17, `[engine] policy` in `config.example.toml`). `DirectPolicy` makes one planner call per step.
-- `SplitPolicy` uses a planner plus a `Decider` (`[decider] kind` must be `chat` or `valen`; the default `off` only works with `direct`). The planner answers with a first action plus follow-up steps. The decider checks each follow-up one by one against a fresh screenshot and answers `Go`, `Alternative` or `Stop`. The planner call streams: the first action runs as soon as it is ready, while the rest of the answer is still arriving, and the follow-ups are resolved on the next step.
-- **Prompt order never changes:** system prompt, then goal and ledger, then the volatile tail (turn line, window, last action), then the screenshot. Nothing before the tail may contain a time, run ID or tick number. Only the newest screenshot is sent.
+- **`growing` is the default policy** (`[engine] policy` in `config.example.toml`, measured in `DECISIONS.md` sections 98 to 113). `GrowingPolicy` makes one planner call per step and keeps the conversation: its own earlier answers and up to `max_images` (40) screenshots. The start of the request never changes, so the model server can reuse about 94% of it. When the pictures are used up, the conversation starts afresh from the goal and the ledger.
+- `DirectPolicy` also makes one planner call per step, but sends only the goal, the ledger and the newest screenshot. It reads about seven times fewer tokens and is better when clicks get lost, and worse on long tasks and changes of mind.
+- `SplitPolicy` uses a planner plus a `Decider` (`[decider] kind` must be `chat` or `valen`; the default `off` only works with `direct` and `growing`). The planner answers with a first action plus follow-up steps. The decider checks each follow-up one by one against a fresh screenshot and answers `Go`, `Alternative` or `Stop`. The planner call streams: the first action runs as soon as it is ready, while the rest of the answer is still arriving, and the follow-ups are resolved on the next step.
+- **Prompt order never changes:** system prompt, then goal and ledger, then the volatile tail (turn line, window, last action), then the screenshot. Nothing before the tail may contain a time, run ID or tick number.
 - The **ledger** is append-only text. It is compacted only past `ledger_compact_threshold`.
 - `Correct` adds a `UserUpdate:` line to the ledger. The `Goal:` line is never rewritten. The next decision notices the new line and makes one extra planner call that restates the goal in light of the correction (`engine/goal_now.rs`). The prompt then shows the restated goal under `Goal now:` until the next correction. One `GoalRestated` trace event is recorded. A restatement that fails leaves the goal alone.
+- **Four checks sit between a decision and its action,** all on by default:
+  - `look_again`: one fresh picture right before a click. If the screen has moved, the click is skipped and the policy decides again.
+  - `check_recipient`: a mail does not go to a bare name. With a `[decider]` configured, the engine asks it whether a contact list is open before Enter or Tab is pressed on a name (`engine/recipient_look.rs`).
+  - `is_risky` in `safety.rs`: words such as "send" or "delete", and the keys that open the browser's developer tools, always need the user's yes, whatever the planner says.
+  - `type_at_cursor` types without clicking first, so a selection or a cursor position is not lost.
 - A risky step pauses for `Confirm`. Rejecting it adds a ledger line and the run goes on, unless the same action and target is refused again; that ends the run with `NeedsUser`.
 
 ## One turn of the engine
