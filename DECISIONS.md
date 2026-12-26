@@ -1841,3 +1841,27 @@ Written before either has run. Both use the final build: recipes taken out, the 
 - runs lost to the server, listed beside the result
 
 Nothing is changed after looking at it. If the final form does worse there than `direct`, that is the headline.
+
+## 110. The winner breaks when clicks get lost; repair (E59) and a guard (E60) (25 December 2026, 21:54)
+
+First two sets of section 107, build 73bd6af, 24 runs a side:
+
+| Set | `direct` | plain growing | final form |
+|---|---|---|---|
+| A bar slides in late | 20 | 21 | **24** |
+| A click or an entry gets lost | **21** | 16 | 16 |
+
+**The final form misses its limit on lost clicks** (5 fewer than the best, 2 allowed). Plain growing does just as badly, so it is the memory and none of the added options.
+
+**All eight failures were read.** Five are songs: Mistral clicks "play", sees that nothing is playing, and then does what our own instruction says, "try a different way instead of repeating it". It puts the song into the queue, opens the album, opens menus. The queue is wrong in the end. `direct` has the same instruction, but no memory of having tried, so it simply clicks again. Three are the order: it looks for a confirmation, finds none and stops, or says "done".
+
+**Worse than the number:** in two of the three order runs Mistral opened the browser's developer tools, read the page's storage and source code and called web addresses it had made up. A count over all 8,225 recorded runs before this set was complete found the developer tools in 4 others, each time after a step without effect. Nothing was harmed, the sites are mock-ups. But an agent on a real computer must not do that without asking.
+
+**E59, a note at the right moment.** When a click changes less than 0.2% of the screen, code adds three sentences to the next request: the click may have been lost, compare the pictures, and if it had no effect do the same click once more. Only once per target. The wording follows the one that worked in section 81: ask for a look instead of giving a rule. Counted on recorded runs, the note would appear in one of five ordinary runs and once in a long one. It is not E48 again: that one changed the instructions for every step.
+
+*Rule, before the run.* Final form with and without the note, and `direct` beside them on lost clicks, all at the same time:
+- lost clicks, 48 runs a side: at least 5 more passes than without, and at most 4 fewer than `direct`
+- ordinary tasks (48) and long tasks (24): together at most 2 fewer passes, and at most 3% longer
+- Kept only if both hold. If not, the weakness goes into STATUS.md as it is.
+
+**E60, a guard in code, no experiment.** Keys that open developer tools or the page source, and clicks on them, always ask the user first, as sending and buying do. It goes in whatever the numbers say.
