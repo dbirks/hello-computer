@@ -1793,3 +1793,32 @@ Written before the first run. It replaces the table of section 80, which was mea
 **If it does not hold in a set:** read at least five failures, name the option to blame, and either repair it or take it out. After that the set runs again. Time is reported per set, without a limit.
 
 **Only for the head start:** also recipes of the wrong task (48 runs, at most 2 fewer than without a recipe and at most 10% longer).
+
+## 108. E57: the head start is reliable, but saves too little (25 December 2026, 21:12)
+
+Build 73bd6af, 114 runs a side at the same time, none lost. 25 tasks.
+
+| Side | Hard | Corrections | Long | Ordinary | Together | Mistral calls | Time |
+|---|---|---|---|---|---|---|---|
+| final form, no recipe | 24/24 | 18/18 | 19/24 | 48/48 | 109 | 1,947 | |
+| head start | 23/24 | 17/18 | 23/24 | 47/48 | **110** | 1,477 | **-9.7%** (other tasks -18 to -2%) |
+
+Siblings (recipe of a similar task): 24 of 24 on both sides, 3% *more* time.
+
+**Against the rule of section 105:** not fewer passes (met), long tasks not worse (met), **at least 15% less time: missed.** Not kept, and as fixed before the run there is no further repair. Recipes leave the version for `main`. The branch `exp/recipes` keeps this last form.
+
+**The answer to the main question, in one sentence:** a chain of fast Valen decisions can keep up with asking Mistral at every step and is about a tenth faster on tasks it has already solved once, which is less than the 15% we had asked for; faster forms passed fewer tasks.
+
+**Idea or build?** The four failures were read:
+- "Invoice to accounting" has no recipe, so the run was the same as without one. Out of turns.
+- "Hike note": Mistral archived a mail on its second turn and spent the rest looking for it.
+- "Long weekend": two songs not liked, "done" said too early by Mistral.
+- "Customs house": the article did not open, Mistral gave up and asked for the address.
+
+None of them is a fault of the recipe code. It does what it should: a recipe step takes 1.1 seconds, a Mistral step about 3.
+
+**Why so little is saved.** Only 30% of the steps come from the recipe, because it ends early: 62 times of 102 because Valen did not trust itself with the next step (not visible 40, not sure where 12, something in the way 10), 16 times because the user changed their mind. When looked at one by one, Mistral mostly went on to do exactly the step Valen had turned down, for example closing the newsletter window. **Valen is too careful, not wrong.** The estimate beforehand (18%) came from a day with a slower server; with calls of 3 instead of 4 seconds there is less to save.
+
+**Left open for later, not tested:** ask Valen a second time half a second later before giving up. The newsletter window slides in, and Valen may simply look too early. Anyone who picks up `exp/recipes` should start there.
+
+**A note on chance:** the form without recipes passed 22 of 24 long runs in the last set and 19 today. Nothing had changed in between except the recipe code. The 23 of the head start must be read with the same care.

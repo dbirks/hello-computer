@@ -8,7 +8,7 @@ hello-computer controls a Linux desktop from a goal in words, typed or spoken. I
 
 The question: can a chain of fast Valen decisions, run by code, beat asking Mistral at every step without passing fewer tasks?
 
-**So far: no.** The best agent asks Mistral at every step, remembers the conversation and uses Valen only for single checks. The chain that came closest repeats the saved steps of an earlier run while Valen finds and checks every target. It is faster, but it gets fewer tasks right. One last, simpler form of it is being tested (E57).
+**Not by enough.** The best agent asks Mistral at every step, remembers the conversation and uses Valen only for single checks. The best chain repeats the saved steps of an earlier run, with Valen finding and checking every target, and hands over to Mistral for good at the first doubt. It passes as many tasks (110 of 114 against 109) and is 10% faster on tasks it has solved before. We had asked for 15% before the run. Faster forms of the chain passed fewer tasks. It is kept on the branch `exp/recipes`.
 
 **Two full sets on 25 December**, 25 known tasks, all versions at the same time. Runs lost to the server are not counted.
 
@@ -20,7 +20,7 @@ The question: can a chain of fast Valen decisions, run by code, beat asking Mist
 | The same with saved steps and Valen (the chain) | 97 of 111 | 100 of 114 | 25% shorter again |
 
 - **The improvements hold.** Both sets agree. Most of the gain is on long tasks (25 to 60 steps): 22 of 24 against 18 in the second set. The time gain is less certain: for other tasks anything from 24% shorter to 3% longer is possible.
-- **The chain fails in two ways.** Saved steps can miss a click that left no trace on the screen, and then the same task fails every time. And once Mistral has helped, the code loses its place. Throwing away recipes that fail would repair the first, but then only 5% of the time is left.
+- **The chain in this table fails in two ways.** Saved steps can miss a click that left no trace on the screen, and once Mistral has helped, the code loses its place. The last form repairs both and is as reliable as Mistral alone, but slower than the one in the table: Valen is too careful and ends most recipes early, so only 30% of the steps come from them.
 - **An earlier claim was too good.** This page said the chain was 27% faster on known tasks. Some saved runs contained steps from after the user had changed their mind, which the agent could not have known. Without them it is about 10% on ordinary tasks, and that is within chance.
 - **Not known yet:** how the improved form does on tasks nobody tuned on. That comes last.
 - With nothing else on the server, or with slow pages and moved buttons, only the older forms have been measured so far.
