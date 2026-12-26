@@ -368,6 +368,7 @@ impl Policy for DirectPolicy {
             self.goal_state.goal_now(),
             &self.system_prompt,
             self.aim.enabled(),
+            None,
         );
         let response = self.planner_call(request, prompt, &ctx, recorder).await?;
         // The decision is made: these corrections will not trigger another
@@ -413,15 +414,22 @@ impl Policy for DirectPolicy {
 /// `system_prompt` is the instructions zone: the base [`SYSTEM_PROMPT`], or
 /// the type-at-cursor variant when that option is on. `aim` is whether the
 /// Valen aim check really runs, and picks the answer schema the request
-/// carries; see [`next_action_schema_with_aim`].
+/// carries; see [`next_action_schema_with_aim`]. `tail_note` is one extra
+/// line at the very end of the volatile tail, after the "Last action" line;
+/// `None` keeps the tail byte for byte as [`volatile_tail`] builds it.
 pub(crate) fn planner_request(
     ctx: &StepContext<'_>,
     goal_now: Option<&str>,
     system_prompt: &str,
     aim: bool,
+    tail_note: Option<&str>,
 ) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
-    let text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+    let mut text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+    if let Some(note) = tail_note {
+        text_b.push('\n');
+        text_b.push_str(note);
+    }
     let mut prompt = format!("{system_prompt}\n\n{text_a}");
     prompt.push_str("\n\n");
     prompt.push_str(&text_b);

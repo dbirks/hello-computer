@@ -243,6 +243,12 @@ pub struct EngineConfig {
     /// just to type in it. ENGINE_ONE_STEP_TYPING sets this too.
     /// On by default.
     pub one_step_typing: bool,
+    /// When true, the growing policy adds one line after the "Last action"
+    /// line when the last click changed the screen almost not at all: the
+    /// line says the click may have been lost and asks the planner to do
+    /// the same click once more. ENGINE_RETRY_LOST_CLICK sets this too.
+    /// Off by default; only the growing policy uses it.
+    pub retry_lost_click: bool,
     /// The effort every planner request starts with, and the effort the run
     /// returns to after a one-step escalation. The hosts set it from
     /// `[planner] effort`; the engine's own default is Low, so a default
@@ -267,6 +273,7 @@ impl Default for EngineConfig {
             valen_aim: false,
             type_at_cursor: true,
             one_step_typing: true,
+            retry_lost_click: false,
             effort: Effort::Low,
         }
     }
@@ -373,6 +380,12 @@ impl Config {
         if let Some(value) = get("ENGINE_ONE_STEP_TYPING") {
             self.engine.one_step_typing = value.parse().map_err(|_| ConfigError::Env {
                 name: "ENGINE_ONE_STEP_TYPING",
+                value,
+            })?;
+        }
+        if let Some(value) = get("ENGINE_RETRY_LOST_CLICK") {
+            self.engine.retry_lost_click = value.parse().map_err(|_| ConfigError::Env {
+                name: "ENGINE_RETRY_LOST_CLICK",
                 value,
             })?;
         }
@@ -605,6 +618,40 @@ mod tests {
             format!("{error}").contains("ENGINE_ONE_STEP_TYPING"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn retry_lost_click_defaults_to_off_and_parses() {
+        let default: EngineConfig = toml::from_str("").unwrap();
+        assert!(!default.retry_lost_click);
+        let on: EngineConfig = toml::from_str("retry_lost_click = true").unwrap();
+        assert!(on.retry_lost_click);
+        let off: EngineConfig = toml::from_str("retry_lost_click = false").unwrap();
+        assert!(!off.retry_lost_click);
+    }
+
+    #[test]
+    fn retry_lost_click_env_overrides_and_rejects_other_values() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| (name == "ENGINE_RETRY_LOST_CLICK").then(|| "true".to_owned()))
+            .unwrap();
+        assert!(config.engine.retry_lost_click);
+        // "false" is accepted too; anything else is an error naming the
+        // variable.
+        let mut off = Config::default();
+        off.apply_env(|name| (name == "ENGINE_RETRY_LOST_CLICK").then(|| "false".to_owned()))
+            .unwrap();
+        assert!(!off.engine.retry_lost_click);
+        for bad in ["yes", "maybe", "1", ""] {
+            let error = Config::default()
+                .apply_env(|name| (name == "ENGINE_RETRY_LOST_CLICK").then(|| bad.to_owned()))
+                .unwrap_err();
+            assert!(
+                format!("{error}").contains("ENGINE_RETRY_LOST_CLICK"),
+                "{error}"
+            );
+        }
     }
 
     #[test]

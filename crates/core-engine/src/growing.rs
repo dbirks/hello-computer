@@ -9,8 +9,8 @@
 use std::{fmt, sync::Arc};
 
 use agent_types::{
-    ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider, ModelError,
-    Recorder, TraceEvent,
+    Action, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider,
+    ModelError, NormPoint, Recorder, TraceEvent,
 };
 
 use crate::{
@@ -34,6 +34,22 @@ const MAX_RETAINED_TURNS: usize = 60;
 /// bench reads it through [`is_pictures_removed_reason`] to keep the records
 /// out of the escalation score.
 const PICTURES_REMOVED_PREFIX: &str = "pictures_removed";
+
+/// The fraction below which a click counts as a lost click: the screen
+/// changed almost not at all. A click at or above it took effect as far as
+/// the diff can tell, so it earns no note.
+const LOST_CLICK_FRACTION: f64 = 0.002;
+
+/// How close two clicks must be, in both coordinates, to count as the same
+/// spot: a repeat click on the spot the note already went out for earns no
+/// second note.
+const LOST_CLICK_SAME_SPOT: f64 = 0.02;
+
+/// The one line the growing policy adds after the "Last action" line when
+/// a click changed the screen almost not at all and the retry-lost-click
+/// option is on. The note stays in the conversation like the rest of the
+/// turn's text, so the cached beginning of later requests does not change.
+const LOST_CLICK_NOTE: &str = "That click may have been lost: the screen shows almost no change. Compare it with the screenshot before, also small things such as a colour or a count. If the click took effect, go on. If it did not, do the same click once more before you try another way.";
 
 pub struct GrowingPolicy {
     model: Arc<dyn ChatModel>,
@@ -66,6 +82,16 @@ pub struct GrowingPolicy {
     /// instructions carry the one-step-typing sentence at the end of the
     /// "type" line. Off, the prompt stays exactly as before.
     one_step_typing: bool,
+    /// Whether the retry-lost-click option is on. With it on, a click that
+    /// ran and changed the screen below [`LOST_CLICK_FRACTION`] earns one
+    /// line at the end of the volatile tail; a repeat click on the same
+    /// spot earns no second line. Off, every request stays byte for byte
+    /// as before. Only the growing policy uses the option.
+    retry_lost_click: bool,
+    /// The spot of the click the lost-click note last went out for, so a
+    /// repeat click on the same spot earns no second note. Recorded only
+    /// once the answer to the noted request parses.
+    last_noted_click: Option<NormPoint>,
     /// The system prompt the first request of a conversation carries: the
     /// base instructions, or the variant the two options build together.
     /// Later requests keep it by retaining the conversation.
@@ -102,6 +128,8 @@ impl GrowingPolicy {
             restart: false,
             type_at_cursor: false,
             one_step_typing: false,
+            retry_lost_click: false,
+            last_noted_click: None,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
             aim: aim::Aim::default(),
         }
@@ -129,6 +157,19 @@ impl GrowingPolicy {
     pub fn with_one_step_typing(mut self, enabled: bool) -> Self {
         self.one_step_typing = enabled;
         self.refresh_system_prompt();
+        self
+    }
+
+    /// Turns the retry-lost-click option on or off. The engine reads
+    /// `[engine] retry_lost_click` for this; the hosts wire it where they
+    /// build the policy. With it on, a click that ran and changed the
+    /// screen below [`LOST_CLICK_FRACTION`] earns one line at the end of
+    /// the volatile tail that says the click may have been lost; a repeat
+    /// click on the same spot earns no second line. Off, every request
+    /// stays byte for byte as before.
+    #[must_use]
+    pub fn with_retry_lost_click(mut self, enabled: bool) -> Self {
+        self.retry_lost_click = enabled;
         self
     }
 
@@ -212,6 +253,11 @@ impl Policy for GrowingPolicy {
         }
         let new_lines = self.new_ledger_lines(ctx.ledger);
         let mut restart = self.restart || correction_restart || new_lines.is_none();
+        // The lost-click note is about the last action alone; the spot it
+        // goes out for is recorded only after the answer parses, so a
+        // failed turn leaves the state untouched and the next request can
+        // show the note again.
+        let lost_click = self.lost_click_note(&ctx);
         if self.conversation.is_empty() {
             restart = true;
         }
@@ -244,9 +290,9 @@ impl Policy for GrowingPolicy {
             }
         }
         let (request, prompt) = if restart {
-            self.fresh_request(&ctx)
+            self.fresh_request(&ctx, lost_click.is_some())
         } else {
-            self.continuation_request(&ctx, new_lines.unwrap_or_default())
+            self.continuation_request(&ctx, new_lines.unwrap_or_default(), lost_click.is_some())
         };
         recorder.record(&TraceEvent::PlannerRequest {
             tick: ctx.tick,
@@ -267,6 +313,11 @@ impl Policy for GrowingPolicy {
             waited_ms: None,
         });
         let step = direct::parse_step_with(&response, self.type_at_cursor)?;
+        // The note reached the planner: remember the spot so a repeat click
+        // on the same spot earns no second note.
+        if let Some(at) = lost_click {
+            self.last_noted_click = Some(at);
+        }
         // response.text is the server's answer that was kept, not a
         // re-serialized JSON value.
         let conversation = conversation_with(request.turns, &response);
@@ -297,13 +348,15 @@ impl GrowingPolicy {
     /// the fresh request with the system prompt, the goal zone and one
     /// picture of this turn, built from the one [`direct::planner_request`].
     /// The restart branch of `next_step` builds from it, so the planner's
-    /// requests keep their shape.
-    fn fresh_request(&self, ctx: &StepContext<'_>) -> (ChatRequest, String) {
+    /// requests keep their shape. `lost_click` adds the lost-click line at
+    /// the end of the volatile tail when the note applies.
+    fn fresh_request(&self, ctx: &StepContext<'_>, lost_click: bool) -> (ChatRequest, String) {
         direct::planner_request(
             ctx,
             self.goal_state.goal_now(),
             &self.system_prompt,
             self.aim.enabled(),
+            lost_click.then_some(LOST_CLICK_NOTE),
         )
     }
 
@@ -313,6 +366,31 @@ impl GrowingPolicy {
         self.conversation = conversation;
         self.ledger_lines = ctx.ledger.lines().to_vec();
         self.restart = false;
+    }
+
+    /// The click point the lost-click note is about, when the note applies:
+    /// the option on, the last action a click that ran, the screen changed
+    /// below [`LOST_CLICK_FRACTION`], and the click not on the same spot as
+    /// the click the note last went out for. The point is only recorded
+    /// once the answer parses; see `next_step`.
+    fn lost_click_note(&self, ctx: &StepContext<'_>) -> Option<NormPoint> {
+        if !self.retry_lost_click {
+            return None;
+        }
+        let last = ctx.last?;
+        let Action::Click { at, .. } = &last.action else {
+            return None;
+        };
+        if last.changed >= LOST_CLICK_FRACTION {
+            return None;
+        }
+        if let Some(spot) = self.last_noted_click
+            && (at.x - spot.x).abs() <= LOST_CLICK_SAME_SPOT
+            && (at.y - spot.y).abs() <= LOST_CLICK_SAME_SPOT
+        {
+            return None;
+        }
+        Some(*at)
     }
 }
 
@@ -330,11 +408,13 @@ impl GrowingPolicy {
 
     /// Extend the saved conversation with one new user message. The old
     /// messages are cloned unchanged; only the delta and volatile tail are
-    /// new.
+    /// new. `lost_click` adds the lost-click line at the end of the volatile
+    /// tail when the note applies.
     fn continuation_request(
         &self,
         ctx: &StepContext<'_>,
         new_lines: Vec<String>,
+        lost_click: bool,
     ) -> (ChatRequest, String) {
         let mut parts = Vec::with_capacity(3);
         // An empty text part is not valid for every model server.
@@ -344,7 +424,11 @@ impl GrowingPolicy {
                 new_lines.join("\n")
             )));
         }
-        let tail = direct::volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+        let mut tail = direct::volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
+        if lost_click {
+            tail.push('\n');
+            tail.push_str(LOST_CLICK_NOTE);
+        }
         parts.push(ChatPart::Text(tail));
         parts.push(ChatPart::Image(Arc::clone(&ctx.frame.image)));
         let mut turns = self.conversation.clone();

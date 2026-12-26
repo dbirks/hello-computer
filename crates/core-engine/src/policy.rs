@@ -3,7 +3,7 @@
 use agent_types::{Action, Effort, Frame, ModelError, NormPoint, Recorder, WindowInfo};
 use async_trait::async_trait;
 
-use crate::ledger::Ledger;
+use crate::{ledger::Ledger, safety};
 
 /// The previous action and the amount of the screen it changed.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,9 +135,13 @@ pub fn action_point(action: &Action) -> Option<NormPoint> {
 
 /// The question asked before a risky action runs. A risky fill shows the
 /// text it would type: the user confirms the whole action, click and all,
-/// before anything happens.
+/// before anything happens. The developer-tools guard of [`safety::is_devtools`]
+/// asks its own fixed question instead, whatever the target is called.
 #[must_use]
 pub fn confirm_question(action: &Action, target: &str) -> String {
+    if safety::is_devtools(action, target) {
+        return safety::DEVTOOLS_CONFIRM_QUESTION.to_owned();
+    }
     match action {
         Action::Fill {
             text,
@@ -602,6 +606,65 @@ mod tests {
         assert_eq!(
             confirm_question(&click, "Send button"),
             "Confirm click \"Send button\"?"
+        );
+    }
+
+    #[test]
+    fn the_developer_tools_cases_ask_the_fixed_question() {
+        for combo in ["f12", "ctrl+shift+i", "ctrl+shift+j"] {
+            let press = Action::Press {
+                combo: combo.parse().unwrap(),
+            };
+            assert_eq!(
+                confirm_question(&press, "browser window"),
+                safety::DEVTOOLS_CONFIRM_QUESTION,
+                "{combo}"
+            );
+        }
+        let click = Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: agent_types::MouseButton::Left,
+            count: 1,
+        };
+        assert_eq!(
+            confirm_question(&click, "Developer Tools"),
+            safety::DEVTOOLS_CONFIRM_QUESTION
+        );
+        assert_eq!(
+            confirm_question(&click, "Inspect Element"),
+            safety::DEVTOOLS_CONFIRM_QUESTION
+        );
+        // The question is the fixed wording, word for word.
+        assert_eq!(
+            safety::DEVTOOLS_CONFIRM_QUESTION,
+            "Use the browser's developer tools? They can read and change everything on the page."
+        );
+    }
+
+    #[test]
+    fn ordinary_risky_actions_keep_their_old_questions() {
+        let click = Action::Click {
+            at: NormPoint::new(0.5, 0.5),
+            button: agent_types::MouseButton::Left,
+            count: 1,
+        };
+        // "Console" in a game shop is not a developer-tools case.
+        assert_eq!(
+            confirm_question(&click, "Console table"),
+            "Confirm click \"Console table\"?"
+        );
+        assert_eq!(
+            confirm_question(&click, "Send button"),
+            "Confirm click \"Send button\"?"
+        );
+        let press = Action::Press {
+            combo: "ctrl+c".parse().unwrap(),
+        };
+        // ctrl+c is not a developer-tools combo; with a safe target it is
+        // not risky at all, and the generic wording stays as it was.
+        assert_eq!(
+            confirm_question(&press, "Copy button"),
+            "Confirm key \"Copy button\"?"
         );
     }
 

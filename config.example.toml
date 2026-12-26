@@ -77,6 +77,11 @@ type_at_cursor = true
 # Tell the planner that typing clicks the field itself, so it never clicks
 # a text field first just to type in it. On by default.
 one_step_typing = true
+# When the last click changed the screen almost not at all, the growing
+# policy tells the planner the click may have been lost and lets it repeat
+# the same click once. Off by default. ENGINE_RETRY_LOST_CLICK sets this
+# too; only the growing policy uses it.
+retry_lost_click = false
 
 [recorder]
 dir = "runs"

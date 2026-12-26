@@ -349,6 +349,7 @@ fn growing_policy(planner: &Arc<dyn ChatModel>, config: &Config) -> Result<Growi
             .with_keep_images(config.engine.keep_images)
             .with_type_at_cursor(config.engine.type_at_cursor)
             .with_one_step_typing(config.engine.one_step_typing)
+            .with_retry_lost_click(config.engine.retry_lost_click)
             .with_valen_aim(aim, config.engine.valen_aim),
     )
 }
