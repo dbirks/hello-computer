@@ -1822,3 +1822,22 @@ None of them is a fault of the recipe code. It does what it should: a recipe ste
 **Left open for later, not tested:** ask Valen a second time half a second later before giving up. The newsletter window slides in, and Valen may simply look too early. Anyone who picks up `exp/recipes` should start there.
 
 **A note on chance:** the form without recipes passed 22 of 24 long runs in the last set and 19 today. Nothing had changed in between except the recipe code. The 23 of the head start must be read with the same care.
+
+## 109. Rules for the third set and the sealed tasks (25 December 2026, 21:23)
+
+Written before either has run. Both use the final build: recipes taken out, the tested form as the default. The final form runs with **no settings at all**, so what is measured is what a new user gets.
+
+**Sides in both:** `direct` (first round), plain growing with 40 pictures, final form.
+
+**Third set,** hours after the second one, on the freshly built image: the same 114 runs a side.
+- *Confirmed* if the final form passes no fewer than plain growing and takes at most 5% longer. The first two sets gave +8 of about 110 and +4 of 114.
+- If it is not confirmed, the page says so, and plain growing becomes the default again unless a repair with a new set shows otherwise.
+
+**Sealed tasks,** once: 14 unseen tasks and the 12 of the old holdout, 4 runs each, 104 a side. There is no limit to meet, because nothing is chosen by it any more. It says how good the winner is on tasks nobody tuned on. Reported, whatever comes out:
+- passes, tasks won, lost and even, and the range for other tasks
+- middle run time and the slowest tenth, calls and tokens a run
+- wrong "done", and wrong mails, orders, comments and files
+- how often each safety check spoke up
+- runs lost to the server, listed beside the result
+
+Nothing is changed after looking at it. If the final form does worse there than `direct`, that is the headline.
