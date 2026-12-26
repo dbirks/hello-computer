@@ -120,32 +120,3 @@ async fn invisible_fill_does_not_skip_to_the_next_step() {
     assert_eq!(planner.requests().len(), 1);
     assert_eq!(decider.requests().len(), 1);
 }
-
-#[tokio::test]
-async fn planner_click_can_complete_a_double_click_recipe_step() {
-    let double = RecipeStep::new(RecipeAction::new("double_click"), "Row", false);
-    let (planner, decider, mut policy) = make_policy(
-        vec![direct_answer("click", "Row")],
-        vec![stop_with_next(), pass()],
-        recipe("same", vec![double, recipe_step("Next button", false)]),
-    );
-    let frame = frame(0);
-    let ledger = Ledger::new();
-    let recorder = FakeRecorder::default();
-    let first = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
-    let last = last_from_step(&first, 0.2);
-    let second = next(
-        &mut policy,
-        context("same", &ledger, &frame, 1, Some(&last)),
-        &recorder,
-    )
-    .await;
-    assert_eq!(target(&second), "Next button");
-    assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 2);
-}

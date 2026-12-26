@@ -204,9 +204,6 @@ async fn try_early_step(
     if state.next >= MAX_EARLY_STEPS || state.next >= state.recipe.steps.len() {
         return None;
     }
-    if state.pending.is_some() {
-        return None;
-    }
     let current = state.recipe.steps[state.next].clone();
     let next = state.recipe.steps.get(state.next + 1).cloned();
     let old_goal = state.recipe.goal.clone();

@@ -76,14 +76,14 @@ async fn next(
 }
 
 #[tokio::test]
-async fn a_step_without_a_target_goes_to_the_inner_policy_and_the_recipe_goes_on() {
+async fn a_step_without_a_target_ends_the_recipe() {
     let planner = Arc::new(FakeChatModel::from_json(vec![
         key_answer("ctrl+s"),
         direct_answer("done", ""),
     ]));
-    // The decider is asked once: about the click step the recipe goes on
-    // to after the inner policy did the key press.
-    let decider = ScriptedDecider::new(vec![pass()]);
+    // The decider is never asked: a key press has no target to check, so
+    // the recipe ends at that step and the planner takes every turn.
+    let decider = ScriptedDecider::new(Vec::new());
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -102,7 +102,6 @@ async fn a_step_without_a_target_goes_to_the_inner_policy_and_the_recipe_goes_on
         &recorder,
     )
     .await;
-    // The small model was never asked: a key press has no target to check.
     assert!(decider.requests().is_empty());
     assert!(matches!(
         first,
@@ -116,7 +115,6 @@ async fn a_step_without_a_target_goes_to_the_inner_policy_and_the_recipe_goes_on
         "{:?}",
         escalations(&recorder)
     );
-    // The inner policy did the saved step, so the recipe goes on at it.
     let last = last_from_step(&first, 0.2);
     let second = next(
         &mut policy,
@@ -124,19 +122,20 @@ async fn a_step_without_a_target_goes_to_the_inner_policy_and_the_recipe_goes_on
         &recorder,
     )
     .await;
-    assert_eq!(target(&second), "Next button");
-    assert_eq!(decider.requests().len(), 1);
+    assert!(matches!(second, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert!(decider.requests().is_empty());
 }
 
 #[tokio::test]
-async fn typing_at_the_cursor_goes_to_the_inner_policy_and_the_recipe_goes_on() {
+async fn typing_at_the_cursor_ends_the_recipe() {
     let planner = Arc::new(FakeChatModel::from_json(vec![
         cursor_type_answer("hello"),
         direct_answer("done", ""),
     ]));
-    // The decider is asked once: about the click step the recipe goes on
-    // to after the inner policy typed at the cursor.
-    let decider = ScriptedDecider::new(vec![pass()]);
+    // The decider is never asked: there is no target to locate, so the
+    // recipe ends at that step and the planner takes every turn.
+    let decider = ScriptedDecider::new(Vec::new());
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -155,7 +154,6 @@ async fn typing_at_the_cursor_goes_to_the_inner_policy_and_the_recipe_goes_on() 
         &recorder,
     )
     .await;
-    // The small model was never asked: there is no target to locate.
     assert!(decider.requests().is_empty());
     match &first {
         Step::Act {
@@ -176,8 +174,9 @@ async fn typing_at_the_cursor_goes_to_the_inner_policy_and_the_recipe_goes_on() 
         &recorder,
     )
     .await;
-    assert_eq!(target(&second), "Next button");
-    assert_eq!(decider.requests().len(), 1);
+    assert!(matches!(second, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert!(decider.requests().is_empty());
 }
 
 #[tokio::test]

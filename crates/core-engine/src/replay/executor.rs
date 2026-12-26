@@ -1,4 +1,7 @@
-//! The replay state machine: fit, check, act, and fall back to DirectPolicy.
+//! The replay state machine: fit, check, act, and end for good at the
+//! first doubt. The recipe is a head start: the first time the planner has
+//! to take a turn, the recipe ends and every later turn goes to the inner
+//! policy.
 
 use std::sync::Arc;
 
@@ -11,8 +14,8 @@ use crate::{
 };
 
 use super::{
-    check, early, planner_match,
-    policy::{PendingPlannerStep, ReplayPolicy, ReplayState},
+    check, early,
+    policy::{ReplayPolicy, ReplayState},
 };
 
 pub(crate) async fn next_step(
@@ -21,23 +24,14 @@ pub(crate) async fn next_step(
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
     // A fill or typing that was interrupted stopped part way: the step is
-    // not finished and the recipe must not treat it as done. When the
-    // recipe's own step was the one interrupted, go back to where the
-    // recipe stood before it and let the planner take the turn, the way it
-    // does after every other planner turn.
+    // not finished and the recipe is not trusted with the turn after it.
+    // The recipe ends here and the planner takes the turns that follow.
     if policy.state.is_some() && !policy.last_step_from_inner && interrupted_last(&ctx) {
-        if let Some(state) = policy.state.as_mut()
-            && let Some(previous) = state.last_advance_from.take()
-        {
-            state.next = previous;
-        }
-        return fallback(policy, ctx, recorder, "interrupted_fill").await;
+        return end_recipe(policy, ctx, recorder, "interrupted_fill").await;
     }
     // A new decision means the turn went on. The engine only calls
     // action_not_run when a step did not run, so an advance that survived
-    // to here was carried out and the way back is forgotten. The step of
-    // the turn before was a recipe step unless an inner call set the flag;
-    // a fresh decision starts the question again.
+    // to here was carried out and the way back is forgotten.
     if let Some(state) = policy.state.as_mut() {
         state.last_advance_from = None;
     }
@@ -46,12 +40,7 @@ pub(crate) async fn next_step(
         return inner_step(policy, ctx, recorder).await;
     }
     if correction(policy, &ctx) {
-        policy.abort_fit();
-        return direct_after_drop(policy, ctx, recorder, "user_correction").await;
-    }
-    resolve_pending(policy, &ctx);
-    if policy.state.is_none() {
-        return inner_step(policy, ctx, recorder).await;
+        return end_recipe(policy, ctx, recorder, "user_correction").await;
     }
     if policy
         .state
@@ -79,7 +68,7 @@ pub(crate) async fn next_step(
             }
             early::Waiting::Continue => {}
             early::Waiting::Drop(reason) => {
-                return direct_after_drop(policy, ctx, recorder, reason).await;
+                return end_recipe(policy, ctx, recorder, reason).await;
             }
         }
     }
@@ -90,11 +79,10 @@ pub(crate) async fn next_step(
     {
         // The recipe never supplies Done. The live planner makes the final
         // decision after every saved step has run or been skipped.
-        hand_over(policy);
-        return direct_after_drop(policy, ctx, recorder, "recipe_exhausted").await;
+        return end_recipe(policy, ctx, recorder, "recipe_exhausted").await;
     }
     if unchanged_last(policy.state.as_ref(), &ctx) {
-        return fallback(policy, ctx, recorder, "action_changed_nothing").await;
+        return end_recipe(policy, ctx, recorder, "action_changed_nothing").await;
     }
 
     let current_and_next = policy.state.as_ref().and_then(|state| {
@@ -103,19 +91,19 @@ pub(crate) async fn next_step(
         Some((current, next))
     });
     let Some((current, next)) = current_and_next else {
-        return direct_after_drop(policy, ctx, recorder, "recipe_step_missing").await;
+        return end_recipe(policy, ctx, recorder, "recipe_step_missing").await;
     };
     if current.risky || current.deterministic_risky() {
-        return fallback(policy, ctx, recorder, "risky_step").await;
+        return end_recipe(policy, ctx, recorder, "risky_step").await;
     }
     // The small model has nothing it could check about typing at the
-    // cursor, and a step without a target has none at all: both go to the
-    // inner policy. Typing at the cursor keeps its own reason.
+    // cursor, and a step without a target has none at all: both end the
+    // recipe. Typing at the cursor keeps its own reason.
     if current.action.kind == "type_at_cursor" {
-        return fallback(policy, ctx, recorder, "typing_at_cursor").await;
+        return end_recipe(policy, ctx, recorder, "typing_at_cursor").await;
     }
     if current.target.trim().is_empty() {
-        return fallback(policy, ctx, recorder, "step_without_target").await;
+        return end_recipe(policy, ctx, recorder, "step_without_target").await;
     }
 
     let response = match policy
@@ -126,7 +114,7 @@ pub(crate) async fn next_step(
         Ok(response) => response,
         Err(error) => {
             tracing::warn!("the recipe check failed: {error}");
-            return fallback(policy, ctx, recorder, "decider_error").await;
+            return end_recipe(policy, ctx, recorder, "decider_error").await;
         }
     };
     recorder.record(&TraceEvent::DeciderTick {
@@ -139,23 +127,23 @@ pub(crate) async fn next_step(
         Ok(gate) => gate,
         Err(error) => {
             tracing::warn!("the recipe answer could not be read: {error}");
-            return fallback(policy, ctx, recorder, "decider_error").await;
+            return end_recipe(policy, ctx, recorder, "decider_error").await;
         }
     };
     match gate {
         Gate::Go { point } => {
             let step = match current.step(point) {
                 Ok(step) => step,
-                Err(_) => return fallback(policy, ctx, recorder, "invalid_recipe_step").await,
+                Err(_) => {
+                    return end_recipe(policy, ctx, recorder, "invalid_recipe_step").await;
+                }
             };
             advance(policy, 1);
             mark_recipe_step(policy, &ctx);
             Ok(step)
         }
-        Gate::Alternative { .. } => {
-            return fallback(policy, ctx, recorder, "unexpected_answer").await;
-        }
-        Gate::Stop { reason } => fallback(policy, ctx, recorder, &reason).await,
+        Gate::Alternative { .. } => end_recipe(policy, ctx, recorder, "unexpected_answer").await,
+        Gate::Stop { reason } => end_recipe(policy, ctx, recorder, &reason).await,
     }
 }
 
@@ -172,8 +160,15 @@ fn unchanged_last(state: Option<&ReplayState>, ctx: &StepContext<'_>) -> bool {
     let Some(state) = state else {
         return false;
     };
-    let had_policy_action = state.next > 0 || state.planner_streak > 0;
-    had_policy_action && ctx.last.is_some_and(|last| !last_action_changed(last))
+    if state.next == 0 {
+        return false;
+    }
+    // The step of the turn before is the one at `next - 1`: it ran and the
+    // index moved past it. A step the saved run changed nothing on, and the
+    // engine did not call a small change, is expected to change nothing
+    // again: the recipe goes on with the next step instead of ending.
+    let ran_last = &state.recipe.steps[state.next - 1];
+    !ran_last.quiet && ctx.last.is_some_and(|last| !last_action_changed(last))
 }
 
 pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
@@ -182,8 +177,6 @@ pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
         // run, action_not_run goes back here instead of losing the step.
         state.last_advance_from = Some(state.next);
         state.next = state.next.saturating_add(amount);
-        state.planner_streak = 0;
-        state.pending = None;
     }
 }
 
@@ -194,11 +187,11 @@ fn mark_recipe_step(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
     policy.handover_before = Some(Arc::clone(&ctx.frame.image));
 }
 
-/// The recipe is finished: when its last step was the turn directly before,
-/// the inner policy also gets the screen that step was decided on, for its
-/// next request. Only the end of the recipe hands over; in the middle of one
-/// the extra picture made the runs longer (DECISIONS.md, section 75).
-fn hand_over(policy: &mut ReplayPolicy) {
+/// The recipe is finished and the inner policy takes the turn: when the
+/// turn directly before was a recipe step, it also gets the screen that
+/// step was decided on, for its next request. This happens at every end of
+/// the recipe, whatever the reason was.
+pub(crate) fn hand_over(policy: &mut ReplayPolicy) {
     if policy.last_step_from_recipe
         && let Some(before) = policy.handover_before.take()
     {
@@ -206,6 +199,25 @@ fn hand_over(policy: &mut ReplayPolicy) {
             .planner_policy
             .handover(crate::policy::Handover { before });
     }
+}
+
+/// The recipe ends for good: the escalation reason goes to the trace, the
+/// handover happens when the turn directly before was a recipe step, and
+/// the inner policy takes this turn and every turn that follows.
+async fn end_recipe(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+    reason: &str,
+) -> Result<Step, ModelError> {
+    recorder.record(&TraceEvent::Escalation {
+        tick: ctx.tick,
+        reason: reason.into(),
+    });
+    policy.abort_fit();
+    hand_over(policy);
+    policy.state = None;
+    inner_step(policy, ctx, recorder).await
 }
 
 /// Asks the inner policy for the turn's step and remembers that the step
@@ -224,70 +236,6 @@ async fn inner_step(
     Ok(step)
 }
 
-async fn direct_after_drop(
-    policy: &mut ReplayPolicy,
-    ctx: StepContext<'_>,
-    recorder: &dyn Recorder,
-    reason: &str,
-) -> Result<Step, ModelError> {
-    recorder.record(&TraceEvent::Escalation {
-        tick: ctx.tick,
-        reason: reason.into(),
-    });
-    policy.state = None;
-    inner_step(policy, ctx, recorder).await
-}
-
-fn resolve_pending(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
-    let pending = policy
-        .state
-        .as_ref()
-        .and_then(|state| state.pending.clone());
-    let Some(pending) = pending else {
-        return;
-    };
-    let recipe_step = policy
-        .state
-        .as_ref()
-        .and_then(|state| state.recipe.steps.get(pending.index).cloned());
-    let confirmed = recipe_step.is_some_and(|step| {
-        ctx.tick > pending.tick
-            && !refusal_since(&pending, ctx)
-            && ctx.last.is_some_and(|last| {
-                planner_match::confirmed_last(last, &pending.action, &pending.target, &step)
-            })
-    });
-    let drop_recipe = if let Some(state) = policy.state.as_mut() {
-        state.pending = None;
-        if confirmed {
-            state.next = state.next.max(pending.index.saturating_add(1));
-            state.planner_streak = 0;
-            false
-        } else {
-            state.planner_streak = state.planner_streak.saturating_add(1);
-            state.planner_streak >= 3
-        }
-    } else {
-        false
-    };
-    if drop_recipe {
-        policy.state = None;
-    }
-}
-
-fn refusal_since(pending: &PendingPlannerStep, ctx: &StepContext<'_>) -> bool {
-    ctx.ledger
-        .lines()
-        .iter()
-        .skip(pending.ledger_len)
-        .any(|line| {
-            line.starts_with("The user refused:")
-                || line.starts_with("Skipped ")
-                || line.starts_with("Typing interrupted")
-                || line.starts_with("Fill interrupted")
-        })
-}
-
 /// Whether the most recent ledger line says a fill or typing stopped part
 /// way. `record_turn` writes one of these lines for an interrupted action
 /// and returns right after, so the line is the last word on the action
@@ -297,66 +245,4 @@ fn interrupted_last(ctx: &StepContext) -> bool {
     ctx.ledger.lines().last().is_some_and(|line| {
         line.starts_with("Fill interrupted") || line.starts_with("Typing interrupted")
     })
-}
-
-fn unmatched(policy: &mut ReplayPolicy) {
-    let drop_recipe = if let Some(state) = policy.state.as_mut() {
-        state.pending = None;
-        state.planner_streak = state.planner_streak.saturating_add(1);
-        state.planner_streak >= 3
-    } else {
-        false
-    };
-    if drop_recipe {
-        policy.state = None;
-    }
-}
-
-async fn fallback(
-    policy: &mut ReplayPolicy,
-    ctx: StepContext<'_>,
-    recorder: &dyn Recorder,
-    reason: &str,
-) -> Result<Step, ModelError> {
-    recorder.record(&TraceEvent::Escalation {
-        tick: ctx.tick,
-        reason: reason.into(),
-    });
-    let ledger_len = ctx.ledger.lines().len();
-    let tick = ctx.tick;
-    let result = inner_step(policy, ctx, recorder).await;
-    match result {
-        Ok(step) => {
-            let matched = match &step {
-                Step::Act { action, target, .. } => {
-                    let index = policy.state.as_ref().and_then(|state| {
-                        planner_match::find_match(action, target, &state.recipe.steps, state.next)
-                    });
-                    if let Some(index) = index {
-                        if let Some(state) = policy.state.as_mut() {
-                            state.pending = Some(PendingPlannerStep {
-                                index,
-                                tick,
-                                action: action.clone(),
-                                target: target.clone(),
-                                ledger_len,
-                            });
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
-                Step::Done { .. } | Step::AskUser { .. } => false,
-            };
-            if !matched {
-                unmatched(policy);
-            }
-            Ok(step)
-        }
-        Err(error) => {
-            unmatched(policy);
-            Err(error)
-        }
-    }
 }

@@ -121,12 +121,14 @@ async fn an_unusable_fit_falls_back_to_direct() {
 }
 
 #[tokio::test]
-async fn a_covered_target_falls_back_once_then_resumes() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
-        "click",
-        "Planner button",
-    )]));
-    let decider = ScriptedDecider::new(vec![covered(), pass()]);
+async fn a_covered_target_ends_the_recipe_for_good() {
+    // The decider says the target is covered: the recipe ends and the
+    // planner takes the turn and every turn that follows.
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        direct_answer("click", "Planner button"),
+        direct_answer("done", ""),
+    ]));
+    let decider = ScriptedDecider::new(vec![covered()]);
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -146,7 +148,7 @@ async fn a_covered_target_falls_back_once_then_resumes() {
         .next_step(context("same", &ledger, &frame, 1, Some(&last)), &recorder)
         .await
         .unwrap();
-    assert_eq!(target(&second), "Recipe button");
-    assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 2);
+    assert!(matches!(second, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(decider.requests().len(), 1);
 }

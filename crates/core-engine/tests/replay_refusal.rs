@@ -85,56 +85,6 @@ async fn a_refused_recipe_step_gives_the_turn_to_the_planner() {
 }
 
 #[tokio::test]
-async fn a_refused_inner_step_keeps_the_recipe_asking_for_its_step() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        direct_answer("click", "Recipe button"),
-        direct_answer("done", ""),
-    ]));
-    let decider = ScriptedDecider::new(vec![stop(), pass()]);
-    let mut policy = ReplayPolicy::new(
-        planner.clone(),
-        decider.clone(),
-        Some(recipe(
-            "same",
-            vec![
-                recipe_step("Recipe button", false),
-                recipe_step("Second button", false),
-            ],
-        )),
-        Box::new(DirectPolicy::new(planner.clone())),
-    );
-    let frame = frame(0);
-    let ledger = Ledger::new();
-    let recorder = FakeRecorder::default();
-    // The decider stops the recipe, so the planner proposes "Recipe
-    // button", which matches the first saved step and waits as pending.
-    let first = policy
-        .next_step(context("same", &ledger, &frame, 0, None), &recorder)
-        .await
-        .unwrap();
-    assert_eq!(target(&first), "Recipe button");
-    // The engine refuses that inner step. The refusal is not the
-    // recipe's, so the recipe does not end; the pending match is dropped
-    // with the step, the way action_not_run treats it.
-    policy.action_refused();
-    let changed = last_action();
-    let second = policy
-        .next_step(
-            context("same", &ledger, &frame, 1, Some(&changed)),
-            &recorder,
-        )
-        .await
-        .unwrap();
-    // The recipe survived and asks for its first step again; the refused
-    // proposal is not confirmed as done.
-    assert_eq!(target(&second), "Recipe button");
-    // The planner took only the first turn; the decider took both, the
-    // second when the recipe proposed the step again.
-    assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 2);
-}
-
-#[tokio::test]
 async fn a_look_again_skip_keeps_the_step_and_tries_it_again() {
     let planner = Arc::new(FakeChatModel::from_json(Vec::new()));
     let decider = ScriptedDecider::new(vec![pass(), pass()]);
@@ -379,49 +329,6 @@ async fn a_default_refusal_is_reported_as_a_step_that_did_not_run() {
 }
 
 // The replay policy splits the report by who proposed the step.
-
-#[tokio::test]
-async fn a_refused_inner_step_reaches_the_inner_policy_and_keeps_the_recipe() {
-    let planner = Arc::new(FakeChatModel::from_json(Vec::new()));
-    let decider = ScriptedDecider::new(vec![stop(), pass()]);
-    let inner = RefusalCounter::new(vec![Ok(click("Inner button")), Ok(done())]);
-    let refused = inner.refused.clone();
-    let not_run = inner.not_run.clone();
-    let mut policy = ReplayPolicy::new(
-        planner,
-        decider.clone(),
-        Some(recipe("same", vec![recipe_step("Recipe button", false)])),
-        Box::new(inner),
-    );
-    let frame = frame(0);
-    let ledger = Ledger::new();
-    let recorder = FakeRecorder::default();
-    // The decider stops the recipe, so the inner policy takes the turn
-    // and proposes its own step.
-    let first = policy
-        .next_step(context("same", &ledger, &frame, 0, None), &recorder)
-        .await
-        .unwrap();
-    assert_eq!(target(&first), "Inner button");
-    // The engine refuses that inner step.
-    policy.action_refused();
-    // The inner policy heard a refusal, never a skip.
-    assert_eq!(*refused.lock().unwrap(), 1);
-    assert_eq!(*not_run.lock().unwrap(), 0);
-    // The recipe did not end: the next turn still runs the recipe, the
-    // way it does after a step that did not run.
-    let changed = last_action();
-    let second = policy
-        .next_step(
-            context("same", &ledger, &frame, 1, Some(&changed)),
-            &recorder,
-        )
-        .await
-        .unwrap();
-    assert_eq!(target(&second), "Recipe button");
-    // The decider took both turns: the recipe is still alive.
-    assert_eq!(decider.requests().len(), 2);
-}
 
 #[tokio::test]
 async fn a_refused_recipe_step_ends_the_recipe_without_waking_the_inner_policy() {

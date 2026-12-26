@@ -180,9 +180,11 @@ async fn on_the_first_inner_request_carries_the_handover_picture() {
 }
 
 #[tokio::test]
-async fn on_no_handover_in_the_middle_of_a_recipe() {
-    // Valen is unsure about step 2: the inner policy takes the turn right
-    // after step 1 ran. Only the end of the recipe hands over.
+async fn on_the_first_doubt_hands_over() {
+    // Valen is unsure about step 2: the recipe ends there and for good.
+    // The inner policy takes the turn with the handover: the screen step 1
+    // ran on, the last recipe step. There is no handover in the middle of
+    // a recipe any more, because there is no middle without a recipe.
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
         "click",
         "Inner mid",
@@ -220,8 +222,55 @@ async fn on_no_handover_in_the_middle_of_a_recipe() {
     assert_eq!(target(&second), "Inner mid");
     let requests = planner.requests();
     assert_eq!(requests.len(), 1);
-    assert!(!last_turn_has_handover_text(&requests[0]));
-    assert_eq!(image_count(&requests[0]), 1);
+    let parts = last_user_parts(&requests[0]);
+    // Goal zone, the first sentence, the handover picture of frame 10, the
+    // second sentence, the volatile tail, the picture of this turn.
+    assert_eq!(parts.len(), 6);
+    assert!(matches!(&parts[0], ChatPart::Text(_)));
+    assert!(matches!(&parts[1], ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE));
+    assert_eq!(image_color(&parts[2]), 10);
+    assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_AFTER));
+    assert!(matches!(&parts[4], ChatPart::Text(text) if text.starts_with("Window:")));
+    assert_eq!(image_color(&parts[5]), 20);
+    assert_eq!(image_count(&requests[0]), 2);
+}
+
+#[tokio::test]
+async fn on_a_refused_recipe_step_hands_over() {
+    // The engine refused the recipe's step: the recipe ends at that moment
+    // and the first planner request already carries the handover picture.
+    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
+        "click",
+        "Inner after refusal",
+    )]));
+    let mut policy = replay_with_growing(
+        Arc::clone(&planner),
+        ScriptedDecider::new(vec![pass()]),
+        Some(recipe("same", vec![recipe_step("Step one", false)])),
+        8,
+    );
+    let recorder = FakeRecorder::default();
+    let ledger = Ledger::new();
+    let frame_a = frame(10);
+    policy
+        .next_step(context("same", &ledger, &frame_a, 0, None), &recorder)
+        .await
+        .unwrap();
+    // The engine refuses the recipe's own step.
+    policy.action_refused();
+    let frame_b = frame(20);
+    let step = policy
+        .next_step(context("same", &ledger, &frame_b, 1, None), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(target(&step), "Inner after refusal");
+    let requests = planner.requests();
+    assert_eq!(requests.len(), 1);
+    let parts = last_user_parts(&requests[0]);
+    assert!(matches!(&parts[1], ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE));
+    assert_eq!(image_color(&parts[2]), 10);
+    assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_AFTER));
+    assert_eq!(image_color(&parts[5]), 20);
 }
 
 #[tokio::test]

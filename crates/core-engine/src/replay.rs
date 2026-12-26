@@ -4,7 +4,6 @@ mod check;
 mod early;
 mod executor;
 mod fast_fit;
-mod planner_match;
 mod policy;
 pub mod recipe;
 

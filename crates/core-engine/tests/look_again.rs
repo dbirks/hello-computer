@@ -19,6 +19,7 @@ use common::*;
 use core_engine::{DirectPolicy, Engine, EngineConfig, Policy, ReplayPolicy, Step, StepContext};
 use image::{Rgb, RgbImage};
 use replay_support::{ScriptedDecider, direct_answer, pass, recipe, recipe_step, stop};
+use serde_json::json;
 use tokio::{
     sync::{broadcast, mpsc},
     task::JoinHandle,
@@ -525,14 +526,24 @@ async fn a_risky_action_is_not_captured_twice() {
 }
 
 #[tokio::test]
-async fn replay_goes_on_after_a_refused_click() {
+async fn a_stopped_recipe_ends_and_the_planner_click_runs_after_the_skip() {
+    // The decider stops the recipe: it ends for good and the planner takes
+    // the turns. Its first click is skipped because the screen moved; the
+    // planner proposes it again and it runs, at the point the planner named.
     let backend = Arc::new(FakeBackend::new(0));
     backend.set_change_on_action(false);
+    let planner_click = |target: &str| {
+        let mut answer = direct_answer("click", target);
+        answer["x"] = json!(250);
+        answer["y"] = json!(750);
+        answer
+    };
     let planner = Arc::new(FakeChatModel::from_json(vec![
-        direct_answer("click", "First button"),
+        planner_click("First button"),
+        planner_click("First button"),
         direct_answer("done", ""),
     ]));
-    let decider = ScriptedDecider::new(vec![stop(), pass()]);
+    let decider = ScriptedDecider::new(vec![stop()]);
     let replay = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -556,8 +567,9 @@ async fn replay_goes_on_after_a_refused_click() {
         config(true),
     );
     assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
-    // The refused click ran once, on the second decision, at the point
-    // the decider located.
+    // The skipped click ran once, on the second decision, at the point the
+    // planner located. The decider was asked only once, before the recipe
+    // ended: after a planner turn it is never asked again.
     assert_eq!(
         backend.actions(),
         vec![Action::Click {
@@ -574,9 +586,8 @@ async fn replay_goes_on_after_a_refused_click() {
             .count(),
         1
     );
-    // The policy was asked again: the decider checks the step twice.
-    assert_eq!(decider.requests().len(), 2);
-    // The refused turn added nothing to the history.
+    assert_eq!(decider.requests().len(), 1);
+    // The skipped turn added nothing to the history.
     let lines = ledger_lines(&recorder);
     assert_eq!(lines.len(), 1);
     assert!(

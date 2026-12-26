@@ -85,50 +85,14 @@ async fn a_risky_recipe_step_goes_to_the_planner() {
 }
 
 #[tokio::test]
-async fn three_planner_steps_in_a_row_drop_the_recipe() {
+async fn no_screen_change_ends_the_recipe() {
+    // The step that ran changed nothing: the recipe ends with that reason
+    // and the planner takes the turns that follow, never the decider again.
     let planner = Arc::new(FakeChatModel::from_json(vec![
-        direct_answer("click", "Planner one"),
-        direct_answer("click", "Planner two"),
-        direct_answer("click", "Planner three"),
+        direct_answer("click", "Planner button"),
         direct_answer("done", ""),
     ]));
-    let decider = ScriptedDecider::new(vec![stop(), stop(), stop()]);
-    let mut policy = ReplayPolicy::new(
-        planner.clone(),
-        decider.clone(),
-        Some(recipe("same", vec![recipe_step("Recipe button", false)])),
-        Box::new(DirectPolicy::new(planner.clone())),
-    );
-    let frame = frame(0);
-    let ledger = Ledger::new();
-    let recorder = FakeRecorder::default();
-    for tick in 0..3 {
-        let last = last_action();
-        policy
-            .next_step(
-                context("same", &ledger, &frame, tick, Some(&last)),
-                &recorder,
-            )
-            .await
-            .unwrap();
-    }
-    let last = last_action();
-    let final_step = policy
-        .next_step(context("same", &ledger, &frame, 3, Some(&last)), &recorder)
-        .await
-        .unwrap();
-    assert!(matches!(final_step, Step::Done { .. }));
-    assert_eq!(planner.requests().len(), 4);
-    assert_eq!(decider.requests().len(), 3);
-}
-
-#[tokio::test]
-async fn no_screen_change_falls_back_and_retries_the_unfinished_step() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
-        "click",
-        "Planner button",
-    )]));
-    let decider = ScriptedDecider::new(vec![pass(), pass()]);
+    let decider = ScriptedDecider::new(vec![pass()]);
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -161,16 +125,16 @@ async fn no_screen_change_falls_back_and_retries_the_unfinished_step() {
     assert_eq!(target(&fallback), "Planner button");
     assert_eq!(decider.requests().len(), 1);
     let changed = last_action();
-    let resumed = policy
+    let after = policy
         .next_step(
             context("same", &ledger, &frame, 2, Some(&changed)),
             &recorder,
         )
         .await
         .unwrap();
-    assert_eq!(target(&resumed), "Second button");
-    assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 2);
+    assert!(matches!(after, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(decider.requests().len(), 1);
 }
 
 #[tokio::test]

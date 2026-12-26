@@ -101,19 +101,26 @@ fn write_trace(events: &[TraceEvent]) -> (tempfile::TempDir, PathBuf) {
 }
 
 #[test]
-fn from_trace_drops_waits_and_unchanged_steps_and_strips_coordinates() {
+fn from_trace_drops_waits_and_keeps_every_click_and_strips_coordinates() {
     let (_dir, path) = write_trace(&trace());
     let recipe = Recipe::from_trace(&path).unwrap();
     assert_eq!(recipe.goal, "old goal");
-    assert_eq!(recipe.steps.len(), 2);
+    // The wait is gone, and the click that changed nothing is kept: every
+    // click is saved now, with the quiet mark on the dead one.
+    assert_eq!(recipe.steps.len(), 3);
     assert_eq!(recipe.steps[0].action.kind, "click");
     assert!(!recipe.steps[0].risky);
+    assert!(!recipe.steps[0].quiet);
     assert_eq!(recipe.steps[1].action.kind, "fill");
     assert!(recipe.steps[1].risky);
+    assert_eq!(recipe.steps[2].action.kind, "click");
+    assert!(recipe.steps[2].quiet);
     let json = serde_json::to_string(&recipe).unwrap();
     assert!(!json.contains("\"at\""));
     assert!(!json.contains("\"x\""));
     assert!(!json.contains("\"y\""));
+    // The quiet mark is written only where it is true.
+    assert_eq!(json.matches("\"quiet\":true").count(), 1);
 }
 
 #[test]
@@ -555,9 +562,11 @@ fn ctrl_c_without_a_change_is_kept() {
 }
 
 #[test]
-fn a_home_or_end_survives_a_dropped_click_before_typed_text() {
-    // The click changed nothing and is dropped; "next" is the step that is
-    // really saved, so the End press stays.
+fn a_home_or_end_before_a_quiet_click_is_dropped() {
+    // The click changed nothing, but every click is saved now, with the
+    // quiet mark. The second pass reads the click as the next saved step,
+    // and a click is neither typing nor a key press, so the End press
+    // drops as before.
     let events = vec![
         TraceEvent::RunStarted {
             goal: "write a line".into(),
@@ -596,8 +605,9 @@ fn a_home_or_end_survives_a_dropped_click_before_typed_text() {
         .iter()
         .map(|step| step.action.kind.as_str())
         .collect();
-    assert_eq!(kinds, ["key", "type_at_cursor"]);
-    assert_eq!(recipe.steps[0].action.keys, "end");
+    assert_eq!(kinds, ["click", "type_at_cursor"]);
+    assert!(recipe.steps[0].quiet);
+    assert!(!recipe.steps[1].quiet);
 }
 
 #[test]
@@ -628,8 +638,8 @@ fn a_done_run_is_saved_by_both_functions() {
         message: "done".into(),
     });
     let (_dir, path) = write_trace(&events);
-    assert_eq!(Recipe::from_trace(&path).unwrap().steps.len(), 2);
-    assert_eq!(Recipe::from_finished_trace(&path).unwrap().steps.len(), 2);
+    assert_eq!(Recipe::from_trace(&path).unwrap().steps.len(), 3);
+    assert_eq!(Recipe::from_finished_trace(&path).unwrap().steps.len(), 3);
 }
 
 #[test]
@@ -745,7 +755,24 @@ fn a_click_with_a_small_change_is_kept() {
         .iter()
         .map(|step| step.target.as_str())
         .collect();
-    assert_eq!(targets, ["Like heart"]);
+    // Both clicks are saved: the small change keeps no mark, the dead click
+    // carries the quiet mark.
+    assert_eq!(targets, ["Like heart", "Dead spot"]);
+    assert!(!recipe.steps[0].quiet);
+    assert!(recipe.steps[1].quiet);
+}
+
+#[test]
+fn a_recipe_file_without_the_quiet_field_still_loads() {
+    // A recipe saved before the quiet mark existed has no "quiet" key; it
+    // still loads, and every step reads as not quiet.
+    let text = r#"{"goal":"old goal","steps":[{"action":{"kind":"click","text":"","replace":false,"submit":false,"amount":0,"keys":""},"target":"Send button","risky":false}]}"#;
+    let recipe: Recipe = serde_json::from_str(text).unwrap();
+    assert_eq!(recipe.steps.len(), 1);
+    assert!(!recipe.steps[0].quiet);
+    // Writing it back leaves the key out while the mark is false.
+    let json = serde_json::to_string(&recipe).unwrap();
+    assert!(!json.contains("quiet"));
 }
 
 #[test]

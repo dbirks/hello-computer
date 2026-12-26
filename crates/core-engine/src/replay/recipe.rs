@@ -55,6 +55,19 @@ pub struct RecipeStep {
     pub action: RecipeAction,
     pub target: String,
     pub risky: bool,
+    /// The step changed nothing in the saved run, by the engine's own
+    /// threshold, and the engine did not call it a small change. When such
+    /// a step changes nothing again in the replay, that is expected: the
+    /// recipe goes on with the next step. A step without the mark that
+    /// changes nothing ends the recipe. Not written when false, so a
+    /// recipe file saved before the mark existed still loads.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub quiet: bool,
+}
+
+/// The serde helper that keeps `quiet` out of the file while it is false.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl RecipeStep {
@@ -64,7 +77,16 @@ impl RecipeStep {
             action,
             target: target.into(),
             risky,
+            quiet: false,
         }
+    }
+
+    /// Marks a step that changed nothing in the saved run, so the replay
+    /// treats the step changing nothing again as expected.
+    #[must_use]
+    pub fn with_quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
+        self
     }
 
     pub(crate) fn step(&self, point: Option<NormPoint>) -> Result<Step, String> {
@@ -158,7 +180,8 @@ impl Recipe {
     /// whose run ended with status done. A trace without a `run_finished`
     /// event keeps the old rule: the oracle result decides. Waits and
     /// actions with no measurable screen change are not useful replay
-    /// steps.
+    /// steps, except clicks: a click is saved even when it changed
+    /// nothing, with the quiet mark.
     pub fn from_trace(path: impl AsRef<Path>) -> Result<Self, RecipeError> {
         let facts = TraceFacts::read(path.as_ref())?;
         // A run that ended in any other state than done left a recipe that
@@ -350,29 +373,32 @@ impl TraceFacts {
                 continue;
             }
             // A key combination with ctrl, shift or alt shows nothing on
-            // screen (copying, selecting) but is still a useful step. Every
-            // other action that changed nothing is dropped, with one
-            // exception kept for the second pass: a plain Home or End press
-            // is useful only when text is typed or another key is pressed
-            // right after it, which the collected steps cannot say yet.
+            // screen (copying, selecting) but is still a useful step. A
+            // plain Home or End press is kept for the second pass below:
+            // it is useful only when text is typed or another key is
+            // pressed right after it, which the collected steps cannot say
+            // yet. Every other action that changed nothing is dropped.
             // The threshold is the engine's own, so saving a run cannot
-            // disagree with the engine about whether it changed anything. A
-            // click the engine called a small change did something and is
-            // kept.
+            // disagree with the engine about whether it changed anything.
             let changed_nothing = diffs
                 .get(&tick)
                 .is_some_and(|changed| *changed < LAST_ACTION_CHANGED_FRACTION);
-            let small_click =
-                matches!(action, Action::Click { .. }) && small_change_ticks.contains(&tick);
+            // A click is saved even when it changed nothing: the replay
+            // needs every click, and the quiet mark below tells it that
+            // changing nothing again is expected. A click the engine
+            // called a small change did something small and keeps no mark.
+            let small_change = small_change_ticks.contains(&tick);
+            let is_click = matches!(action, Action::Click { .. });
             let navigation = changed_nothing && is_bare_home_or_end(&action);
-            if !small_click && !keeps_without_change(&action) && !navigation && changed_nothing {
+            if changed_nothing && !is_click && !keeps_without_change(&action) && !navigation {
                 continue;
             }
             let Some(recipe_action) = RecipeAction::from_action(&action) else {
                 continue;
             };
             let risky = risky_for(&answers, &risky_by_tick, tick, &target, &recipe_action);
-            steps.push(RecipeStep::new(recipe_action, target, risky));
+            let quiet = changed_nothing && !small_change;
+            steps.push(RecipeStep::new(recipe_action, target, risky).with_quiet(quiet));
             bare_navigation.push(navigation);
         }
         // Second pass over the collected steps, from the end: a plain Home

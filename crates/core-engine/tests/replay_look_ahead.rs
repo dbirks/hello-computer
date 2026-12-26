@@ -244,21 +244,17 @@ async fn no_candidate_goes_to_the_planner_with_todays_reason() {
 }
 
 #[tokio::test]
-async fn an_invisible_step_goes_to_the_planner_even_with_a_visible_fill_later() {
+async fn an_invisible_step_ends_the_recipe_even_with_a_visible_fill_later() {
     // The old look-ahead jumped over the steps before it to the first
     // clearly visible one, and a search field is always visible: the steps
-    // "open the menu" and "add to queue" were dropped. Now the planner
-    // takes the turn and the recipe does not advance past the steps in
-    // between: the next turn checks the first step again.
+    // "open the menu" and "add to queue" were dropped. Now the recipe ends
+    // at the invisible step and the planner takes every turn that follows.
     let (planner, decider, mut policy) = look_policy(
         vec![
             direct_answer("click", "Look around"),
             direct_answer("click", "Look around"),
         ],
-        vec![
-            decision_with_next(0.0, 0.0, 1.0, Some((0.0, 0.0, 1.0))),
-            decision_with_next(0.0, 0.0, 1.0, Some((0.0, 0.0, 1.0))),
-        ],
+        vec![decision_with_next(0.0, 0.0, 1.0, Some((0.0, 0.0, 1.0)))],
         recipe(
             "same",
             vec![
@@ -282,8 +278,14 @@ async fn an_invisible_step_goes_to_the_planner_even_with_a_visible_fill_later() 
     assert_eq!(planner.requests().len(), 1);
     assert_eq!(decider.requests().len(), 1);
     assert!(escalations(&recorder).contains(&"target_not_visible".to_string()));
-    // The recipe did not advance past the steps in between: the second
-    // turn still checks the first step, never the fill on the search field.
+    let state = &decider.requests()[0].state;
+    assert!(
+        state.contains("Current step: click on \"Open menu\""),
+        "{state}"
+    );
+    assert!(!state.contains("Search field"), "{state}");
+    // The recipe is gone: the planner decides the next turn too, and the
+    // decider is never asked again.
     let second = next(
         &mut policy,
         context("same", &ledger, &frame, 1, None),
@@ -291,13 +293,8 @@ async fn an_invisible_step_goes_to_the_planner_even_with_a_visible_fill_later() 
     )
     .await;
     assert_eq!(target(&second), "Look around");
-    assert_eq!(decider.requests().len(), 2);
-    let state = &decider.requests()[1].state;
-    assert!(
-        state.contains("Current step: click on \"Open menu\""),
-        "{state}"
-    );
-    assert!(!state.contains("Search field"), "{state}");
+    assert_eq!(planner.requests().len(), 2);
+    assert_eq!(decider.requests().len(), 1);
 }
 
 #[tokio::test]
@@ -332,10 +329,7 @@ async fn an_invisible_mark_unread_step_is_not_passed_to_a_checkbox() {
     let checkbox = recipe_step("Mark as read checkbox", false);
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],
-        vec![
-            decision_with_next(0.66, 0.0, 1.0, Some((1.0, 0.0, 1.0))),
-            pass(),
-        ],
+        vec![decision_with_next(0.66, 0.0, 1.0, Some((1.0, 0.0, 1.0)))],
         recipe("same", vec![recipe_step("Mark as unread", false), checkbox]),
     );
     let frame = frame(0);
@@ -354,17 +348,11 @@ async fn an_invisible_mark_unread_step_is_not_passed_to_a_checkbox() {
         "{:?}",
         escalations(&recorder)
     );
-
-    let second = next(
-        &mut policy,
-        context("same", &ledger, &frame, 1, None),
-        &recorder,
-    )
-    .await;
-    assert_eq!(target(&second), "Mark as unread");
-    assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 2);
-    let state = &decider.requests()[1].state;
+    // The invisible step ended the recipe: the decider was asked once,
+    // only about the invisible step as the current one, never about the
+    // visible checkbox.
+    assert_eq!(decider.requests().len(), 1);
+    let state = &decider.requests()[0].state;
     assert!(
         state.contains("Current step: click on \"Mark as unread\""),
         "{state}"
