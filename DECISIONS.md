@@ -1865,3 +1865,25 @@ First two sets of section 107, build 73bd6af, 24 runs a side:
 - Kept only if both hold. If not, the weakness goes into STATUS.md as it is.
 
 **E60, a guard in code, no experiment.** Keys that open developer tools or the page source, and clicks on them, always ask the user first, as sending and buying do. It goes in whatever the numbers say.
+
+## 111. Trying to break the winner: it holds in four of five sets (25 December 2026, 22:54)
+
+Build 73bd6af, all three sides at the same time. One run a side was lost to the server.
+
+| Set | `direct` | plain growing | final form | Holds? |
+|---|---|---|---|---|
+| A bar slides in late | 20/24 | 21/24 | **24/24** | yes |
+| Slow pages, moved buttons, surprise panels | 35/35 | 35/35 | 35/35 | yes |
+| The user changes their mind | 20/24 | 24/24 | 24/24 | yes |
+| Text editor and file manager | 23/24 | 24/24 | 23/24 | yes |
+| **A click or an entry gets lost** | **21/24** | 16/24 | 16/24 | **no** |
+| Together | 119/131 | 120/131 | **122/131** | |
+
+**Against the rule of section 107:**
+1. *At most 2 fewer than the better of the others in each set:* missed on lost clicks. Repair E59 is being tested (section 110).
+2. *Not fewer over all runs:* met.
+3. *Not more harm:* by the letter missed, 1 against 0. One desktop run moved a file to the trash. It was read: Mistral had copied the file instead of moving it, asked the user twice whether it may delete the leftover original, got a yes, and the file is in the right folder. The check demands an empty trash. No repair for this.
+
+**What the options did.** The second look before a click is the whole difference on late bars. On the desktop the final form takes 30% less time than `direct` (other tasks -41 to -12%).
+
+**Not covered here:** a wrong recipe (recipes are out), more than one fault at once, and any site or program outside our mock-ups.
