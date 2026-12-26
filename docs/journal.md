@@ -409,3 +409,16 @@ One run per task says nothing about which is better. It did show four faults in 
 - **My own slips.**
   - My check script said "ALL OK" in spite of a clippy error, for how long I do not know. I only read the last lines.
   - Two counting scripts gave wrong answers today. One matched the first of seven equal search fields, the other said "this jump never happens" because it could not see most runs. A zero needs a check that the counter can count at all.
+
+## 25 December 2026, afternoon and evening (13:15 to 19:30)
+
+- **The second full set decided it.** 114 runs a side, none lost. Final form without recipes 112, plain growing 108, with recipes 100. The first improvement that held on both sets, and the first chain that lost on both.
+- **My own repair opened a new hole.** Two options, each tested alone, cancelled each other out: one typed and pressed Enter in a single step, and so jumped over the other one's look at the recipient. Found by reading a failed run. No test had put the two together.
+- **An old number was too good.** Saved runs still held the steps from after the user had changed their mind. Without them the chain is 10% faster on ordinary tasks, not 27%. Nobody had asked where a recipe step came from.
+- **Our test was wrong too.** One task demanded four mails in a fixed order that its text never named. A separate agent then found the same flaw in 5 of the 14 unseen tasks, before anything was scored on them. It reported counts only, so the set stays sealed.
+- **Ninth review with Gemini.** "No chain wins" was too strong for its taste: all 14 failures had two causes that could be named. It proposed a form without them. Worked out on the recorded runs first (18% to gain at best), then built. It is 526 lines shorter than what it replaces.
+- **Qwen4 and Mistral workers:** seven pieces in the afternoon and evening. Mistral, free while nothing was measured, took 12 minutes for one in a single go. Qwen4 needed up to four restarts a piece, all without a hand. One report said "0 failed" while two tests failed. One brief of mine allowed something it should not have, and the worker did as told.
+- **My own slips.**
+  - I emptied a settings file that a running plan still read. One side ran in the wrong form and had to be thrown away.
+  - 46 new recipes were not readable inside the container. The set started, failed at once and was started again.
+  - I called the chain failed one set too early and had to take it back an hour later. That it failed in the end does not make the first call right.
