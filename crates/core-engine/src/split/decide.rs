@@ -12,9 +12,7 @@ use agent_types::{
 
 use crate::{policy::StepContext, safety::is_risky};
 
-pub(crate) use super::questions::{
-    answer, blocker_question, location_question, probability, unit, visibility_question,
-};
+use super::questions::{answer, probability, unit};
 use super::{SplitConfig, plan::FollowUp, plan::PlanState};
 
 pub(crate) enum Gate {

@@ -1,7 +1,6 @@
 //! `agent run "<goal>"`: one goal on the desktop, with live status lines.
 
 use std::{
-    fs,
     io::{IsTerminal, Write},
     path::Path,
     sync::Arc,
@@ -12,31 +11,18 @@ use agent_types::{
     config::{DeciderKind, EnginePolicy},
 };
 use anyhow::{Result, anyhow};
-use core_engine::{
-    DirectPolicy, Engine, GrowingPolicy, Policy, ReplayPolicy, SplitConfig, SplitPolicy,
-    replay::Recipe,
-};
+use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use tokio::sync::{broadcast, mpsc};
 
 /// Runs the goal and returns the exit code: 0 only when the agent is done.
-pub async fn run(
-    goal: &str,
-    yes: bool,
-    display: Option<&str>,
-    recipe: Option<&Path>,
-    config: &Config,
-) -> Result<u8> {
+pub async fn run(goal: &str, yes: bool, display: Option<&str>, config: &Config) -> Result<u8> {
     // The policy comes before the desktop connect and before any warning
     // about the desktop: a config that cannot run (split with no decider,
-    // an unusable [planner], or a --recipe that is missing, broken or has
-    // no decision model) must fail with one clear sentence, before the
+    // an unusable [planner]) must fail with one clear sentence, before the
     // portal dialog opens or the mouse moves.
-    let policy = match recipe {
-        Some(path) => recipe_policy(config, path)?,
-        None => build_policy(config)?,
-    };
+    let policy = build_policy(config)?;
     warn_about_real_desktop();
     // The recipient look is optional: it asks only when the check is on
     // and the config names a decider.
@@ -107,11 +93,6 @@ pub async fn run(
 /// fix when the config cannot produce one. The service factory uses the same
 /// function, so both entry points decide the same way.
 pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
-    if config.engine.policy == EnginePolicy::Replay {
-        anyhow::bail!(
-            "policy \"replay\" needs a recipe: pass one with `agent run \"<goal>\" --recipe FILE`, built with `agent recipe RUN_DIR`."
-        );
-    }
     let client = ChatClient::new(&config.planner).map_err(|error| {
         anyhow!(
             "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
@@ -143,59 +124,7 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
                 SplitConfig::default(),
             )))
         }
-        EnginePolicy::Replay => {
-            anyhow::bail!(
-                "policy \"replay\" needs a recipe: pass one with `agent run \"<goal>\" --recipe FILE`, built with `agent recipe RUN_DIR`."
-            )
-        }
     }
-}
-
-/// The replay policy `agent run --recipe` uses: the recipe from the file,
-/// the decision model the config names, and a growing partner built by the
-/// one function the growing policy itself uses, so every growing option
-/// applies to it. Fails with one clear sentence when the file is missing or
-/// broken, or when the config names no decision model; it runs before the
-/// desktop is touched.
-pub(crate) fn recipe_policy(config: &Config, path: &Path) -> Result<Box<dyn Policy>> {
-    let text = fs::read_to_string(path).map_err(|error| {
-        anyhow!(
-            "could not read the recipe {}: {error}. Build one with `agent recipe RUN_DIR`, then pass it with --recipe.",
-            path.display()
-        )
-    })?;
-    let recipe: Recipe = serde_json::from_str(&text).map_err(|error| {
-        anyhow!(
-            "the recipe {} is not a valid recipe file: {error}. Build one with `agent recipe RUN_DIR`, then pass it with --recipe.",
-            path.display()
-        )
-    })?;
-    let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&config.planner).map_err(
-        |error| {
-            anyhow!(
-                "could not set up the planner client: {error}. Check the [planner] section of the config and the PLANNER_* environment variables, then try again."
-            )
-        },
-    )?);
-    // The replay policy checks every step with a decision model; without
-    // one there is nothing to check with.
-    if config.decider.kind == DeciderKind::Off {
-        anyhow::bail!(
-            "the replay policy needs a decision model: set [decider] kind to \"chat\" or \"valen\" (or set DECIDER_KIND), then try again."
-        );
-    }
-    let decider = decider_from_config(config, Arc::clone(&planner)).map_err(|error| {
-        anyhow!(
-            "could not set up the decider: {error}. Check the [decider] section of the config and the DECIDER_KIND environment variable, then try again."
-        )
-    })?;
-    let partner: Box<dyn Policy> = Box::new(growing_policy(Arc::clone(&planner), config)?);
-    Ok(Box::new(ReplayPolicy::new(
-        Arc::clone(&planner),
-        decider,
-        Some(recipe),
-        partner,
-    )))
 }
 
 /// The growing policy one run uses: the aim check optional, every growing
@@ -385,7 +314,6 @@ fn ask_confirmation(question: &str, yes: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core_engine::replay::{RecipeAction, RecipeStep};
 
     /// The default config with the growing policy selected. Building a
     /// policy makes no request, so the default planner config builds here.
@@ -393,73 +321,6 @@ mod tests {
         let mut config = Config::default();
         config.engine.policy = EnginePolicy::Growing;
         config
-    }
-
-    /// A valid recipe file with one step, written to `path`.
-    fn write_recipe(path: &Path) {
-        let recipe = Recipe {
-            goal: "repeat the task".into(),
-            steps: vec![RecipeStep::new(
-                RecipeAction::new("click"),
-                "a button",
-                false,
-            )],
-        };
-        fs::write(path, serde_json::to_string(&recipe).unwrap()).unwrap();
-    }
-
-    /// The error `recipe_policy` ends with for a config and file that
-    /// cannot build a policy; panics when one builds anyway.
-    fn recipe_error(config: &Config, path: &Path) -> anyhow::Error {
-        match recipe_policy(config, path) {
-            Ok(_) => panic!("the policy must not build here"),
-            Err(error) => error,
-        }
-    }
-
-    #[test]
-    fn recipe_policy_needs_a_readable_file_and_a_decision_model() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = Config::default();
-        // A missing file ends with one sentence that names --recipe.
-        let missing = dir.path().join("gone.json");
-        let error = recipe_error(&config, &missing);
-        assert!(
-            error.to_string().contains("--recipe"),
-            "the missing-file sentence must name --recipe: {error}"
-        );
-        // A broken file ends the same way.
-        let broken = dir.path().join("broken.json");
-        fs::write(&broken, "not a recipe").unwrap();
-        let error = recipe_error(&config, &broken);
-        assert!(
-            error.to_string().contains("not a valid recipe file"),
-            "the broken-file sentence must say so: {error}"
-        );
-        // A valid file but no decision model in the config: one sentence
-        // that names the setting to fix.
-        let good = dir.path().join("good.json");
-        write_recipe(&good);
-        let error = recipe_error(&config, &good);
-        assert!(
-            error.to_string().contains("decision model"),
-            "the no-decider sentence must name it: {error}"
-        );
-    }
-
-    #[test]
-    fn recipe_policy_builds_replay_with_the_config_options() {
-        let dir = tempfile::tempdir().unwrap();
-        let good = dir.path().join("good.json");
-        write_recipe(&good);
-        let mut config = Config::default();
-        config.decider.kind = DeciderKind::Chat;
-        // The policy built with --recipe is "replay", whatever the config's
-        // own policy says. Its turns the recipe does not answer go to a
-        // growing partner, built with the config's growing options.
-        config.engine.policy = EnginePolicy::Growing;
-        let built = recipe_policy(&config, &good).unwrap();
-        assert_eq!(built.name(), "replay");
     }
 
     #[test]
@@ -485,6 +346,10 @@ mod tests {
     fn the_one_step_typing_option_wires_into_the_prompts() {
         let mut config = Config::default();
         config.engine.policy = EnginePolicy::Direct;
+        // Both typing options are on by default now; pin them off so the
+        // first half of the test still checks the base instructions.
+        config.engine.type_at_cursor = false;
+        config.engine.one_step_typing = false;
         // The option off: the base instructions.
         let built = build_policy(&config).unwrap();
         assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);

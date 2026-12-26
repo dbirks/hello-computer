@@ -12,13 +12,12 @@ use agent_types::{
     ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider, ModelError,
     Recorder, TraceEvent,
 };
-use image::RgbImage;
 
 use crate::{
     aim, direct,
     engine::goal_now::GoalState,
     ledger::Ledger,
-    policy::{Handover, Policy, Step, StepContext},
+    policy::{Policy, Step, StepContext},
 };
 
 /// The text that stands in place of a picture the growing conversation
@@ -35,13 +34,6 @@ const MAX_RETAINED_TURNS: usize = 60;
 /// bench reads it through [`is_pictures_removed_reason`] to keep the records
 /// out of the escalation score.
 const PICTURES_REMOVED_PREFIX: &str = "pictures_removed";
-
-/// The two sentences a request with a recipe handover carries around the
-/// extra picture: what the handover is, and what the model must do about
-/// the step — check the two pictures and repeat the step only when it did
-/// not take effect. Exact wording, tested.
-const HANDOVER_BEFORE_TEXT: &str = "The last steps came from a saved recipe of a run that finished such a task. Nobody has checked yet whether the last one took effect. The screen just before it:";
-const HANDOVER_AFTER_TEXT: &str = "The screen now, after that step, follows below. Compare the two, also small things such as a count. If the step took effect, do not do it again. If it did not, do it again.";
 
 pub struct GrowingPolicy {
     model: Arc<dyn ChatModel>,
@@ -81,10 +73,6 @@ pub struct GrowingPolicy {
     /// The Valen aim check; off unless `[engine] valen_aim` is on and a
     /// decision model is configured. See the `aim` module.
     aim: aim::Aim,
-    /// The screen the recipe's last step was decided on, handed over by the
-    /// replay policy through [`Policy::handover`]. It stays for exactly one
-    /// request, the next one, fresh or continued.
-    pending_handover: Option<Arc<RgbImage>>,
 }
 
 impl fmt::Debug for GrowingPolicy {
@@ -116,7 +104,6 @@ impl GrowingPolicy {
             one_step_typing: false,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
             aim: aim::Aim::default(),
-            pending_handover: None,
         }
     }
 
@@ -206,9 +193,6 @@ impl Policy for GrowingPolicy {
         ctx: StepContext<'_>,
         recorder: &dyn Recorder,
     ) -> Result<Step, ModelError> {
-        // The handover stays for exactly one request: this one. Taking it
-        // here means a failed call loses it, which the option allows.
-        let handover = self.pending_handover.take();
         let correction = self.goal_state.corrected(ctx.ledger);
         let had_goal_now = self.goal_state.goal_now().is_some();
         if correction {
@@ -239,18 +223,11 @@ impl Policy for GrowingPolicy {
         if self.keep_images > 0 && assistant_turn_count(&self.conversation) > MAX_RETAINED_TURNS {
             restart = true;
         }
-        // The handover needs room for two pictures: the extra one and the
-        // one of this turn. With max_images 1 the sentences and the extra
-        // picture stay out.
-        let handover = handover.filter(|_| self.max_images >= 2);
         // The next picture would exceed the limit. Off, the conversation
         // starts afresh, exactly as before. On, the older pictures are
         // dropped instead, so the answers and the order of the texts stay and
-        // only the picture payloads go. The extra handover picture counts
-        // like any other picture.
-        let handover_pictures = usize::from(handover.is_some());
-        let images_full =
-            image_count(&self.conversation).saturating_add(1 + handover_pictures) > self.max_images;
+        // only the picture payloads go.
+        let images_full = image_count(&self.conversation).saturating_add(1) > self.max_images;
         if images_full && !restart {
             if self.keep_images == 0 {
                 restart = true;
@@ -267,9 +244,9 @@ impl Policy for GrowingPolicy {
             }
         }
         let (request, prompt) = if restart {
-            self.fresh_request(&ctx, handover.as_ref())
+            self.fresh_request(&ctx)
         } else {
-            self.continuation_request(&ctx, new_lines.unwrap_or_default(), handover.as_ref())
+            self.continuation_request(&ctx, new_lines.unwrap_or_default())
         };
         recorder.record(&TraceEvent::PlannerRequest {
             tick: ctx.tick,
@@ -306,12 +283,6 @@ impl Policy for GrowingPolicy {
         Ok(step)
     }
 
-    /// Stores the handover screen for exactly one request: the next one,
-    /// fresh or continued. A failed call loses it, which is fine.
-    fn handover(&mut self, handover: Handover) {
-        self.pending_handover = Some(handover.before);
-    }
-
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
         let summary = direct::summarize_with_model(&*self.model, lines).await?;
         // The engine compacts after this call returns. The next request must
@@ -326,43 +297,14 @@ impl GrowingPolicy {
     /// the fresh request with the system prompt, the goal zone and one
     /// picture of this turn, built from the one [`direct::planner_request`].
     /// The restart branch of `next_step` builds from it, so the planner's
-    /// requests keep their shape. With a handover the two sentences and the
-    /// extra picture sit directly before the volatile tail.
-    fn fresh_request(
-        &self,
-        ctx: &StepContext<'_>,
-        handover: Option<&Arc<RgbImage>>,
-    ) -> (ChatRequest, String) {
-        let Some(before) = handover else {
-            return direct::planner_request(
-                ctx,
-                self.goal_state.goal_now(),
-                &self.system_prompt,
-                self.aim.enabled(),
-            );
-        };
-        // The same zones as [`direct::planner_request`], built here because
-        // the handover parts sit between the goal zone and the tail.
-        let text_a = direct::goal_and_ledger(ctx.goal, ctx.ledger, self.goal_state.goal_now());
-        let text_b = direct::volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
-        let parts = vec![
-            ChatPart::Text(text_a),
-            ChatPart::Text(HANDOVER_BEFORE_TEXT.to_owned()),
-            ChatPart::Image(Arc::clone(before)),
-            ChatPart::Text(HANDOVER_AFTER_TEXT.to_owned()),
-            ChatPart::Text(text_b),
-            ChatPart::Image(Arc::clone(&ctx.frame.image)),
-        ];
-        let turns = vec![
-            ChatTurn::text(ChatRole::System, &self.system_prompt),
-            ChatTurn {
-                role: ChatRole::User,
-                parts,
-            },
-        ];
-        let request = direct::planner_request_from_turns(turns, ctx.effort, self.aim.enabled());
-        let prompt = prompt_from_turns(&request.turns);
-        (request, prompt)
+    /// requests keep their shape.
+    fn fresh_request(&self, ctx: &StepContext<'_>) -> (ChatRequest, String) {
+        direct::planner_request(
+            ctx,
+            self.goal_state.goal_now(),
+            &self.system_prompt,
+            self.aim.enabled(),
+        )
     }
 
     /// Commit one finished turn: the conversation, the ledger lines and the
@@ -388,26 +330,19 @@ impl GrowingPolicy {
 
     /// Extend the saved conversation with one new user message. The old
     /// messages are cloned unchanged; only the delta and volatile tail are
-    /// new. With a handover the two sentences and the extra picture sit
-    /// directly before the volatile tail.
+    /// new.
     fn continuation_request(
         &self,
         ctx: &StepContext<'_>,
         new_lines: Vec<String>,
-        handover: Option<&Arc<RgbImage>>,
     ) -> (ChatRequest, String) {
-        let mut parts = Vec::with_capacity(3 + usize::from(handover.is_some()) * 3);
+        let mut parts = Vec::with_capacity(3);
         // An empty text part is not valid for every model server.
         if !new_lines.is_empty() {
             parts.push(ChatPart::Text(format!(
                 "New since last turn:\n{}",
                 new_lines.join("\n")
             )));
-        }
-        if let Some(before) = handover {
-            parts.push(ChatPart::Text(HANDOVER_BEFORE_TEXT.to_owned()));
-            parts.push(ChatPart::Image(Arc::clone(before)));
-            parts.push(ChatPart::Text(HANDOVER_AFTER_TEXT.to_owned()));
         }
         let tail = direct::volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
         parts.push(ChatPart::Text(tail));

@@ -2,7 +2,6 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
-mod replay_support;
 
 use std::{
     sync::{Arc, Mutex},
@@ -10,16 +9,13 @@ use std::{
 };
 
 use agent_types::{
-    Action, BackendError, DesktopBackend, Frame, KeyCombo, ModelError, MouseButton, NormPoint,
-    Recorder, ScreenSize, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent, TraceEvent,
-    WindowInfo,
+    BackendError, DesktopBackend, Frame, KeyCombo, ModelError, MouseButton, NormPoint, Recorder,
+    ScreenSize, SessionCommand, SessionEvent, SessionStatus, TakeoverEvent, TraceEvent, WindowInfo,
 };
 use async_trait::async_trait;
 use common::*;
-use core_engine::{DirectPolicy, Engine, EngineConfig, Policy, ReplayPolicy, Step, StepContext};
+use core_engine::{Engine, EngineConfig, Policy, Step, StepContext};
 use image::{Rgb, RgbImage};
-use replay_support::{ScriptedDecider, direct_answer, pass, recipe, recipe_step, stop};
-use serde_json::json;
 use tokio::{
     sync::{broadcast, mpsc},
     task::JoinHandle,
@@ -259,46 +255,6 @@ impl Policy for FramePolicy {
     }
 }
 
-/// Wraps the replay policy and shifts the screen once, before the first
-/// decision, so the engine's look-again sees a moved screen.
-struct ShiftOncePolicy {
-    inner: ReplayPolicy,
-    backend: Arc<FakeBackend>,
-    shift: Frame,
-    shifted: bool,
-}
-
-#[async_trait]
-impl Policy for ShiftOncePolicy {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-
-    fn system_prompt(&self) -> &str {
-        self.inner.system_prompt()
-    }
-
-    async fn next_step(
-        &mut self,
-        ctx: StepContext<'_>,
-        recorder: &dyn Recorder,
-    ) -> Result<Step, ModelError> {
-        if !self.shifted {
-            self.shifted = true;
-            self.backend.set_frame(self.shift.clone());
-        }
-        self.inner.next_step(ctx, recorder).await
-    }
-
-    async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
-        self.inner.summarize(lines).await
-    }
-
-    fn action_not_run(&mut self) {
-        self.inner.action_not_run();
-    }
-}
-
 fn big_frame(color: u8) -> Frame {
     let mut image = RgbImage::new(1280, 800);
     for pixel in image.pixels_mut() {
@@ -526,78 +482,6 @@ async fn a_risky_action_is_not_captured_twice() {
 }
 
 #[tokio::test]
-async fn a_stopped_recipe_ends_and_the_planner_click_runs_after_the_skip() {
-    // The decider stops the recipe: it ends for good and the planner takes
-    // the turns. Its first click is skipped because the screen moved; the
-    // planner proposes it again and it runs, at the point the planner named.
-    let backend = Arc::new(FakeBackend::new(0));
-    backend.set_change_on_action(false);
-    let planner_click = |target: &str| {
-        let mut answer = direct_answer("click", target);
-        answer["x"] = json!(250);
-        answer["y"] = json!(750);
-        answer
-    };
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        planner_click("First button"),
-        planner_click("First button"),
-        direct_answer("done", ""),
-    ]));
-    let decider = ScriptedDecider::new(vec![stop()]);
-    let replay = ReplayPolicy::new(
-        planner.clone(),
-        decider.clone(),
-        Some(recipe(
-            "test goal",
-            vec![recipe_step("First button", false)],
-        )),
-        Box::new(DirectPolicy::new(planner.clone())),
-    );
-    let policy = ShiftOncePolicy {
-        inner: replay,
-        backend: Arc::clone(&backend),
-        shift: frame(255),
-        shifted: false,
-    };
-    let recorder = Arc::new(FakeRecorder::default());
-    let (handle, _commands, _events) = spawn_run(
-        backend.clone(),
-        Box::new(policy),
-        Arc::clone(&recorder),
-        config(true),
-    );
-    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
-    // The skipped click ran once, on the second decision, at the point the
-    // planner located. The decider was asked only once, before the recipe
-    // ended: after a planner turn it is never asked again.
-    assert_eq!(
-        backend.actions(),
-        vec![Action::Click {
-            at: NormPoint::new(0.25, 0.75),
-            button: MouseButton::Left,
-            count: 1,
-        }]
-    );
-    let escalations = escalations(&recorder);
-    assert_eq!(
-        escalations
-            .iter()
-            .filter(|reason| *reason == "moved_before_click")
-            .count(),
-        1
-    );
-    assert_eq!(decider.requests().len(), 1);
-    // The skipped turn added nothing to the history.
-    let lines = ledger_lines(&recorder);
-    assert_eq!(lines.len(), 1);
-    assert!(
-        lines[0].starts_with("Did: click \"First button\"."),
-        "{}",
-        lines[0]
-    );
-}
-
-#[tokio::test]
 async fn option_off_runs_the_click_without_looking_again() {
     let backend = Arc::new(FakeBackend::new(0));
     backend.set_change_on_action(false);
@@ -683,126 +567,6 @@ impl Policy for NotRunPolicy {
     fn action_refused(&mut self) {
         *self.refused.lock().unwrap() += 1;
     }
-}
-
-#[tokio::test]
-async fn replay_reasks_the_step_the_engine_skipped() {
-    let backend = Arc::new(FakeBackend::new(0));
-    backend.set_change_on_action(false);
-    // Each click lands on a full-screen flip, so the replay policy sees a
-    // real change after the first click and does not treat the recipe as
-    // stuck.
-    backend.set_action_frames(vec![frame(0), frame(255)]);
-    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
-    let decider = ScriptedDecider::new(vec![pass(), pass(), pass()]);
-    let replay = ReplayPolicy::new(
-        planner.clone(),
-        decider.clone(),
-        Some(recipe(
-            "test goal",
-            vec![
-                recipe_step("First button", false),
-                recipe_step("Second button", false),
-            ],
-        )),
-        Box::new(DirectPolicy::new(planner.clone())),
-    );
-    let policy = ShiftOncePolicy {
-        inner: replay,
-        backend: Arc::clone(&backend),
-        shift: frame(255),
-        shifted: false,
-    };
-    let recorder = Arc::new(FakeRecorder::default());
-    let (handle, _commands, _events) = spawn_run(
-        backend.clone(),
-        Box::new(policy),
-        Arc::clone(&recorder),
-        config(true),
-    );
-    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
-    // Both clicks ran: the skipped first click was asked for again and
-    // carried out on the next turn, then the second one. Without the
-    // rewind the first click would be lost and the second would run first.
-    assert_eq!(backend.actions().len(), 2);
-    let lines = ledger_lines(&recorder);
-    assert_eq!(lines.len(), 2);
-    assert!(
-        lines[0].starts_with("Did: click \"First button\"."),
-        "{}",
-        lines[0]
-    );
-    assert!(
-        lines[1].starts_with("Did: click \"Second button\"."),
-        "{}",
-        lines[1]
-    );
-    // One look-again skip; the recipe survived it, so the only other
-    // escalation is the normal end-of-recipe one.
-    let escalations = escalations(&recorder);
-    assert_eq!(
-        escalations
-            .iter()
-            .filter(|reason| *reason == "moved_before_click")
-            .count(),
-        1
-    );
-    // The decision model checked the first step twice (once skipped, once
-    // carried out) and the second step once. The planner was needed only
-    // for the final done, never for a click.
-    assert_eq!(decider.requests().len(), 3);
-    assert_eq!(planner.requests().len(), 1);
-}
-
-#[tokio::test]
-async fn replay_runs_both_steps_when_look_again_is_off() {
-    let backend = Arc::new(FakeBackend::new(0));
-    // change_on_action stays on: each click flips the screen, so the
-    // replay policy sees progress after every step.
-    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
-    let decider = ScriptedDecider::new(vec![pass(), pass()]);
-    let replay = ReplayPolicy::new(
-        planner.clone(),
-        decider.clone(),
-        Some(recipe(
-            "test goal",
-            vec![
-                recipe_step("First button", false),
-                recipe_step("Second button", false),
-            ],
-        )),
-        Box::new(DirectPolicy::new(planner.clone())),
-    );
-    let recorder = Arc::new(FakeRecorder::default());
-    let (handle, _commands, _events) = spawn_run(
-        backend.clone(),
-        Box::new(replay),
-        Arc::clone(&recorder),
-        config(false),
-    );
-    assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
-    // Both steps run in order, exactly as they do without the feature.
-    assert_eq!(backend.actions().len(), 2);
-    let lines = ledger_lines(&recorder);
-    assert_eq!(lines.len(), 2);
-    assert!(
-        lines[0].starts_with("Did: click \"First button\"."),
-        "{}",
-        lines[0]
-    );
-    assert!(
-        lines[1].starts_with("Did: click \"Second button\"."),
-        "{}",
-        lines[1]
-    );
-    let escalations = escalations(&recorder);
-    assert!(
-        !escalations
-            .iter()
-            .any(|reason| reason == "moved_before_click")
-    );
-    assert_eq!(decider.requests().len(), 2);
-    assert_eq!(planner.requests().len(), 1);
 }
 
 #[tokio::test]

@@ -14,10 +14,7 @@ use agent_types::{
     config::{Config, DeciderKind, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use core_engine::replay::Recipe;
-use core_engine::{
-    DirectPolicy, Engine, GrowingPolicy, Policy, ReplayPolicy, SplitConfig, SplitPolicy,
-};
+use core_engine::{DirectPolicy, Engine, GrowingPolicy, Policy, SplitConfig, SplitPolicy};
 use flight_recorder::FileRecorder;
 use model_clients::{chat_decider::decider_from_config, planner::ChatClient};
 use os_backend::x11::X11Backend;
@@ -44,7 +41,6 @@ pub struct RunOptions {
     pub config_path: Option<PathBuf>,
     /// `--policy` override: any engine.policy name, else the config decides.
     pub policy: Option<String>,
-    pub recipes: Option<PathBuf>,
     pub hide_details: bool,
 }
 
@@ -55,9 +51,8 @@ pub struct RunOutcome {
 }
 
 #[derive(Clone, Copy)]
-struct PolicyRequest<'a> {
+struct PolicyRequest {
     kind: EnginePolicy,
-    recipes_dir: Option<&'a Path>,
 }
 
 /// How the engine task ended: normally, panicked, or past the time limit.
@@ -71,7 +66,7 @@ async fn attempt(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
-    policy: PolicyRequest<'_>,
+    policy: PolicyRequest,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
@@ -117,13 +112,7 @@ async fn attempt(
     let recipient_decider = recipient_look_decider(config, Arc::clone(&planner))?;
     let mut engine = Engine::new(
         Arc::clone(&backend),
-        build_policy_for_scenario(
-            policy.kind,
-            &planner,
-            config,
-            Some(&scenario.id),
-            policy.recipes_dir,
-        )?,
+        build_policy(policy.kind, &planner, config)?,
         Arc::new(gate),
         engine_config,
     )
@@ -320,21 +309,10 @@ async fn attempt(
 
 /// Builds a fresh policy for one attempt. Most policies keep state between
 /// ticks, so every attempt, and every retry, gets its own.
-#[cfg(test)]
 fn build_policy(
     policy: EnginePolicy,
     planner: &Arc<dyn ChatModel>,
     config: &Config,
-) -> Result<Box<dyn Policy>> {
-    build_policy_for_scenario(policy, planner, config, None, None)
-}
-
-fn build_policy_for_scenario(
-    policy: EnginePolicy,
-    planner: &Arc<dyn ChatModel>,
-    config: &Config,
-    scenario_id: Option<&str>,
-    recipes_dir: Option<&Path>,
 ) -> Result<Box<dyn Policy>> {
     match policy {
         EnginePolicy::Direct => {
@@ -358,27 +336,11 @@ fn build_policy_for_scenario(
                 SplitConfig::default(),
             )))
         }
-        EnginePolicy::Replay => {
-            let decider = decider_from_config(config, Arc::clone(planner))
-                .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
-            let recipe = load_recipe(recipes_dir, scenario_id)?;
-            // The turns the recipe does not go to a growing policy, built
-            // by the one function the growing policy itself uses, so every
-            // growing option applies to it.
-            let partner: Box<dyn Policy> = Box::new(growing_policy(planner, config)?);
-            Ok(Box::new(ReplayPolicy::new(
-                Arc::clone(planner),
-                decider,
-                recipe,
-                partner,
-            )))
-        }
     }
 }
 
 /// The growing policy one run uses: the aim check optional, every growing
-/// option wired from the config. The replay policy builds its inner policy
-/// with this same function, so the two can never drift apart.
+/// option wired from the config.
 fn growing_policy(planner: &Arc<dyn ChatModel>, config: &Config) -> Result<GrowingPolicy> {
     // The aim check is optional: without a decider it builds, off.
     let aim = aim_decider(config, Arc::clone(planner))?;
@@ -428,23 +390,6 @@ fn counts_towards_score(reason: &str) -> bool {
     !core_engine::is_aim_reason(reason)
         && !core_engine::recipient::is_recipient_look_reason(reason)
         && !core_engine::growing::is_pictures_removed_reason(reason)
-}
-
-fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<Recipe>> {
-    let (Some(dir), Some(scenario_id)) = (dir, scenario_id) else {
-        return Ok(None);
-    };
-    let path = dir.join(format!("{scenario_id}.json"));
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(anyhow!("could not read recipe {}: {error}", path.display()));
-        }
-    };
-    let recipe = serde_json::from_str(&text)
-        .with_context(|| format!("could not parse recipe {}", path.display()))?;
-    Ok(Some(recipe))
 }
 
 /// Wraps the recorder so holdout runs can skip saving frames.
@@ -684,7 +629,7 @@ async fn attempt_with_retry(
     sandbox: &Sandbox,
     scenario: &Scenario,
     config: &Config,
-    policy: PolicyRequest<'_>,
+    policy: PolicyRequest,
     runs_dir: &Path,
     save_frames: bool,
     repeat: u32,
@@ -819,7 +764,7 @@ fn unit_line(unit: usize, total: usize, result: &RunResult) -> String {
 
 /// Whether a policy asks the decision model, so that it must be healthy.
 pub(crate) fn needs_decider(policy: EnginePolicy) -> bool {
-    matches!(policy, EnginePolicy::Split | EnginePolicy::Replay)
+    matches!(policy, EnginePolicy::Split)
 }
 
 /// The policy a run uses: the `--policy` flag when given, else the config.
@@ -829,9 +774,8 @@ fn selected_policy(flag: Option<&str>, from_config: EnginePolicy) -> Result<Engi
         Some("direct") => Ok(EnginePolicy::Direct),
         Some("split") => Ok(EnginePolicy::Split),
         Some("growing") => Ok(EnginePolicy::Growing),
-        Some("replay") => Ok(EnginePolicy::Replay),
         Some(other) => {
-            bail!("unknown policy {other:?}; expected direct, split, growing or replay")
+            bail!("unknown policy {other:?}; expected direct, split or growing")
         }
     }
 }
@@ -944,7 +888,6 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
                 &config,
                 PolicyRequest {
                     kind: policy,
-                    recipes_dir: options.recipes.as_deref(),
                 },
                 &runs_dir,
                 save_frames,
@@ -997,7 +940,6 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     let system_prompt = match policy {
         EnginePolicy::Direct | EnginePolicy::Growing => core_engine::direct::SYSTEM_PROMPT,
         EnginePolicy::Split => core_engine::split::SYSTEM_PROMPT,
-        EnginePolicy::Replay => core_engine::replay::REPLAY_SYSTEM_PROMPT,
     };
     let system_prompt_tokens = u32::try_from(system_prompt.chars().count() / 4).unwrap_or_default();
     card.totals = if options.hide_details {

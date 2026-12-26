@@ -161,14 +161,12 @@ impl Default for VoiceConfig {
 #[serde(rename_all = "lowercase")]
 pub enum EnginePolicy {
     /// One planner call per step.
-    #[default]
     Direct,
     /// A planner that lays out waypoints, plus a fast decider for questions.
     Split,
     /// A growing conversation that reuses earlier turns for prompt caching.
+    #[default]
     Growing,
-    /// Saved steps checked by a fast decider, with planner fallback.
-    Replay,
 }
 
 impl EnginePolicy {
@@ -179,7 +177,6 @@ impl EnginePolicy {
             Self::Direct => "direct",
             Self::Split => "split",
             Self::Growing => "growing",
-            Self::Replay => "replay",
         }
     }
 }
@@ -187,9 +184,11 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct", "split", "growing" or "replay".
+    /// Which policy runs: "direct", "split" or "growing".
+    /// "growing" by default. ENGINE_POLICY sets this too.
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
+    /// 40 by default. ENGINE_MAX_IMAGES sets this too.
     pub max_images: usize,
     /// How many screenshots a growing conversation keeps when it would
     /// otherwise start afresh for the picture limit: 0 (the default) turns
@@ -213,15 +212,15 @@ pub struct EngineConfig {
     /// proposes for the third time from a screen that looks like the screen
     /// an earlier copy of the action ran on. Off by default.
     pub refuse_repeats: bool,
-    /// Refuse sends to a bare recipient name until it is resolved. With
-    /// the option on and a `[decider]` configured, the engine also asks
-    /// the decider before an Enter or Tab on an open name whether a list
-    /// of suggested contacts is open; a name with no list stays open, so
-    /// the next send is refused.
+    /// Refuse sends to a bare recipient name until it is resolved. On by
+    /// default. With the option on and a `[decider]` configured, the engine
+    /// also asks the decider before an Enter or Tab on an open name whether
+    /// a list of suggested contacts is open; a name with no list stays
+    /// open, so the next send is refused.
     pub check_recipient: bool,
     /// When true, the engine takes one fresh picture right before a point
     /// action that did not go through the confirmation step, and skips the
-    /// action when the screen moved in the meantime. Off by default.
+    /// action when the screen moved in the meantime. On by default.
     pub look_again: bool,
     /// When true, the direct and growing policies ask the decision model
     /// where a named target of a click, fill or hover is on the screen,
@@ -236,14 +235,13 @@ pub struct EngineConfig {
     /// over a selection: a "type" answer at x 0, y 0 becomes typing without
     /// a click, and a replace-fill that follows a selection types over it
     /// instead of selecting everything. The engine safety net and the extra
-    /// instruction line both belong to this switch. Off by default; with it
-    /// off the prompts and actions are exactly as before.
+    /// instruction line both belong to this switch. On by default.
     pub type_at_cursor: bool,
     /// When true, the direct and growing policies add one sentence to the
     /// end of the "type" line of the planner instructions: typing already
     /// clicks the field, so the planner never clicks a text field first
-    /// just to type in it. ENGINE_ONE_STEP_TYPING sets this too. Off by
-    /// default; with it off every request is byte-for-byte as before.
+    /// just to type in it. ENGINE_ONE_STEP_TYPING sets this too.
+    /// On by default.
     pub one_step_typing: bool,
     /// The effort every planner request starts with, and the effort the run
     /// returns to after a one-step escalation. The hosts set it from
@@ -255,8 +253,8 @@ pub struct EngineConfig {
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
-            policy: EnginePolicy::Direct,
-            max_images: 8,
+            policy: EnginePolicy::Growing,
+            max_images: 40,
             keep_images: 0,
             max_ticks: 40,
             max_run_secs: 900,
@@ -264,11 +262,11 @@ impl Default for EngineConfig {
             no_progress_limit: 2,
             settle_ms: 350,
             refuse_repeats: false,
-            check_recipient: false,
-            look_again: false,
+            check_recipient: true,
+            look_again: true,
             valen_aim: false,
-            type_at_cursor: false,
-            one_step_typing: false,
+            type_at_cursor: true,
+            one_step_typing: true,
             effort: Effort::Low,
         }
     }
@@ -352,7 +350,6 @@ impl Config {
                 "direct" => EnginePolicy::Direct,
                 "split" => EnginePolicy::Split,
                 "growing" => EnginePolicy::Growing,
-                "replay" => EnginePolicy::Replay,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",
@@ -469,19 +466,75 @@ mod tests {
     }
 
     #[test]
-    fn the_removed_replay_options_are_unknown_fields() {
-        // The replay policy has one form only; a config that still names
-        // one of the old switches ends with the usual unknown-field error.
-        for option in [
-            "replay_fast_fit = true",
-            "replay_look_ahead = true",
-            "replay_growing = true",
-            "replay_handover = true",
+    fn the_six_default_values_are_pinned() {
+        let default = Config::default().engine;
+        assert_eq!(default.policy, EnginePolicy::Growing);
+        assert_eq!(default.max_images, 40);
+        assert!(default.look_again);
+        assert!(default.type_at_cursor);
+        assert!(default.check_recipient);
+        assert!(default.one_step_typing);
+        // The same six come out of an empty config file.
+        let from_file: EngineConfig = toml::from_str("").unwrap();
+        assert_eq!(from_file.policy, EnginePolicy::Growing);
+        assert_eq!(from_file.max_images, 40);
+        assert!(from_file.look_again);
+        assert!(from_file.type_at_cursor);
+        assert!(from_file.check_recipient);
+        assert!(from_file.one_step_typing);
+    }
+
+    #[test]
+    fn an_environment_variable_switches_each_default_off() {
+        // policy: "direct" replaces the default "growing"; the booleans go
+        // to false; the picture limit takes a smaller number. Every one of
+        // them still accepts "true" and "false", and a wrong value is an
+        // error that names the variable.
+        let mut config = Config::default();
+        config
+            .apply_env(|name| match name {
+                "ENGINE_POLICY" => Some("direct".into()),
+                "ENGINE_MAX_IMAGES" => Some("8".into()),
+                "ENGINE_LOOK_AGAIN" => Some("false".into()),
+                "ENGINE_TYPE_AT_CURSOR" => Some("false".into()),
+                "ENGINE_CHECK_RECIPIENT" => Some("false".into()),
+                "ENGINE_ONE_STEP_TYPING" => Some("false".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(config.engine.policy, EnginePolicy::Direct);
+        assert_eq!(config.engine.max_images, 8);
+        assert!(!config.engine.look_again);
+        assert!(!config.engine.type_at_cursor);
+        assert!(!config.engine.check_recipient);
+        assert!(!config.engine.one_step_typing);
+        // "true" is accepted by each boolean variable too.
+        let mut on = Config::default();
+        on.apply_env(|name| match name {
+            "ENGINE_LOOK_AGAIN" => Some("true".into()),
+            "ENGINE_TYPE_AT_CURSOR" => Some("true".into()),
+            "ENGINE_CHECK_RECIPIENT" => Some("true".into()),
+            "ENGINE_ONE_STEP_TYPING" => Some("true".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(on.engine.look_again);
+        assert!(on.engine.type_at_cursor);
+        assert!(on.engine.check_recipient);
+        assert!(on.engine.one_step_typing);
+        // A wrong value for each variable is an error naming the variable.
+        for (name, bad) in [
+            ("ENGINE_POLICY", "hybrid"),
+            ("ENGINE_MAX_IMAGES", "many"),
+            ("ENGINE_LOOK_AGAIN", "yes"),
+            ("ENGINE_TYPE_AT_CURSOR", "yes"),
+            ("ENGINE_CHECK_RECIPIENT", "yes"),
+            ("ENGINE_ONE_STEP_TYPING", "yes"),
         ] {
-            assert!(
-                toml::from_str::<EngineConfig>(option).is_err(),
-                "{option} should be an unknown field"
-            );
+            let error = Config::default()
+                .apply_env(|n| (n == name).then(|| bad.to_owned()))
+                .unwrap_err();
+            assert!(format!("{error}").contains(name), "{error}");
         }
     }
 
@@ -507,11 +560,11 @@ mod tests {
     }
 
     #[test]
-    fn type_at_cursor_defaults_to_off_and_parses() {
+    fn type_at_cursor_defaults_to_on_and_parses() {
         let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.type_at_cursor);
-        let on: EngineConfig = toml::from_str("type_at_cursor = true").unwrap();
-        assert!(on.type_at_cursor);
+        assert!(default.type_at_cursor);
+        let off: EngineConfig = toml::from_str("type_at_cursor = false").unwrap();
+        assert!(!off.type_at_cursor);
     }
 
     #[test]
@@ -531,11 +584,11 @@ mod tests {
     }
 
     #[test]
-    fn one_step_typing_defaults_to_off_and_parses() {
+    fn one_step_typing_defaults_to_on_and_parses() {
         let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.one_step_typing);
-        let on: EngineConfig = toml::from_str("one_step_typing = true").unwrap();
-        assert!(on.one_step_typing);
+        assert!(default.one_step_typing);
+        let off: EngineConfig = toml::from_str("one_step_typing = false").unwrap();
+        assert!(!off.one_step_typing);
     }
 
     #[test]
@@ -612,13 +665,6 @@ mod tests {
     #[test]
     fn engine_check_recipient_env_overrides_and_rejects_other_values() {
         let mut config = Config::default();
-        assert!(!config.engine.check_recipient);
-        config
-            .apply_env(|name| match name {
-                "ENGINE_CHECK_RECIPIENT" => Some("true".into()),
-                _ => None,
-            })
-            .unwrap();
         assert!(config.engine.check_recipient);
         config
             .apply_env(|name| match name {
@@ -627,6 +673,13 @@ mod tests {
             })
             .unwrap();
         assert!(!config.engine.check_recipient);
+        config
+            .apply_env(|name| match name {
+                "ENGINE_CHECK_RECIPIENT" => Some("true".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(config.engine.check_recipient);
         let result = Config::default().apply_env(|n| match n {
             "ENGINE_CHECK_RECIPIENT" => Some("yes".into()),
             _ => None,
@@ -635,11 +688,11 @@ mod tests {
     }
 
     #[test]
-    fn look_again_defaults_to_off_and_parses() {
+    fn look_again_defaults_to_on_and_parses() {
         let default: EngineConfig = toml::from_str("").unwrap();
-        assert!(!default.look_again);
-        let on: EngineConfig = toml::from_str("look_again = true").unwrap();
-        assert!(on.look_again);
+        assert!(default.look_again);
+        let off: EngineConfig = toml::from_str("look_again = false").unwrap();
+        assert!(!off.look_again);
     }
 
     #[test]
@@ -656,17 +709,14 @@ mod tests {
         assert_eq!(EnginePolicy::Direct.as_str(), "direct");
         assert_eq!(EnginePolicy::Split.as_str(), "split");
         assert_eq!(EnginePolicy::Growing.as_str(), "growing");
-        assert_eq!(EnginePolicy::Replay.as_str(), "replay");
         let cfg: EngineConfig = toml::from_str("policy = 'split'").unwrap();
         assert_eq!(cfg.policy, EnginePolicy::Split);
         let growing: EngineConfig = toml::from_str("policy = 'growing'").unwrap();
         assert_eq!(growing.policy, EnginePolicy::Growing);
-        assert_eq!(growing.max_images, 8);
-        let replay: EngineConfig = toml::from_str("policy = 'replay'").unwrap();
-        assert_eq!(replay.policy, EnginePolicy::Replay);
+        assert_eq!(growing.max_images, 40);
         let default: EngineConfig = toml::from_str("").unwrap();
-        assert_eq!(default.policy, EnginePolicy::Direct);
-        assert_eq!(default.max_images, 8);
+        assert_eq!(default.policy, EnginePolicy::Growing);
+        assert_eq!(default.max_images, 40);
         // A dropped policy is rejected like any other unknown one.
         assert!(toml::from_str::<EngineConfig>("policy = 'loops'").is_err());
     }

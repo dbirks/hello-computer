@@ -1,22 +1,9 @@
 //! The policy boundary used by the engine.
 
-use std::sync::Arc;
-
 use agent_types::{Action, Effort, Frame, ModelError, NormPoint, Recorder, WindowInfo};
 use async_trait::async_trait;
-use image::RgbImage;
 
 use crate::ledger::Ledger;
-
-/// The screen just before the last step of a saved recipe, handed over when
-/// the recipe ends and another policy takes the turns. The replay policy
-/// builds it; the inner policy of a replay run shows it once, so its first
-/// request after the handover knows what the last recipe step ran on.
-#[derive(Debug)]
-pub struct Handover {
-    /// The picture the last recipe step was decided on.
-    pub before: Arc<RgbImage>,
-}
 
 /// The previous action and the amount of the screen it changed.
 #[derive(Debug, Clone, PartialEq)]
@@ -110,12 +97,6 @@ pub trait Policy: Send {
     fn action_refused(&mut self) {
         self.action_not_run();
     }
-
-    /// The turns before this one came from a saved recipe: `handover.before`
-    /// is the screen the recipe's last step was decided on. A policy that
-    /// continues a conversation can show it once, in its next request. The
-    /// default does nothing; the plain direct policy keeps ignoring it.
-    fn handover(&mut self, _handover: Handover) {}
 }
 
 /// A short human-readable action name for prompts, banners and ledger lines.
@@ -274,9 +255,7 @@ fn clip_typed_text(text: &str) -> String {
 
 /// The fraction at or above which the "Last action" line reports the screen
 /// as changed. Kept at the engine's old 0.001: the wording change must not
-/// also change what the policies consider a change. The recipe saver uses
-/// the same threshold so saving a run cannot disagree with the engine about
-/// whether an action changed anything.
+/// also change what the policies consider a change.
 pub(crate) const LAST_ACTION_CHANGED_FRACTION: f64 = 0.001;
 
 /// Whether the last action changed the screen enough to count as a change.

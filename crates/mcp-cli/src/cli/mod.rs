@@ -12,7 +12,6 @@ use os_backend::x11::X11Backend;
 use tracing_subscriber::EnvFilter;
 
 mod probe;
-mod recipe;
 mod replay;
 mod run;
 // The test target reaches `serve` through this module.
@@ -58,20 +57,6 @@ enum Command {
         /// The X11 display to use, for example :1. Defaults to the session display.
         #[arg(long, value_name = "DISPLAY")]
         display: Option<String>,
-
-        /// Run the saved steps of this recipe file instead of planning fresh.
-        #[arg(long, value_name = "FILE")]
-        recipe: Option<PathBuf>,
-    },
-
-    /// Save a finished run as a recipe that `agent run --recipe` replays.
-    Recipe {
-        /// A run directory, such as runs/20260101-120000_example.
-        run_dir: PathBuf,
-
-        /// Where to write the recipe. Defaults to recipes/<goal name>.json.
-        #[arg(long, value_name = "FILE")]
-        out: Option<PathBuf>,
     },
 
     /// Print a readable timeline of a finished run and write its HTML report.
@@ -120,18 +105,9 @@ pub async fn dispatch(cli: Cli) -> Result<u8> {
     }
     if let Some(command) = cli.command {
         return match command {
-            Command::Run {
-                goal,
-                yes,
-                display,
-                recipe,
-            } => {
+            Command::Run { goal, yes, display } => {
                 let config = load_config(&config_path)?;
-                run::run(&goal, yes, display.as_deref(), recipe.as_deref(), &config).await
-            }
-            Command::Recipe { run_dir, out } => {
-                recipe::recipe(&run_dir, out.as_deref())?;
-                Ok(0)
+                run::run(&goal, yes, display.as_deref(), &config).await
             }
             Command::Replay { run_dir } => {
                 replay::replay(&run_dir)?;

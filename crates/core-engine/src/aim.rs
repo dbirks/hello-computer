@@ -165,7 +165,7 @@ impl Aim {
 
 /// The one batched question set of the aim check, on the step's own
 /// picture: is the named target visible, and where is it. The wording is
-/// the one split and replay already use.
+/// the one split already uses.
 fn request(ctx: &StepContext<'_>, action: &Action, name: &str) -> DecisionRequest {
     let window = ctx
         .window

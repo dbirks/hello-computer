@@ -726,7 +726,7 @@ impl Policy for NotRunCounter {
 
 #[tokio::test]
 async fn a_pause_during_the_look_tells_the_policy_that_the_step_did_not_run() {
-    // Without this a recipe would go on as if Enter had been pressed.
+    // Without this the run would go on as if Enter had been pressed.
     let (entered_tx, mut entered_rx) = mpsc::channel(1);
     let not_run = Arc::new(Mutex::new(0));
     let spawned = spawn(

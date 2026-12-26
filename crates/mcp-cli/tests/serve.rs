@@ -4026,8 +4026,11 @@ fn the_factory_builds_the_policy_the_config_asks_for() {
 
     let factory = cli::serve::factory::RealFactory::new();
 
-    // The default config: direct.
-    let policy = factory.policy(&Config::default()).unwrap();
+    // Direct, pinned explicitly: the default policy is "growing" now, and
+    // this half of the test checks the factory honours a direct config.
+    let mut config = Config::default();
+    config.engine.policy = EnginePolicy::Direct;
+    let policy = factory.policy(&config).unwrap();
     assert_eq!(policy.name(), "direct");
 
     // Split with the chat decider: the decider rides on the planner client.

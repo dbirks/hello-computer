@@ -31,12 +31,14 @@ ws_url = "ws://127.0.0.1:8768/v1/voice-control"
 dedup_secs = 30
 
 [engine]
-# "direct": one planner call per step. "split": the planner plus the [decider] above.
-# "growing": keep earlier conversation turns so the model server can reuse their prefix.
+# How the engine plans its steps. "growing" (the default) keeps the whole
+# conversation between steps so the model server can reuse its earlier work.
+# "direct" makes one planner call per step; "split" adds the [decider] above.
 # Every entry point (agent run, agent serve, bench run) uses this; `bench run --policy`
 # overrides it per run. "split" needs [decider] kind "chat" or "valen".
-policy = "direct"
-max_images = 8
+policy = "growing"
+# How many screenshots one run may keep at most.
+max_images = 40
 # How many screenshots the growing conversation keeps when it would
 # otherwise start afresh for the picture limit. 0 (the default) turns the
 # option off. With 1 or more, the newest keep_images - 1 pictures stay and
@@ -54,17 +56,12 @@ settle_ms = 350
 # for the third time from a screen that looks like the screen an earlier copy
 # of the action ran on. ENGINE_REFUSE_REPEATS sets this too.
 refuse_repeats = false
-# When true, sends to a bare recipient name are refused until it is
-# resolved. With the option on and a [decider] above, the engine also asks
-# the decider before an Enter or Tab on an open name whether a list of
-# suggested contacts is open; a name with no list stays open, so the next
-# send is refused. ENGINE_CHECK_RECIPIENT sets this too.
-check_recipient = false
-# When true, the engine takes one fresh picture right before a click, fill
-# or hover that did not go through the confirmation step, and skips the
-# action when the screen moved in the meantime. ENGINE_LOOK_AGAIN sets
-# this too.
-look_again = false
+# Before sending to a name, check the name is resolved; with a [decider]
+# above, also ask whether a contact list is open. On by default.
+check_recipient = true
+# Take one fresh picture right before a click and skip the action when the
+# screen moved in the meantime. On by default.
+look_again = true
 # When true, the direct and growing policies ask the [decider] above where
 # a named target of a click, fill or hover is on the screen after the
 # planner chose the action, and use that point when the target is clearly
@@ -74,18 +71,12 @@ look_again = false
 # ENGINE_VALEN_AIM sets this too. Without a decision model the option stays
 # off; only the direct and growing policies use it.
 valen_aim = false
-# When true, the direct and growing policies can type at the cursor or over a
-# selection: a "type" answer at x 0, y 0 types without a click, and a
-# replace-fill that follows a selection types over it instead of selecting
-# everything. ENGINE_TYPE_AT_CURSOR sets this too. With the option off the
-# prompts and actions are exactly as before.
-type_at_cursor = false
-# When true, the direct and growing policies add one sentence to the end of
-# the "type" line of the planner instructions: typing already clicks the
-# field, so the planner never clicks a text field first just to type in it.
-# ENGINE_ONE_STEP_TYPING sets this too. With the option off the prompts are
-# exactly as before.
-one_step_typing = false
+# Let the model type at the cursor or over a selection instead of clicking
+# a field first. On by default.
+type_at_cursor = true
+# Tell the planner that typing clicks the field itself, so it never clicks
+# a text field first just to type in it. On by default.
+one_step_typing = true
 
 [recorder]
 dir = "runs"

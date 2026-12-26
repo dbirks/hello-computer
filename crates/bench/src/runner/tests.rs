@@ -35,14 +35,11 @@ fn each_attempt_gets_a_policy_that_matches_the_config() {
     let second = build_policy(EnginePolicy::Split, &planner, &config).unwrap();
     assert_eq!(first.name(), "split");
     assert_eq!(second.name(), "split");
-    let replay = build_policy(EnginePolicy::Replay, &planner, &config).unwrap();
-    assert_eq!(replay.name(), "replay");
 
     // A split without a decider never builds, even if the up-front check
     // in run_command were bypassed.
     config.decider.kind = DeciderKind::Off;
     assert!(build_policy(EnginePolicy::Split, &planner, &config).is_err());
-    assert!(build_policy(EnginePolicy::Replay, &planner, &config).is_err());
 }
 
 #[test]
@@ -72,6 +69,10 @@ fn growing_builds_the_aim_check_with_and_without_a_decider() {
 fn the_one_step_typing_option_wires_into_the_direct_and_growing_prompts() {
     let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
     let mut config = Config::default();
+    // Both typing options are on by default now; pin them off so the first
+    // half of the test still checks the base instructions.
+    config.engine.type_at_cursor = false;
+    config.engine.one_step_typing = false;
     // The option off: both policies keep the base instructions.
     let built = build_policy(EnginePolicy::Direct, &planner, &config).unwrap();
     assert_eq!(built.system_prompt(), core_engine::direct::SYSTEM_PROMPT);
@@ -185,11 +186,7 @@ fn the_policy_flag_overrides_the_config() {
         selected_policy(Some("direct"), EnginePolicy::Split).unwrap(),
         EnginePolicy::Direct
     );
-    assert_eq!(
-        selected_policy(Some("replay"), EnginePolicy::Direct).unwrap(),
-        EnginePolicy::Replay
-    );
-    // Anything else is a clear error naming the two valid values.
+    // Anything else is a clear error naming the valid values.
     let error = selected_policy(Some("hybrid"), EnginePolicy::Direct)
         .unwrap_err()
         .to_string();
@@ -434,6 +431,8 @@ fn the_recipient_look_gets_a_decider_only_with_the_check_and_one() {
     let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&PlannerConfig::default()).unwrap());
     // The check off: no decider, however the [decider] section reads.
     let mut config = Config::default();
+    // The check is on by default now; pin it off for this half of the test.
+    config.engine.check_recipient = false;
     config.decider.kind = DeciderKind::Valen;
     assert!(
         recipient_look_decider(&config, Arc::clone(&planner))

@@ -1,4 +1,5 @@
-//! Closed-question constructors shared by split and replay checks.
+//! Closed-question constructors shared by the split, aim and
+//! recipient-look checks.
 
 use agent_types::{Answer, DecisionResponse, ModelError, Question, QuestionKind};
 
@@ -9,17 +10,6 @@ pub(crate) fn visibility_question(name: &str, target: &str) -> Question {
         kind: QuestionKind::YesNo {
             when_true: Some("It is clearly visible.".into()),
             when_false: Some("It is missing or not yet visible.".into()),
-        },
-    }
-}
-
-pub(crate) fn blocker_question(name: &str, target: &str) -> Question {
-    Question {
-        name: name.into(),
-        instructions: format!("Is a popup, dialog or other control covering \"{target}\"?"),
-        kind: QuestionKind::YesNo {
-            when_true: Some("Something is covering or blocking it.".into()),
-            when_false: Some("The target is visible and unobstructed.".into()),
         },
     }
 }
