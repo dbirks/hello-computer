@@ -1927,6 +1927,8 @@ Rule of section 109. Build 6d03839 (recipes gone, the tested form as default), r
 | plain growing, 3 sets | 305 of 332 (92%) |
 | **final form, 4 sets** | **430 of 447 (96%)** |
 
+*(These rows cover different sets. Over the same sets: final form 209 of 219 against `direct` 164 of 219, and 321 of 333 against plain growing 305 of 332.)*
+
 **What it costs.** On tasks both pass, the final form takes 12% *longer* than `direct` (other tasks -2 to +26%), and it reads several times as many tokens, nearly all from the cache. It is the more reliable form and not the faster one.
 
 **One harmful mistake to remember.** In one of the final form's runs the mail to Alex went to "amoren0@example.com", with a zero instead of an o. Mistral misread or mistyped the address. The recipient check only knows bare names, so it let this pass. The other side has its own: one mail to a bare name (plain growing), five doubled comments or shares (`direct`).
@@ -1934,3 +1936,17 @@ Rule of section 109. Build 6d03839 (recipes gone, the tested form as default), r
 **E36b is dropped.** Its start condition was a first call at least 25% shorter with Qwen4 than with Mistral, in two samples. In the first valid sample (15 screens, nothing else of ours running, 02:03) Qwen4 took 27% longer. A sample at 23:56 does not count, because our own test was loading only Mistral then.
 
 **The sealed tasks started at 02:05:** 14 unseen and 12 of the old holdout, 4 runs each, three sides, build 6d03839.
+
+## 114. A fresh agent recounted everything: no difference (26 December 2026, 02:09)
+
+An agent without our numbers, our log or our scripts recomputed 1,794 results of the sets p30, p50, p57, p58, p59 and p60 from the raw traces. That covers the winner in its final form, plain growing, `direct`, both last recipe forms and the note.
+
+**All passes, losses and end states agree,** and so do the times (at most 0.3 points apart). It also evaluated the checks again on the saved final states and found no disagreement. The two runs that failed only because of the order of the mails (section 104) are the two we had.
+
+**What it pointed out:**
+- The pooled row of section 113 compared different sets. Corrected there.
+- The four sets of the final form come from four builds. The instructions to Mistral are the same in all of them, but some code around them changed. The third set alone (103 of 108) is the build that ships.
+- Against `direct` the final form is slower in both sets that had both: 19% (other tasks +1 to +37%) and 12% (-1 to +25%).
+- On long tasks the sides drift apart by up to 37 minutes, so a slow spell of the server can hit them at different tasks. The runs are too many for this to explain the differences in passes, but it widens the uncertainty of the times.
+- The scorecards do not say which options a side ran with. Only the traces show it.
+- Valen was asked in only 9 runs of the final form. So nearly everything it achieves, it achieves without Valen.
