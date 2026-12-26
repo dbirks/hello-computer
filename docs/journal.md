@@ -436,3 +436,11 @@ One run per task says nothing about which is better. It did show four faults in 
   - Two workers building in turns made the shared build folder start over each time. The disk went down to 318 MB in the middle of a measurement.
   - My brief for the guard listed Ctrl+Shift+C and Ctrl+U. The first copies text in a terminal, the second deletes a line. Caught while reading the diff.
   - A timing sample of two models, taken while my own test was loading only one of them. Thrown away.
+
+## 26 December 2026, 02:30 to 04:00: the end of the second round
+
+- **Unseen tasks, scored once:** first version 75 of 104, new default 83, memory alone 84. On known tasks the lead had been 20 points, here it is 8. On the 14 new tasks it is one run. Good to have kept them closed for two days.
+- **Our own count of harm was wrong.** It said 4, 1 and 4, because it looks only at which check failed. An agent that read the runs found 2, 0 and 0. Gemini had already advised switching the added checks off because of the 4.
+- **"Always needs your yes" was not true.** The question depends on the words on the button. It stood in the README and the status page until someone looked at the code.
+- **A fright before the merge:** the measured build still held the old checks of five unseen tasks. The scoring script takes the files from `main`, so the right ones were used. That was luck as much as planning. A scorecard should say which task files it used.
+- **What the workers and helpers were good for in this round:** Qwen4 for removing code and for well-described pieces. Fresh agents for counting again and for anything the orchestrator must not see. Gemini for finding the sentence that claims too much, less for decisions.

@@ -82,7 +82,7 @@ pub trait Policy: Send {
 - **Four checks sit between a decision and its action,** all on by default:
   - `look_again`: one fresh picture right before a click. If the screen has moved, the click is skipped and the policy decides again.
   - `check_recipient`: a mail does not go to a bare name. With a `[decider]` configured, the engine asks it whether a contact list is open before Enter or Tab is pressed on a name (`engine/recipient_look.rs`).
-  - `is_risky` in `safety.rs`: words such as "send" or "delete", and the keys that open the browser's developer tools, always need the user's yes, whatever the planner says.
+  - `is_risky` in `safety.rs`: words such as "send" or "delete", and the keys that open the browser's developer tools, need the user's yes, whatever the planner says.
   - `type_at_cursor` types without clicking first, so a selection or a cursor position is not lost.
 - A risky step pauses for `Confirm`. Rejecting it adds a ledger line and the run goes on, unless the same action and target is refused again; that ends the run with `NeedsUser`.
 

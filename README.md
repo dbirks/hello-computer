@@ -27,7 +27,7 @@ At every step the planner model sees the screen, its own earlier answers and up 
 
 Before an action runs, code steps in:
 
-- Sending, buying, deleting and opening the browser's developer tools always need your yes.
+- It asks before it clicks something named send, buy, delete and the like, and before it opens the browser's developer tools. This goes by the name of the button, so one that only says "OK" gets no question.
 - One more look right before a click. If the screen has moved, the click is skipped.
 - A mail does not go to a bare name without an address.
 
