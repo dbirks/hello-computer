@@ -1887,3 +1887,22 @@ Build 73bd6af, all three sides at the same time. One run a side was lost to the 
 **What the options did.** The second look before a click is the whole difference on late bars. On the desktop the final form takes 30% less time than `direct` (other tasks -41 to -12%).
 
 **Not covered here:** a wrong recipe (recipes are out), more than one fault at once, and any site or program outside our mock-ups.
+
+## 112. The note after a lost click does not help (E59); the guard works (E60) (25 December 2026, 23:55)
+
+Build 6d03839, recipes already taken out, the tested form as default. 48 runs a side at the same time, none lost.
+
+| | `direct` | final form | final form with the note |
+|---|---|---|---|
+| Lost clicks | **42** | 33 | 32 |
+| Wrong "done" | 2 | 12 | 10 |
+
+**E59 is not kept.** It needed 38 passes and got 32. The run was stopped after this set, because the rule could no longer be met; the ordinary and long tasks were not measured.
+
+**Why it does not work.** The note reaches Mistral and helps where a click leaves nothing at all: on headlines it clicks again. With the play button the arrow turns green, because the pointer is over it. Mistral reads that as "started, but not playing yet" and goes on to the menu and the queue. For the lost order nothing helps: Mistral looks for a confirmation, finds none, and stops or says "done" in 12 of 12 runs with memory. For an order that is not a bad instinct, but saying "done" is.
+
+**The weakness is now measured twice:** with memory 49 of 72, without 63 of 72 on lost clicks. It goes into STATUS.md. How often a click gets lost on a real computer is not known; in our ordinary tasks, where the sites work, the form with memory is ahead.
+
+**E60 works.** In 4 of 96 runs with memory Mistral reached for the developer tools, every time on the lost order. Each time the user was asked first. The test user always says yes, a real one can say no.
+
+**Third set started** at 23:55 with this build, by the rule of section 109: `direct`, plain growing, final form without any settings. The last full set with the final form ended at 21:03, the image was built at 22:24.
