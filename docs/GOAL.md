@@ -6,6 +6,8 @@ This is the living plan. The `/goal` command points here. The orchestrator adds 
 
 Can code run a chain of quick Valen decisions (look, check, click, check again) and go back to Mistral only when something is off, and be **faster without passing fewer tasks** than asking Mistral before every step?
 
+**Finished on 26 December 2026.** The answer: no chain beat asking Mistral every step by enough. What won is Mistral with a memory. Results: [STATUS.md](../STATUS.md), DECISIONS.md section 115.
+
 ## Finish line
 
 All of these, shown by real command output in the conversation:

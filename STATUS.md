@@ -31,7 +31,7 @@ hello-computer controls a Linux desktop from a goal in words, typed or spoken. I
 
 It is kept on the branch `exp/recipes`, not in the product. A server where Mistral is slower would change this sum.
 
-Other designs that did not win: Mistral plans ahead and Valen checks, Valen drives a stretch alone, Qwen4 instead of Mistral, smaller pictures. All numbers are in [DECISIONS.md](DECISIONS.md), sections 24 to 115; all 60 or so experiments in [docs/GOAL.md](docs/GOAL.md).
+Other designs that did not win: Mistral plans ahead and Valen checks, Valen drives a stretch alone, Qwen4 instead of Mistral, smaller pictures. All numbers are in [DECISIONS.md](DECISIONS.md), sections 24 to 115; all 71 experiments in [docs/GOAL.md](docs/GOAL.md).
 
 ## What it is bad at
 
@@ -116,6 +116,7 @@ Other gaps:
 | `just check` (format, lints, 674 Rust and 145 JavaScript tests, licences, advisories) | passes |
 | 99 scripted solutions of the test tasks | pass |
 | `agent --probe`: Mistral, Valen | both answer |
+| Secret scan of the whole history (382 commits) | no leaks |
 | `scripts/check_wayland_parity.sh` (headless GNOME) | 13 passed on 23 December. **Not run again:** the code it covers in the backend, the window and the extension has not changed since, but the engine has |
 
 The third set and the unseen tasks ran on commit `6d03839`. Later commits change comments and documents only.
