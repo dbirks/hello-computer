@@ -14,7 +14,7 @@ Rules: 2 to 10 steps that follow each other in ONE sequence. Leave out stretches
 For each: "name" (lower case letters and _), "what" (one sentence: what it does, and what must be on the screen before it starts), "from" (the name right after ## of the one sequence it is copied from, before the colon), "first" and "last" (the step numbers there), and "values": everything that differs from use to use, each with "name" and "example", the example written exactly as it stands in the steps.
 Answer with JSON only: {"tools":[{"name":"","what":"","from":"","first":1,"last":4,"values":[{"name":"","example":""}]}]}"""
 
-family = lambda t: re.sub(r"-(sib|late|slow|moved|panel)$", "", t)
+family = lambda t: re.sub(r"-(sib2?|late|slow|moved|panel)$", "", t)
 app = lambda t: next(w for w in t.split("-") if w in ("mail", "music", "news", "shop", "desktop"))
 recipes = {os.path.basename(f)[:-5]: json.load(open(f)) for f in sorted(glob.glob(sys.argv[1] + "/*.json"))}
 

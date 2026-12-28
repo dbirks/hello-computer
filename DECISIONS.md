@@ -2275,3 +2275,24 @@ The libraries themselves are fine ("choose_options_and_add_to_cart", "draft_emai
 **F14, short search texts.** When Mistral adapts a recipe, a search text may have no more words than the old one. *Offline rule:* on new goals for known recipes (not the sibling set), texts longer than the old one fall to a quarter or less, and no other part of the answers gets worse. *Live:* the siblings once more, three rounds, `grow` against `all`. For a similar goal the chain may be on if it passes at most 1 fewer of 24 and is not slower.
 
 **F15, a recipe for a new task.** Mistral cannot pick a tool in the middle of a task, but it adapts a whole recipe well in one text call. So: one call at the start, with all recipes of *other* tasks of the same app, and Mistral writes the recipe for the new goal. The chain repairs what is wrong. Steps that need something read on the screen are marked and go to Mistral, like risky steps today. *Offline rule:* at least 60% of the recorded steps are in the plan, in order, and at most 25% of the planned steps have no counterpart. *Live rule, as for F9:* known tasks, `grow` against the planned recipes, one run at a time, three rounds, **the time of the planning call counted in full**: at least 15% less time, at most 2 fewer passes of 78.
+
+**Results of the offline halves (28 December, both before any live run):**
+- **F14: met.** 80 answers per wording on 10 new goals: search texts longer than the old one 28% before, 4% after. Two of 80 answers called the recipe unusable (before: 0), which only means that Mistral works alone. Built: f5da97b.
+- **F15: 79% of the recorded steps are in the plan (60% asked). Extra steps 26%, where 25% was allowed: missed by one point.** Tested live all the same, and this is why: 48 of the 85 extra steps are in tasks where the user interrupts, and there the recording ends at the interruption while the plan goes on to the end of the goal. In tasks without an interruption it is 15%. The live rule decides, unchanged. The call takes 2.3 s on average (0.5 to 7.8 s), measured one at a time.
+
+## 133. Valen's doubts are mostly right (F16, new; offline; 28 December 2026)
+
+Question: does the chain pause for nothing, because "visible" or "where" is judged too strictly? From 109 pauses in recorded runs (`evals/offline/doubts.py`): 9 were plainly needless. About 15 more are borderline (the same field, another spot in it, mostly the reply field). In the rest the recipe really was in the wrong place, for example without a "back to the inbox". No threshold separates the kinds: "sure at least 0.5" would save 1 of 8 and let 11 of 79 others pass. **Not changed.** Better questions for Valen would gain little. A better recipe gains more.
+
+## 134. Second opinion of round three, number 2 (gemini-4-neon-high; 28 December 2026)
+
+| Gemini | We |
+|---|---|
+| The sentence of F13 is proven on one task, offline only | **Taken.** F11 reports all runs with a change of mind apart, live, over all such tasks |
+| The 8 similar tasks are used up: we read them and then changed the prompt | **Taken.** Eight fresh ones (`siblings2`) are being written, three of them long or multi-part. Nothing is tuned on them |
+| We assume the right recipe is picked by magic | **Taken in part.** Recipes are used for the same goal only, where picking is a comparison of texts. A run with a deliberately *wrong* recipe goes into F11 |
+| Report the slowest runs, not only totals | **Taken:** the 90% value goes into the evaluation |
+| Two rounds cannot show a loss of 2 to 5% of passes | **True, and stays written in the result.** The range is given |
+| Compare with a faster model as baseline | **Rejected:** measured in rounds one and two (Qwen4, no thinking), it passed fewer tasks |
+| Let the model name 2 to 4 steps in one call | **Rejected:** tested twice (`split`, E24): 6.5% shorter at best, once 1.4% longer. F15 is the stronger form |
+| Planned recipes: stop at the first uncertain step, skip short tasks | **Kept in reserve** if F15 narrowly misses, then on fresh runs |
