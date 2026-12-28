@@ -2106,3 +2106,27 @@ One run each and several at a time: this says how much the recipe does, nothing 
 - *long-mail-invoice-offsite-cleanup:* 13 doubts that a target was there, and Mistral opened other mails in between. No single cause found.
 
 **Doubts are now mostly "target not visible": 54 of 88 pauses.** That is what F5 is for. It is built (46659bb, written by Qwen4): the saved patch around a click is looked for before Valen is asked. One change in review: the brief allowed an average difference of 3 grey steps a pixel. A like heart that is filled now, or another digit, changes only about a hundred of the 2,688 pixels and would have passed for the saved button. The limit is now half a grey step, and a test holds it.
+
+## 123. Does the picture search click the wrong thing? And a second opinion on round three (28 December 2026)
+
+**Asked by the reviewer (gemini-4-neon-high):** 14 of 220 single matches in section 119 were "elsewhere". One wrong click costs more than ten saved questions, so the search would barely pay.
+
+**Counted again with the engine's own rule** (half a grey step on average, [script](evals/offline/picture_match.py)), 246 patches from 30 tasks:
+
+- one place 218, several 10, nowhere 18;
+- of the 218, eight were not where the other run clicked. All eight are the same thing clicked at another spot (the picture of a product instead of its name, the left end of a row instead of its middle), looked at side by side. **No wrong control in 218.**
+- **The hard case:** the saved button painted over, so that nothing right is left. In 3 of 246 a twin remained as the only match (the same playlist name in the side bar and in a menu, the same song listed twice). So about 1% would go wrong *if* the button is missing.
+
+**Still open:** a product picture without text could stand for another product with the same drawing. It did not happen here.
+
+**Taken from the review:**
+1. Pieces judged one by one: the chain with and without pictures, with and without the short wait. Pictures can be removed from the recipe files, so this costs no code.
+2. Wrong clicks and clicks that came too early are counted by themselves, next to passes.
+3. Three rounds of the same 25 tasks are not 75 independent tries: the range is worked out by task.
+4. After how many repeats a recipe has paid for itself.
+5. One run set with changed looks (dark, larger, another window size), reported next to the result.
+
+**Not taken:**
+- "Drop the pictures, the small model is only 3 to 4% of the time": the gain we are after is fewer doubts (54 of 88 pauses are "not visible"), not the 0.34 s.
+- "Button there already before the click makes the short wait go wrong": right, and already in the brief. The screen must have changed, and the button must stand still in two pictures.
+- The accessibility tree instead of pictures: a different project. This one works from the screen alone, so that it also works where no such tree exists.
