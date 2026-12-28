@@ -136,6 +136,11 @@ fn build(old: &Recipe, new_goal: &str, answer: &FitAnswer) -> Result<Recipe, Mod
         }
         let mut saved = old.steps[number - 1].clone();
         if let Some(entry) = answer.change.iter().find(|entry| entry.step == number) {
+            if saved.target != entry.target {
+                // The picture shows the old thing. With it the recipe would
+                // click exactly what the new goal does not ask for.
+                saved.picture = None;
+            }
             saved.target = entry.target.clone();
             if let Some(text) = &entry.text {
                 saved.action.text = text.clone();
@@ -197,6 +202,7 @@ mod tests {
     // Test fixtures use unwrap to keep builder assertions readable.
     #![allow(clippy::unwrap_used)]
 
+    use super::super::picture::StepPicture;
     use super::*;
 
     fn old_recipe() -> Recipe {
@@ -238,6 +244,31 @@ mod tests {
         assert_eq!(step.action.amount, 7);
         assert_eq!(step.action.keys, "ctrl+a");
         assert!(step.risky);
+    }
+
+    #[test]
+    fn a_step_with_a_new_target_loses_the_picture_of_the_old_one() {
+        let picture = StepPicture {
+            width: 1,
+            height: 1,
+            click_x: 0,
+            click_y: 0,
+            rows: vec!["00".into()],
+            screen_width: 1280,
+            screen_height: 800,
+        };
+        let mut old = old_recipe();
+        for step in &mut old.steps {
+            step.picture = Some(picture.clone());
+        }
+        let answer = json!({"usable": true, "change": [{"step": 1, "target": "Citrus colour"}]});
+        let fitted = apply_changes(&old, "new goal", &answer).unwrap().unwrap();
+        assert_eq!(fitted.steps[0].picture, None);
+        assert!(fitted.steps[1..].iter().all(|step| step.picture.is_some()));
+        // The same target with another text keeps it: the field is the same.
+        let same = json!({"usable": true, "change": [{"step": 1, "target": old.steps[0].target}]});
+        let fitted = apply_changes(&old, "new goal", &same).unwrap().unwrap();
+        assert!(fitted.steps[0].picture.is_some());
     }
 
     #[test]

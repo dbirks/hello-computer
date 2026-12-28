@@ -83,7 +83,8 @@ fn build_request(
         .iter()
         .enumerate()
         .map(|(index, step)| {
-            serde_json::to_string(step)
+            // The pictures are for the search in code, not for the planner.
+            serde_json::to_string(&step.clone().with_picture(None))
                 .map(|json| format!("{}. {json}", index + 1))
                 .map_err(|error| ModelError::BadResponse(error.to_string()))
         })
@@ -263,4 +264,37 @@ fn words(text: &str) -> Vec<String> {
         .filter(|word| word.chars().count() >= 4)
         .map(str::to_owned)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::super::{picture::StepPicture, recipe::RecipeAction};
+    use super::*;
+
+    #[test]
+    fn the_planner_never_gets_the_pictures() {
+        let picture = StepPicture {
+            width: 1,
+            height: 1,
+            click_x: 0,
+            click_y: 0,
+            rows: vec!["a7".into()],
+            screen_width: 1280,
+            screen_height: 800,
+        };
+        let step = RecipeStep::new(RecipeAction::new("click"), "Cedar colour", false)
+            .with_picture(Some(picture));
+        let recipe = Recipe {
+            goal: "old".into(),
+            steps: vec![step],
+        };
+        let (prompt, _) = build_request(&recipe, "new", Effort::Low).unwrap();
+        assert!(prompt.contains("Cedar colour"));
+        assert!(
+            !prompt.contains("picture") && !prompt.contains("a7"),
+            "{prompt}"
+        );
+    }
 }
