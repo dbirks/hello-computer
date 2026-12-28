@@ -1983,3 +1983,11 @@ An agent without our numbers, our log or our scripts recomputed 1,794 results of
 **The defaults** therefore stay as measured. This version goes to `main`.
 
 **Checked before the merge:** the unseen tasks were scored with the repaired checks of section 106. The build itself still contained the old ones, but the scoring takes the task files from `main`. Apart from those five files, `main` differs from the measured build only in one comment.
+
+## 116. A second look at the chain, and a correction to section 108 (28 December 2026)
+
+The owner asked whether the chain was slow by nature or through our build and tests. Old runs only, plus 96 calls to the two models. The findings and the new experiments are in [docs/GOAL-3.md](docs/GOAL-3.md).
+
+**Correction.** Section 108 says of the turned-down steps: "Valen is too careful, not wrong." For the largest group, "not visible", that is not right. The target was really not on the screen, because the saved recipe lacked a step. In 29 of 30 cases Mistral did the missing part and then the saved step itself. The mistake of the chain was to stop for good at that point. New script: `false_doubts.py`.
+
+**Thinking switched off** (`thinking_off.py`, 12 labelled screens each, two calls at a time): the times of Mistral cannot be compared with each other, because later arms found the prompt in the cache (0, 50, 83, 100%). They show what the cache is worth: 1.12 s without, 0.53 s with. Qwen4: 1.30 s with thinking, 0.95 to 1.08 s without; 10 of 12 hits against 7 to 10. Too few to decide; that is F8.

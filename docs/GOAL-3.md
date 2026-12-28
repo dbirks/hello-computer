@@ -1,0 +1,57 @@
+# Goal, third round: make the chain of fast decisions as good as it can be, then judge it again
+
+A living plan, like [GOAL.md](GOAL.md) for the second round. Never delete an experiment; mark each kept, not kept or dropped with its numbers. Results go in `DECISIONS.md` from section 116 on.
+
+## The question
+
+The second round said: a chain of saved steps checked by Valen is as reliable as Mistral at every step, but only 10% faster. **Was that the idea, or the way we built and measured it?**
+
+## What a second look at the old runs showed (28 December, before any new run)
+
+1. **Valen is not the slow part.** Its calls are 3 to 4% of the chain's run time, Mistral's still 72 to 78%. A step by Valen takes 0.9 s, of which 0.34 s is Valen. A step by Mistral takes 3.0 to 4.3 s. Only fewer Mistral calls can make the chain faster.
+2. **One doubt ended the chain for good** (E57), so only 26 to 30% of all actions came before Mistral's first call.
+3. **The doubts are always at the same places.** In the 30 "not visible" cases with a recipe to compare, the saved recipe had a gap: a popup to close, a submenu to open. In 29 of them Mistral did the saved step within four actions. So Valen was right and the recipe was wrong. Section 108 said "Valen is too careful, not wrong". That was not correct for this group.
+4. **"Not sure where" is a naming problem.** In 11 of 12 cases it was the right step, but the name fitted several rows ("Priya Shah - Q4 report"). Over all sets Mistral then clicked inside Valen's box only 5% of the time.
+5. **No recipe was ever tested before it was used.**
+6. **Mistral is quick when its cache is warm:** 0.53 s for a question about a screen, 1.1 s cold (12 screens). In our sets it took 2.3 to 3.6 s, with two or three sides at once and up to 40 pictures.
+7. **Qwen4 gets nothing from its cache** (0% for the same prompt four times). It also always ran with hidden thinking.
+8. **The 15% limit was our choice.** It was fixed before the run, so it stands for that run, but it is not a law.
+
+## Experiments
+
+Each gets its rule in `DECISIONS.md` before it runs.
+
+| | Idea | Why it could matter | Status |
+|---|---|---|---|
+| F1 | **Measure without our own load.** `growing` one run at a time, Mistral's call time by number of pictures | Every time so far may be off, for both sides | not started |
+| F2 | **A recipe that repairs itself.** After a doubt Mistral does what is missing, the chain goes on at the saved step, and after a passed run the missing steps are added to the recipe | The gaps are the same in every run | not started |
+| F3 | **Test the recipe when it is saved.** Valen looks for every target on the recorded screen. If its box misses the recorded click, the name is rewritten until it fits | Most "not sure where" cases should vanish | not started |
+| F4 | **Better questions for Valen:** short noun phrase instead of a sentence, visible text plus place, a crop around the recorded spot, "is this the same control as before" | Its makers advise short phrases and crops. The confidence is attention inside the box, not a probability | not started |
+| F5 | **No model at all:** find the recorded picture of the button on the screen in code, ask Valen only when that fails | A few thousandths of a second instead of 0.34 s | not started |
+| F6 | **Longer chains per look:** one Valen call finds all fields of a form, code fills them all | Removes looks and waits | not started |
+| F7 | **Smaller Valen:** 0.8B, 2B and 4B against 9B on the labelled screens, speed and hits | At most 4% of the run time, so only worth it if the chain gets much longer | not started |
+| F8 | **Qwen4 again:** thinking off, hits on labelled screens, cache, then whole tasks only if both are good | Earlier tests always had thinking on | not started |
+| F9 | **Learned tools:** Mistral can call a tested stretch by name, such as "add a song to a playlist", with its own values | Recipes saved nothing on similar tasks. This could work on new ones | not started |
+| F10 | **Mistral checks afterwards:** the chain runs on through steps that can be undone, Mistral looks at the result once and before anything that cannot | Published for computer use: 1.27 times faster (arXiv 2612.00870) | not started |
+| F11 | **All kept pieces together** against `growing`, two full sets, with changed names and pages | The verdict | not started |
+
+## Finish line
+
+1. F1 to F8 are decided with numbers. F9 and F10 are decided or have a written reason why not.
+2. F11 has run twice on fresh runs, or there is evidence that no piece is worth it.
+3. Unseen tasks are not used for tuning. They are scored at most once more, only for a chain that wins F11.
+4. At least five failed runs are read before an idea is rejected. A fresh agent recounts the F11 numbers without knowing ours.
+5. `STATUS.md` says plainly whether the chain is worth having, for which tasks, and what was wrong in round two. `just check` passes and CI is green on `main`.
+
+"The chain is still not worth it" is a valid result.
+
+## Rules
+
+The fair-test rules of [GOAL.md](GOAL.md) hold. In addition:
+
+- **Time is judged one run at a time,** both sides in turn. Passes may come from parallel runs.
+- **Aim for the full chain on known tasks: at least 25% less time, at most 2 of 114 fewer passes.** Similar tasks are reported separately.
+- Offline first: no live run when recorded screens can answer the question.
+- pi workers write the code; the orchestrator reviews, runs the checks, commits small and pushes. Plain model names only.
+- At least 2 GB of disk stay free. No GPU jobs. Only test pages of our own go to outside services.
+- **Stop on 30 December 2026 at 08:00 EST** even if unfinished, with an honest `STATUS.md`.
