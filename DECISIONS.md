@@ -2034,3 +2034,15 @@ So section 108 was right: Valen is too careful, or rather our limits for it are.
 | risky step, typing at the cursor (10 of 10 at once) | our own rule ended the chain | Mistral decides that one step, the chain goes on |
 
 **Consequence for F2:** the recipes do not need repair first. The chain needs to survive a doubt. Repairing stays a second step, for the cases where Mistral needed other actions.
+
+## 119. A saved button found by its picture, without a model (F5, offline; 28 December 2026)
+
+Two passed runs of the same task: a patch of 96 x 28 pixels around a click in one run, looked for on the screen of the other run where the button with the same name was clicked ([script](evals/offline/picture_match.py)). 308 clicks, 29 tasks.
+
+- **Found again in 297 of 308 (96%), nearly always pixel for pixel.** The other 11 have errors of 6 to 38: a match is either perfect or clearly missing.
+- In 220 cases exactly one place fits. In 206 of them it is where the other run clicked. The other 14 were listed and look like the same card, row or list, clicked at another spot; two or three may be a different control.
+- About 0.1 s in Python, a few milliseconds are expected in Rust. Valen takes 0.34 s.
+
+**Verdict: worth building.** The time is the smaller gain. The larger one: a perfect match is no doubt at all, and needless doubts were what ended the chain.
+
+**The caveat, written down now:** our test pages draw the same button the same way every time. On a real desktop fonts, colours and sizes stay the same on one machine, but prices, dates and highlighted rows do not. When the picture is not found, Valen is asked as before.
