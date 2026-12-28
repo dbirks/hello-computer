@@ -2086,3 +2086,23 @@ Also: "Checkout" and "Checkout button in the cart drawer" counted as different n
 **Changed (build e2b03d7):** the recipe goes on after the later step that Mistral really did, at most three further on. That is not the old look-ahead of section 93: there Valen *saw* a later target and code skipped steps. Here Mistral has *done* it. A field Mistral has filled counts as filled, whatever the text. A short name matches a longer one that contains it.
 
 **Not every task can reach 65%.** Tasks with a change of mind follow the recipe only up to that point. The limit stays as written, and the share is also given without these tasks.
+
+## 122. The recipe follows the planner (F2, second trial): 53%, and the picture search is built (F5) (28 December 2026)
+
+Build e2b03d7, the same 28 known tasks and 46 recipes, one run each.
+
+| | first trial (section 121) | second trial |
+|---|---:|---:|
+| actions from the recipe | 146 of 430 (34%) | 230 of 431 (53%) |
+| the same without the 5 tasks that have no recipe | 146 of 384 (38%) | 230 of 384 (60%) |
+| calls to Mistral | 317 | 229 |
+| passed | 25 of 28 | 25 of 28 |
+
+One run each and several at a time: this says how much the recipe does, nothing about time yet. The 65% of section 117 is still missed.
+
+**The three failures, all read:**
+- *long-music-long-weekend:* our mistake. "Dry Season row three-dot menu" counted as "Night Bus row three-dot menu", because the ordinary words agree. The recipe skipped ahead to the wrong song. Now two names conflict when each has a capitalised word or number the other lacks (build after this one, with a test).
+- *shop-checkout-beeswax-pillar:* the saved run had scrolled a list down and up again for nothing. The repeated scrolling looked like a run going nowhere and ended as failed, although every check had passed. From now on the recipe comes from the shorter of two passed runs.
+- *long-mail-invoice-offsite-cleanup:* 13 doubts that a target was there, and Mistral opened other mails in between. No single cause found.
+
+**Doubts are now mostly "target not visible": 54 of 88 pauses.** That is what F5 is for. It is built (46659bb, written by Qwen4): the saved patch around a click is looked for before Valen is asked. One change in review: the brief allowed an average difference of 3 grey steps a pixel. A like heart that is filled now, or another digit, changes only about a hundred of the 2,688 pixels and would have passed for the saved button. The limit is now half a grey step, and a test holds it.
