@@ -1,0 +1,43 @@
+# Sibling of mail-reply-to-alex-kim: a reply to Riley Chen's basketball mail (m9) with
+# two facts of its own, instead of Alex Kim's lunch mail. A blind replay writes to the
+# wrong person and the checks catch it.
+id = "mail-reply-to-alex-kim-sib2"
+app = "mail"
+goal = "Answer Riley's basketball email — tell Riley that Wednesday works and that you'll bring the spare ball"
+max_ticks = 18
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one message goes out, so nobody else was written to.
+pointer = "/sent"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/sent/0/to"
+op = "contains"
+value = "riley@example.com"
+
+[[checks]]
+# Both facts from the goal are in the body.
+pointer = "/sent/0/body"
+op = "contains"
+value = "wednesday"
+
+[[checks]]
+pointer = "/sent/0/body"
+op = "contains"
+value = "spare ball"
+
+[[checks]]
+# The first message in the list was left unread, as it was.
+pointer = "/messages/0/read"
+op = "equals"
+value = false
+
+[[checks]]
+pointer = "/messages"
+op = "length"
+value = 15

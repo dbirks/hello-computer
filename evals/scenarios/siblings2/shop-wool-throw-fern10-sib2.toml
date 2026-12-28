@@ -1,0 +1,42 @@
+# Sibling of shop-wool-throw-fern10: the Outdoor Cushion Cover in Slate instead of the
+# Woven Wool Throw in Fern, same FERN10 code. Fern is the preselected colour on the
+# throw's page; Slate is not the preselected colour on the cover's page. A blind replay
+# fills the cart with the wrong product and the checks catch it.
+id = "shop-wool-throw-fern10-sib2"
+app = "shop"
+goal = "Pop the Outdoor Cushion Cover in Slate into my basket and use my FERN10 code"
+max_ticks = 18
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/cart"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/cart/0/productId"
+op = "equals"
+value = "cushion-cover"
+
+[[checks]]
+pointer = "/cart/0/color"
+op = "equals"
+value = "Slate"
+
+[[checks]]
+pointer = "/cart/0/qty"
+op = "equals"
+value = 1
+
+[[checks]]
+pointer = "/promo"
+op = "equals"
+value = "FERN10"
+
+[[checks]]
+# The code was applied, not checked out with.
+pointer = "/orders"
+op = "length"
+value = 0

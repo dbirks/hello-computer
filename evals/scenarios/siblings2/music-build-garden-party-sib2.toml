@@ -1,0 +1,68 @@
+# Sibling of music-build-garden-party: the Winter Window playlist with Paper Boats and
+# Long Way South instead of Garden Party with Dry Season and Copper Hymn. Same shape of
+# task, other songs, so a blind replay builds the wrong playlist and the checks catch it.
+id = "music-build-garden-party-sib2"
+app = "music"
+goal = "Start a new playlist called Winter Window, put Mira Vale's Paper Boats and Copper Field's Long Way South on it, then play Paper Boats and give Long Way South a like"
+max_ticks = 26
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# One new playlist was created and it is the sixth, named Winter Window.
+pointer = "/playlists"
+op = "length"
+value = 6
+
+[[checks]]
+pointer = "/playlists/5/name"
+op = "equals"
+value = "Winter Window"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "length"
+value = 2
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t15"
+
+[[checks]]
+pointer = "/playlists/5/trackIds"
+op = "contains"
+value = "t19"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t15"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# Long Way South was liked and nothing else was unliked.
+pointer = "/liked"
+op = "contains"
+value = "t19"
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+# The pre-existing playlists were not modified.
+pointer = "/playlists/0/trackIds"
+op = "length"
+value = 8

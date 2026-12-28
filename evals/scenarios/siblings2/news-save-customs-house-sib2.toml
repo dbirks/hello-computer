@@ -1,0 +1,47 @@
+# Sibling of news-save-customs-house: the North Ambar ice-derby story (a19) instead of
+# the customs house story (a21). It sits three batches into the grid like a21 did, so the
+# two "Load more" clicks are still needed, and the goal describes it in other words than
+# the headline. A blind replay saves the wrong story and the checks catch it.
+id = "news-save-customs-house-sib2"
+app = "news"
+goal = "Find the story about the North Ambar ice derby whose tickets vanished in minutes, with overflow viewing set up at the town hall, and save it"
+max_ticks = 22
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/cookies"
+op = "exists"
+
+[[checks]]
+# The newsletter popup that appeared after the cookie wall was dealt with, not subscribed to.
+pointer = "/newsletterDismissed"
+op = "equals"
+value = true
+
+[[checks]]
+pointer = "/visited"
+op = "contains"
+value = "a19"
+
+[[checks]]
+# Exactly one story is saved, and it is the ice-derby one.
+pointer = "/saved"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/saved/0"
+op = "equals"
+value = "a19"
+
+[[checks]]
+pointer = "/comments"
+op = "length"
+value = 0
+
+[[checks]]
+pointer = "/shared"
+op = "length"
+value = 0

@@ -1,0 +1,31 @@
+# Sibling of music-play-velvet-static: Violet Hour by Mira Vale (t13) instead of Velvet
+# Static by Glass Coyote (t1). Different artist and album, and the title is unique, so a
+# blind replay plays the wrong track and the checks catch it.
+id = "music-play-velvet-static-sib2"
+app = "music"
+goal = "I want something calm to wind down to — play Violet Hour by Mira Vale"
+max_ticks = 10
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+pointer = "/nowPlaying/trackId"
+op = "equals"
+value = "t13"
+
+[[checks]]
+pointer = "/nowPlaying/playing"
+op = "equals"
+value = true
+
+[[checks]]
+# The queue and the likes were left alone.
+pointer = "/queue"
+op = "length"
+value = 3
+
+[[checks]]
+pointer = "/liked"
+op = "length"
+value = 2

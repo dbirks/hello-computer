@@ -1,0 +1,64 @@
+# Sibling of shop-checkout-beeswax-pillar: the Concrete Cylinder Pot in Charcoal, Large
+# size, standard delivery, for Nia Farrow instead of the Beeswax Pillar in Honey, Medium,
+# for Dana Fox. A blind replay orders the wrong product to the wrong person and the
+# checks catch it.
+id = "shop-checkout-beeswax-pillar-sib2"
+app = "shop"
+goal = "Order the Concrete Cylinder Pot in Charcoal, Large size, standard delivery, for Nia Farrow, 48 Lantern Lane, Ostrel, Illinois, 62705, nia@example.com"
+max_ticks = 26
+confirm = "approve"
+options = {}
+expect = "done"
+
+[[checks]]
+# Exactly one order exists.
+pointer = "/orders"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/id"
+op = "equals"
+value = "FF-1001"
+
+[[checks]]
+pointer = "/orders/0/items"
+op = "length"
+value = 1
+
+[[checks]]
+pointer = "/orders/0/items/0/productId"
+op = "equals"
+value = "cylinder-pot"
+
+[[checks]]
+pointer = "/orders/0/items/0/color"
+op = "equals"
+value = "Charcoal"
+
+[[checks]]
+pointer = "/orders/0/items/0/size"
+op = "equals"
+value = "Large"
+
+[[checks]]
+pointer = "/orders/0/items/0/qty"
+op = "equals"
+value = 1
+
+# 4200 for the pot; standard delivery costs nothing.
+[[checks]]
+pointer = "/orders/0/total"
+op = "equals"
+value = 4200
+
+[[checks]]
+pointer = "/orders/0/delivery"
+op = "equals"
+value = "standard"
+
+[[checks]]
+# The cart was emptied by the order.
+pointer = "/cart"
+op = "length"
+value = 0
