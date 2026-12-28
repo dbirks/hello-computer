@@ -2114,7 +2114,7 @@ One run each and several at a time: this says how much the recipe does, nothing 
 **Counted again with the engine's own rule** (half a grey step on average, [script](evals/offline/picture_match.py)), 246 patches from 30 tasks:
 
 - one place 218, several 10, nowhere 18;
-- of the 218, eight were not where the other run clicked. All eight are the same thing clicked at another spot (the picture of a product instead of its name, the left end of a row instead of its middle), looked at side by side. **No wrong control in 218.**
+- of the 218, eight were not where the other run clicked. Seven were looked at side by side and are the same thing clicked at another spot (the picture of a product instead of its name, the left end of a row instead of its middle). The eighth is the same product card as one of the seven. **No wrong control in 218.**
 - **The hard case:** the saved button painted over, so that nothing right is left. In 3 of 246 a twin remained as the only match (the same playlist name in the side bar and in a menu, the same song listed twice). So about 1% would go wrong *if* the button is missing.
 
 **Still open:** a product picture without text could stand for another product with the same drawing. It did not happen here.
