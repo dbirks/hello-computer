@@ -310,3 +310,17 @@ fn a_small_change_inside_the_patch_is_not_the_saved_button() {
     assert!(matches!(picture::find(&saved, &before), Found::One(_)));
     assert_eq!(picture::find(&saved, &after), Found::Nowhere);
 }
+
+#[test]
+fn an_empty_field_is_saved_with_its_label() {
+    // Close to the click there is only white; the larger patch reaches the
+    // dark label above the field.
+    let mut screen = flat(W, H, Rgb([255, 255, 255]));
+    button(&mut screen, 140, 85, 60, 10, DARK);
+    let saved = picture::cut(&screen, NormPoint::new(0.5, 0.5)).unwrap();
+    assert_eq!((saved.width, saved.height), picture::PATCH_SIZES[1]);
+    assert_eq!(
+        picture::find(&saved, &screen),
+        Found::One(NormPoint::new(0.5, 0.5))
+    );
+}

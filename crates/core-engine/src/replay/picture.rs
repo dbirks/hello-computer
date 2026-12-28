@@ -6,10 +6,9 @@ use agent_types::{NormPoint, ScreenSize};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-/// Width of a saved patch, in pixels.
-pub const PATCH_WIDTH: u32 = 96;
-/// Height of a saved patch, in pixels.
-pub const PATCH_HEIGHT: u32 = 28;
+/// The sizes of a saved patch in pixels, the smallest first. An empty field
+/// is one flat colour close up; the larger patch takes in its label.
+pub const PATCH_SIZES: [(u32, u32); 2] = [(96, 28), (240, 84)];
 
 /// Standard deviation under which a patch counts as nearly blank: a flat
 /// background carries nothing to find again.
@@ -54,37 +53,37 @@ pub enum Found {
     Nowhere,
 }
 
-/// Cuts the patch around `click` from `image`, moved inside the screen at
-/// the edges. None when the screen is too small for the patch or the
-/// patch is nearly blank.
+/// Cuts the smallest patch around `click` that is not nearly blank, moved
+/// inside the screen at the edges. None when even the largest one is blank
+/// or the screen is too small.
 #[must_use]
 pub fn cut(image: &RgbImage, click: NormPoint) -> Option<StepPicture> {
+    PATCH_SIZES
+        .iter()
+        .find_map(|(width, height)| cut_sized(image, click, *width, *height))
+}
+
+fn cut_sized(image: &RgbImage, click: NormPoint, width: u32, height: u32) -> Option<StepPicture> {
     let screen = ScreenSize {
         width: image.width(),
         height: image.height(),
     };
-    if screen.width < PATCH_WIDTH || screen.height < PATCH_HEIGHT {
-        return None;
-    }
+    // The origin can never go past the last place the patch still fits.
+    let last_x = screen.width.checked_sub(width)?;
+    let last_y = screen.height.checked_sub(height)?;
     let (cx, cy) = click.to_pixels(screen);
-    // Centre the patch on the click, then move it inside the screen: the
-    // origin can never go past the last place the patch still fits.
-    let x1 = cx
-        .saturating_sub(PATCH_WIDTH / 2)
-        .min(screen.width - PATCH_WIDTH);
-    let y1 = cy
-        .saturating_sub(PATCH_HEIGHT / 2)
-        .min(screen.height - PATCH_HEIGHT);
-    let gray = grey_rows(image, x1, y1);
+    let x1 = cx.saturating_sub(width / 2).min(last_x);
+    let y1 = cy.saturating_sub(height / 2).min(last_y);
+    let gray = grey_rows(image, x1, y1, width, height);
     if stddev(&gray) < BLANK_STDDEV {
         return None;
     }
     Some(StepPicture {
-        width: PATCH_WIDTH,
-        height: PATCH_HEIGHT,
+        width,
+        height,
         click_x: cx - x1,
         click_y: cy - y1,
-        rows: hex_rows(&gray),
+        rows: hex_rows(&gray, width),
         screen_width: screen.width,
         screen_height: screen.height,
     })
@@ -260,12 +259,12 @@ fn grey_plane(image: &RgbImage) -> Vec<u8> {
 }
 
 /// The grey values of the patch area at `x1`, `y1`, row by row.
-fn grey_rows(image: &RgbImage, x1: u32, y1: u32) -> Vec<u8> {
+fn grey_rows(image: &RgbImage, x1: u32, y1: u32, width: u32, height: u32) -> Vec<u8> {
     let raw = image.as_raw();
     let stride = image.width() as usize;
-    let mut gray = Vec::with_capacity(PATCH_WIDTH as usize * PATCH_HEIGHT as usize);
-    for py in 0..PATCH_HEIGHT {
-        for px in 0..PATCH_WIDTH {
+    let mut gray = Vec::with_capacity(width as usize * height as usize);
+    for py in 0..height {
+        for px in 0..width {
             let index = ((y1 + py) as usize * stride + (x1 + px) as usize) * 3;
             gray.push(luma_at(raw, index));
         }
@@ -273,8 +272,8 @@ fn grey_rows(image: &RgbImage, x1: u32, y1: u32) -> Vec<u8> {
     gray
 }
 
-fn hex_rows(gray: &[u8]) -> Vec<String> {
-    gray.chunks(PATCH_WIDTH as usize)
+fn hex_rows(gray: &[u8], width: u32) -> Vec<String> {
+    gray.chunks(width as usize)
         .map(|row| row.iter().map(|value| format!("{value:02x}")).collect())
         .collect()
 }
