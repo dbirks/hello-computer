@@ -2063,3 +2063,26 @@ Two passed runs of the same task: a patch of 96 x 28 pixels around a click in on
 So a faster Valen (F7) attacks the smaller part. **New, F12: go as soon as the next button is there.** When the next saved step has a picture (F5), code looks for it in short intervals and acts once it stands at the same place in two pictures in a row. The fixed wait stays for everything else. In the best case a chain step then takes about 0.2 s instead of 0.9 s.
 
 **Rule for F12:** built only if F5 is kept. Kept if a chain step gets at least 0.3 s shorter and no run fails because of a click that came too early (every failed run is read).
+
+## 121. The chain that survives a doubt (F2): first trial, 34% instead of 65%, and why (28 December 2026)
+
+Build b09fdfd, one run of each of the 28 known tasks, the same 46 recipes as in E57. Written by Qwen4 and Mistral, reviewed and corrected here.
+
+**The first check of section 117 is missed:** 146 of 430 actions came from the recipe (34%), 65% was asked. 25 of 28 passed. As the rule says: stop and read why.
+
+**Where it holds, it is fast.** Three tasks ran completely from the recipe, with one Mistral call each, in 5 to 7 seconds. A long shopping task was 80% recipe and took 58 seconds.
+
+**Why it stopped elsewhere** (every run read):
+
+| Cause | Runs | Whose fault |
+|---|---:|---|
+| Mistral did the next or next but one saved step, because the paused one was not needed any more. The brief said: then the recipe ends for good | 7 | our rule |
+| the user changed their mind; recipes only reach that far | 6 | by design |
+| no recipe for this task | 5 | open: their first runs rightly ended with a question, or the recipe was refused |
+| lost the place: Mistral filled a mail in its own words, the recipe did not recognise it and **filled it a second time** | 1 | our rule, and the only harmful one |
+
+Also: "Checkout" and "Checkout button in the cart drawer" counted as different names.
+
+**Changed (build e2b03d7):** the recipe goes on after the later step that Mistral really did, at most three further on. That is not the old look-ahead of section 93: there Valen *saw* a later target and code skipped steps. Here Mistral has *done* it. A field Mistral has filled counts as filled, whatever the text. A short name matches a longer one that contains it.
+
+**Not every task can reach 65%.** Tasks with a change of mind follow the recipe only up to that point. The limit stays as written, and the share is also given without these tasks.
