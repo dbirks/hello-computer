@@ -266,15 +266,12 @@ async fn a_toggle_the_planner_already_pressed_is_not_pressed_again() {
 }
 
 #[tokio::test]
-async fn a_planner_that_jumps_ahead_ends_the_recipe() {
+async fn the_recipe_goes_on_after_a_later_step_the_planner_did() {
     // The planner does one of the next three saved steps instead of the
-    // paused one: the recipe ends for good and never follows.
+    // paused one: the steps before it were not needed this time.
     let (planner, decider, mut policy) = make_policy(
-        vec![
-            direct_answer("click", "Third button"),
-            direct_answer("done", ""),
-        ],
-        vec![stop(), stop()],
+        vec![direct_answer("click", "Third button")],
+        vec![stop(), stop(), pass()],
         clicks(&[
             "First button",
             "Second button",
@@ -306,14 +303,14 @@ async fn a_planner_that_jumps_ahead_ends_the_recipe() {
         &recorder,
     )
     .await;
-    assert!(matches!(third, Step::Done { .. }), "{third:?}");
+    assert_eq!(target(&third), "Fourth button");
     assert!(
-        escalations(&recorder).contains(&"planner_went_ahead".to_string()),
+        escalations(&recorder).contains(&"followed_planner (+2)".to_string()),
         "{:?}",
         escalations(&recorder)
     );
-    assert_eq!(planner.requests().len(), 2);
-    assert_eq!(decider.requests().len(), 2);
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 3);
 }
 
 #[tokio::test]

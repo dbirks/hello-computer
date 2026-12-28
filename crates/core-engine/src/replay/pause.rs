@@ -1,8 +1,9 @@
 //! The pause: what the recipe remembers while the planner takes the
 //! turn, and how the planner's step is read afterwards. An earlier
 //! version tried to find its way back and lost its place, because it
-//! jumped to later steps; this module keeps the rule strict: the recipe
-//! only ever goes on at the paused step or the one right after it.
+//! jumped to later steps by itself; this module keeps the rule strict: the
+//! recipe goes on at the paused step, or right after the saved step the
+//! planner really did.
 
 use agent_types::{Action, NormBox, NormPoint};
 
@@ -11,7 +12,7 @@ use crate::policy::LastAction;
 use super::recipe::{RecipeAction, RecipeStep};
 
 /// The recipe waits here while the planner takes the turns. `step` is the
-/// index of the paused step; the recipe never goes past `step + 1`.
+/// index of the paused step.
 pub(crate) struct Pause {
     /// Index of the step the recipe paused on.
     pub step: usize,
@@ -31,14 +32,16 @@ pub(crate) struct Pause {
 /// planner's step is matched against it.
 const BOX_GROWTH: f64 = 0.02;
 
-/// How many of the saved steps after the paused one count as "ahead": the
-/// planner that does one of them went ahead, and the recipe must not
-/// follow.
+/// How many saved steps after the paused one are compared with what the
+/// planner did.
 const AHEAD_WINDOW: usize = 3;
 
 /// The share of all different words two target names must have in common
 /// to be alike.
 const ALIKE_SHARE: f64 = 0.4;
+
+/// The share of the words of the shorter name that the longer one must have.
+const COVER_SHARE: f64 = 0.6;
 
 /// Words that carry no meaning of their own in a target name.
 const STOP_WORDS: [&str; 12] = [
@@ -71,9 +74,12 @@ pub(crate) fn same_kind(action: &Action, step: &RecipeStep) -> bool {
     }
 }
 
-/// Whether the planner's step was the paused step: the same kind of action
+/// Whether the planner's step was the paused step: the same kind of action,
 /// and its point lies inside the box of the last located answer grown by
-/// 0.02 on each side, or the target names are alike.
+/// 0.02 on each side, or one name says what the other one says. The paused
+/// step is the one the planner is expected to do, so this is generous.
+/// Whatever the planner typed into the field of a paused fill counts: the
+/// recipe must never type into the same field a second time.
 pub(crate) fn did_paused_step(
     last: &LastAction,
     step: &RecipeStep,
@@ -82,7 +88,8 @@ pub(crate) fn did_paused_step(
     if did_without_a_place(&last.action, step) {
         return true;
     }
-    if !same_kind(&last.action, step) || !texts_compatible(last, step) {
+    let typed_there = step.action.kind == "fill" && matches!(last.action, Action::Type { .. });
+    if !same_kind(&last.action, step) && !typed_there {
         return false;
     }
     if let Some(point) = crate::policy::action_point(&last.action)
@@ -91,7 +98,7 @@ pub(crate) fn did_paused_step(
     {
         return true;
     }
-    alike(last, step)
+    names_cover(&last.target, &step.target)
 }
 
 /// Keys, scrolling and typing at the cursor often have no target name to
@@ -112,14 +119,22 @@ fn did_without_a_place(action: &Action, step: &RecipeStep) -> bool {
     }
 }
 
-/// Whether the planner's step is the same kind and alike to one of the
-/// three saved steps after the paused one: it went ahead; stop the recipe.
-pub(crate) fn went_ahead(steps: &[RecipeStep], paused: usize, last: &LastAction) -> bool {
-    (1..=AHEAD_WINDOW).any(|offset| {
-        steps
-            .get(paused + offset)
-            .is_some_and(|step| same_kind(&last.action, step) && alike(last, step))
-    })
+/// Which of the three saved steps after the paused one the planner did, if
+/// any: the paused step was not needed this time, for example because a menu
+/// was already open. Only what the planner really did counts here. The small
+/// model seeing a later target is no reason to skip a step.
+pub(crate) fn did_later_step(
+    steps: &[RecipeStep],
+    paused: usize,
+    last: &LastAction,
+) -> Option<usize> {
+    (1..=AHEAD_WINDOW)
+        .map(|offset| paused + offset)
+        .find(|index| {
+            steps
+                .get(*index)
+                .is_some_and(|step| same_kind(&last.action, step) && alike(last, step))
+        })
 }
 
 /// Whether the planner's step and a saved step are alike: the target names
@@ -160,6 +175,16 @@ fn names_alike(a: &str, b: &str) -> bool {
     let mut all = left.clone();
     all.extend(right.iter().filter(|word| !left.contains(word)).cloned());
     shared as f64 / all.len() as f64 >= ALIKE_SHARE
+}
+
+/// Whether the shorter of two target names is mostly contained in the longer
+/// one: "Checkout" and "Checkout button in the cart drawer".
+fn names_cover(a: &str, b: &str) -> bool {
+    let left = words(a);
+    let right = words(b);
+    let shorter = left.len().min(right.len());
+    let shared = left.iter().filter(|word| right.contains(word)).count();
+    shorter > 0 && shared as f64 / shorter as f64 >= COVER_SHARE
 }
 
 /// The lower-case words of letters and digits of a text, without the stop

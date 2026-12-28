@@ -76,14 +76,23 @@ pub(super) async fn resume_pause(
         }
         return run_recipe_step(policy, ctx, recorder).await;
     }
-    let ahead = policy
+    let later = policy
         .state
         .as_ref()
-        .is_some_and(|state| pause::went_ahead(&state.recipe.steps, step, last));
-    if ahead {
-        // The planner went ahead to a later saved step: the recipe must
-        // not follow it there.
-        return end_recipe(policy, ctx, recorder, "planner_went_ahead").await;
+        .and_then(|state| pause::did_later_step(&state.recipe.steps, step, last));
+    if let Some(done) = later {
+        // The planner did a step a little further on: the ones before it
+        // were not needed this time, and the recipe goes on after it.
+        recorder.record(&TraceEvent::Escalation {
+            tick: ctx.tick,
+            reason: format!("followed_planner (+{})", done - step),
+        });
+        if let Some(state) = policy.state.as_mut() {
+            state.next = done.saturating_add(1);
+            state.pause = None;
+            state.second_look = false;
+        }
+        return run_recipe_step(policy, ctx, recorder).await;
     }
     // The planner did something in between: the paused step stays. The
     // check asks about it again, unless the step is one the check never

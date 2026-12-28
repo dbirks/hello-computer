@@ -120,17 +120,17 @@ fn the_ahead_window_is_three_steps() {
     ];
     let planner = last(click_action(0.1, 0.1), "Four");
     // Paused on "One": "Four" is two steps ahead, inside the window.
-    assert!(went_ahead(&steps, 0, &planner));
+    assert_eq!(did_later_step(&steps, 0, &planner), Some(3));
     // "Five" is outside; an alike hover is not the later click.
     let planner = last(click_action(0.1, 0.1), "Five");
-    assert!(!went_ahead(&steps, 0, &planner));
+    assert_eq!(did_later_step(&steps, 0, &planner), None);
     let hover = last(
         Action::Hover {
             at: NormPoint::new(0.1, 0.1),
         },
         "Three",
     );
-    assert!(!went_ahead(&steps, 0, &hover));
+    assert_eq!(did_later_step(&steps, 0, &hover), None);
 }
 
 #[test]
@@ -179,11 +179,39 @@ fn a_step_without_a_place_is_known_by_what_it_does() {
         &typing,
         None
     ));
-    // Another text in the right field is not the saved step either.
-    let box_ = NormBox::new(0.3, 0.3, 0.5, 0.5);
+}
+
+#[test]
+fn a_field_the_planner_filled_in_its_own_words_is_not_filled_again() {
+    let step = fill_step("Message body", "I will pay by January 4.");
+    let own = "Payment follows by January 4.";
+    let fill = Action::Fill {
+        at: NormPoint::new(0.4, 0.4),
+        text: own.into(),
+        replace: false,
+        submit: false,
+    };
+    assert!(did_paused_step(
+        &last(fill, "Reply message body"),
+        &step,
+        None
+    ));
+    let typed = Action::Type { text: own.into() };
+    assert!(did_paused_step(&last(typed, "Message body"), &step, None));
+}
+
+#[test]
+fn a_longer_name_for_the_same_control_is_the_paused_step() {
+    let step = click_step("Checkout");
+    let at = click_action(0.1, 0.1);
+    assert!(did_paused_step(
+        &last(at.clone(), "Checkout button in the cart drawer"),
+        &step,
+        None
+    ));
     assert!(!did_paused_step(
-        &last(fill("coat"), "Search"),
-        &fill_step("Search", "hat"),
-        Some(&box_)
+        &last(at, "Close cart drawer"),
+        &step,
+        None
     ));
 }
