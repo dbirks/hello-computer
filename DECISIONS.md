@@ -2046,3 +2046,20 @@ Two passed runs of the same task: a patch of 96 x 28 pixels around a click in on
 **Verdict: worth building.** The time is the smaller gain. The larger one: a perfect match is no doubt at all, and needless doubts were what ended the chain.
 
 **The caveat, written down now:** our test pages draw the same button the same way every time. On a real desktop fonts, colours and sizes stay the same on one machine, but prices, dates and highlighted rows do not. When the picture is not found, Valen is asked as before.
+
+## 120. Filling a whole form at one look (F6): dropped; the wait is longer than the look (28 December 2026)
+
+**F6 dropped on numbers.** One Valen call could find all fields of a form, but in the 46 recipes only 11 of 506 steps (2%) are fields that follow each other directly. They are in 5 recipes.
+
+**Where the time of a chain step goes** (449 steps of E57, middle values):
+
+| Part | Time |
+|---|---:|
+| waiting until the screen is calm, taking the picture | **0.51 s** |
+| Valen | 0.32 s |
+| second look before the click, mouse, typing | 0.06 s |
+| whole step | 0.92 s |
+
+So a faster Valen (F7) attacks the smaller part. **New, F12: go as soon as the next button is there.** When the next saved step has a picture (F5), code looks for it in short intervals and acts once it stands at the same place in two pictures in a row. The fixed wait stays for everything else. In the best case a chain step then takes about 0.2 s instead of 0.9 s.
+
+**Rule for F12:** built only if F5 is kept. Kept if a chain step gets at least 0.3 s shorter and no run fails because of a click that came too early (every failed run is read).
