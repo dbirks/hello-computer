@@ -2186,3 +2186,14 @@ This is an upper limit: it assumes that Mistral picks the right tool every time.
 **Rule for F9, before it is built:**
 - *Offline first:* on recorded screens where such a stretch follows, Mistral picks the right tool with the right values in at least 70%, and picks one in at most 5% of the places where none fits.
 - *Then live:* the known tasks, each with a library made **without** its own task family. `grow` against `tools`, one run at a time, taking turns, three rounds. Kept with at least 15% less total time and at most 2 fewer passes of 78.
+
+## 127. What the pictures leave for Valen, and what that decides (F3, F4, F7, F10; 28 December 2026)
+
+Counted from the 28 runs of section 124 (651 s in all): 253 recipe steps were found by their picture. Valen was asked 46 times, 21.6 s, **3.3% of the time.** Mistral took 49%. Pauses that came from a doubt of Valen's: 9. Pauses by our own rule, before steps that cannot be undone: 17.
+
+- **F7, a smaller Valen: dropped.** Even a Valen that takes no time at all would save 3.3%. The 2B version was as good as the 9B one on clean pages (39 against 38 of 40, section 117), so it is a fair choice where memory is short. It is no way to more speed.
+- **F3, testing each saved name when the recipe is made: dropped, overtaken by F5.** It was meant to prevent doubts. Nine are left in 390 actions, at most nine turns of Mistral. Not built, so not measured either.
+- **F4, pictures cut around the recorded spot: dropped for the same reason.** The wording had been dropped on numbers already.
+- **F10, Mistral checks afterwards: taken in as part of F2 and F5, not built as a piece of its own.** The chain already runs without Mistral through everything that can be undone. Mistral decides before each step that cannot, and at the end. What was left to gain in the paper's idea is what we now have.
+
+These numbers come from tasks the recipes were made for. On changed pages Valen will be asked more often. If the test of section 125 shows that, F7 and F3 are opened again.
