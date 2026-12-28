@@ -215,3 +215,17 @@ fn a_longer_name_for_the_same_control_is_the_paused_step() {
         None
     ));
 }
+
+#[test]
+fn another_row_of_the_same_list_is_not_the_saved_step() {
+    let at = click_action(0.1, 0.1);
+    let menu = |name: &str| click_step(&format!("{name} row three-dot menu"));
+    let planner = last(at.clone(), "Dry Season row three-dot menu");
+    assert!(!did_paused_step(&planner, &menu("Night Bus"), None));
+    assert!(did_paused_step(&planner, &menu("Dry Season"), None));
+    let steps = [click_step("Search"), menu("Night Bus"), menu("Dry Season")];
+    assert_eq!(did_later_step(&steps, 0, &planner), Some(2));
+    // Only one side names a thing: still the same control.
+    let send = last(at, "Send reply to Jordan Blake");
+    assert!(did_paused_step(&send, &click_step("Send reply"), None));
+}

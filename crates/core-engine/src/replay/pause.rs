@@ -141,7 +141,9 @@ pub(crate) fn did_later_step(
 /// share enough words, and when a fill is on either side the typed text is
 /// equal too. A fill with another text is not the saved step.
 pub(crate) fn alike(last: &LastAction, step: &RecipeStep) -> bool {
-    texts_compatible(last, step) && names_alike(&last.target, &step.target)
+    texts_compatible(last, step)
+        && names_alike(&last.target, &step.target)
+        && !name_different_things(&last.target, &step.target)
 }
 
 /// The typed text of a fill must be equal for the steps to be alike. When
@@ -184,7 +186,21 @@ fn names_cover(a: &str, b: &str) -> bool {
     let right = words(b);
     let shorter = left.len().min(right.len());
     let shared = left.iter().filter(|word| right.contains(word)).count();
-    shorter > 0 && shared as f64 / shorter as f64 >= COVER_SHARE
+    shorter > 0 && shared as f64 / shorter as f64 >= COVER_SHARE && !name_different_things(a, b)
+}
+
+/// Whether each name has a capitalised word or a number that the other one
+/// lacks: "Dry Season row menu" and "Night Bus row menu" share most of their
+/// words and are still two different rows.
+fn name_different_things(a: &str, b: &str) -> bool {
+    let has_its_own = |name: &str, other: &str| {
+        let other = words(other);
+        name.split(|character: char| !character.is_alphanumeric())
+            .filter(|word| word.starts_with(|c: char| c.is_uppercase() || c.is_numeric()))
+            .map(str::to_lowercase)
+            .any(|word| !STOP_WORDS.contains(&word.as_str()) && !other.contains(&word))
+    };
+    has_its_own(a, b) && has_its_own(b, a)
 }
 
 /// The lower-case words of letters and digits of a text, without the stop
