@@ -2130,3 +2130,24 @@ One run each and several at a time: this says how much the recipe does, nothing 
 - "Drop the pictures, the small model is only 3 to 4% of the time": the gain we are after is fewer doubts (54 of 88 pauses are "not visible"), not the 0.34 s.
 - "Button there already before the click makes the short wait go wrong": right, and already in the brief. The screen must have changed, and the button must stand still in two pictures.
 - The accessibility tree instead of pictures: a different project. This one works from the screen alone, so that it also works where no such tree exists.
+
+## 124. With pictures and the short wait the recipe does 72% (F2, F5, F12); the rules of the timed test (28 December 2026)
+
+Build 6ce92d7, fresh recipes from build e2b03d7 (the shorter of two passed runs of today's default, 288 of 304 steps with a picture; an empty field is now saved with its label). One run of each of the 28 known tasks, three at a time:
+
+| | section 121 | section 122 | now |
+|---|---:|---:|---:|
+| actions from the recipe | 34% | 53% | **72%** (280 of 390) |
+| calls to Mistral | 317 | 229 | **140** |
+| pauses for "target not visible" | 13 | 54 | 6 |
+| passed | 25 of 28 | 25 of 28 | 28 of 28 |
+
+253 steps were found by their picture, Valen was needed for the rest. The recipes are new as well, so part of the gain comes from shorter recipes, not only from the code. **The first check of section 117 (65%) is met.** The times of this trial do not count: several runs at once.
+
+**The timed test, written down before it starts:**
+- **Tasks:** the 26 of the 28 known tasks that gave a recipe. The other two end with a question to the user, their recipe is rightly refused.
+- **Arms,** one run at a time, all four of a task directly after each other, the order turned by one each time: `grow` (today's default, no recipe), `plain` (recipe without pictures), `pic` (with pictures, old wait, build 6abf6dd), `all` (pictures and short wait).
+- **Three rounds.** The verdict is `all` against `grow`: at least 25% less total time and at most 2 fewer passes of 78. Lost runs are repeated once and otherwise named.
+- **Piece by piece:** pictures are kept if `pic` is faster than `plain` without fewer passes (2 or more). The short wait is kept by the rule of section 120, read from the time of single steps, and every failed run of `all` is read for clicks that came too early.
+- **Range** by drawing tasks, not runs. Total time and the middle task are both given, because the long tasks carry most of the total.
+- **What this cannot show:** anything about pages that have changed. That is the next test (siblings, changed looks).

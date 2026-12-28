@@ -19,6 +19,7 @@ for name in sys.argv[1:]:
             w = re.sub(r" ?\([0-9.]+\)", "", w)
             if w.startswith("pause: "): reasons[w[7:]] += 1
             elif w.startswith("second_look"): look["second looks"] += 1
+            elif w.startswith("ready_early"): ends["ready_early"] += 1
             elif w not in ("fit_skipped",): ends[w] += 1
         total["runs"] += 1; total["passed"] += r["passed"]; total["actions"] += len(acts); total["recipe"] += mine; total["calls"] += len([e for e in run if e["event"] == "planner_response"])
         per.append((mine / max(1, len(acts)), r["scenario_id"], mine, len(acts), len(asked), r["passed"], round(r["duration_ms"] / 1000)))
