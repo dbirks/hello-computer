@@ -56,12 +56,6 @@ enum Command {
         /// policy.
         #[arg(long)]
         recipes: Option<std::path::PathBuf>,
-        /// Directory containing <scenario id>.json tool libraries: saved
-        /// stretches the planner may call by name. Runs the replay policy
-        /// without a recipe around the growing policy; cannot be given
-        /// with --recipes.
-        #[arg(long)]
-        tools: Option<std::path::PathBuf>,
         /// Store and print totals only, for the holdout set.
         #[arg(long)]
         hide_details: bool,
@@ -138,7 +132,6 @@ async fn dispatch(cli: Cli) -> Result<()> {
             config,
             policy,
             recipes,
-            tools,
             hide_details,
         } => {
             runner::run_command(runner::RunOptions {
@@ -150,7 +143,6 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 config_path: config,
                 policy,
                 recipes,
-                tools,
                 hide_details,
             })
             .await

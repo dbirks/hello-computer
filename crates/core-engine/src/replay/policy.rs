@@ -8,7 +8,7 @@ use tokio::task::JoinHandle;
 
 use crate::policy::{Policy, Step, StepContext};
 
-use super::{early, executor, pause::Pause, recipe::Recipe, tools::ToolLibrary};
+use super::{early, executor, pause::Pause, recipe::Recipe};
 
 pub(crate) struct ReplayState {
     pub recipe: Recipe,
@@ -59,11 +59,6 @@ pub struct ReplayPolicy {
     /// policy itself returned. Only that step can be handed over; a step
     /// that did not run or an inner step clears it.
     pub(crate) last_step_from_recipe: bool,
-    /// The saved stretches the planner may call by name. When the inner
-    /// policy answers `use_tool`, the steps of the tool are filled and
-    /// become the recipe of this policy. Without a library the answer is
-    /// refused and the planner takes the next turn.
-    pub(crate) tools: Option<Arc<ToolLibrary>>,
 }
 
 impl ReplayPolicy {
@@ -93,20 +88,7 @@ impl ReplayPolicy {
             last_step_from_inner: false,
             handover_before: None,
             last_step_from_recipe: false,
-            tools: None,
         }
-    }
-
-    /// Gives the policy the saved stretches the planner may call by name.
-    /// A policy built without a recipe can still get one this way: when
-    /// the inner policy answers `use_tool`, the filled steps become the
-    /// recipe of this policy. The hosts wire it where they build the
-    /// policy, with the same library the inner growing policy carries for
-    /// its prompt and schema.
-    #[must_use]
-    pub fn with_tools(mut self, tools: Option<Arc<ToolLibrary>>) -> Self {
-        self.tools = tools;
-        self
     }
 
     /// Stops the running fitting call, for example after a user correction.

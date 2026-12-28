@@ -3,7 +3,7 @@
 //! turn, and the recipe goes on at the paused step, or right after the
 //! saved step the planner really did.
 
-use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc};
+use std::sync::Arc;
 
 use agent_types::{Action, ModelError, Recorder, TraceEvent};
 
@@ -16,7 +16,6 @@ use crate::{
 use super::{
     check, early,
     policy::{ReplayPolicy, ReplayState},
-    recipe::Recipe,
 };
 
 #[path = "go.rs"]
@@ -257,93 +256,9 @@ pub(super) async fn inner_step(
     // After an inner step there is no recipe step left to hand over.
     policy.last_step_from_recipe = false;
     policy.handover_before = None;
-    // The context is only references and small values; the clone lets the
-    // tool branch below carry the same context into the recipe machinery.
-    let step = policy
-        .planner_policy
-        .next_step(ctx.clone(), recorder)
-        .await?;
-    // A tool call is not a step the engine can carry out: the steps of
-    // the tool are filled and become the recipe of this policy, and the
-    // first of them runs in this same turn.
-    if let Step::UseTool { name, values } = step {
-        return tool_call(policy, ctx, recorder, &name, &values).await;
-    }
+    let step = policy.planner_policy.next_step(ctx, recorder).await?;
     policy.last_step_from_inner = true;
     Ok(step)
-}
-
-/// The planner called a saved stretch by name. The steps are filled and
-/// become the recipe of this policy, with the fit already attempted so
-/// nothing rewrites them, and the first of them runs in this same turn,
-/// exactly as a recipe step: picture, the small model, or a pause when
-/// the check doubts. A policy built without a recipe gets one this way.
-pub(super) fn tool_call<'a>(
-    policy: &'a mut ReplayPolicy,
-    ctx: StepContext<'a>,
-    recorder: &'a dyn Recorder,
-    name: &'a str,
-    values: &'a BTreeMap<String, String>,
-) -> Pin<Box<dyn Future<Output = Result<Step, ModelError>> + Send + 'a>> {
-    // The boxed future ends the recursion the compiler cannot see: a tool
-    // call runs a recipe step, a recipe step can pause or end and ask the
-    // inner policy, and that can answer another tool call.
-    Box::pin(async move {
-        let Some(library) = policy.tools.as_ref() else {
-            return tool_refused(ctx, recorder, "the policy has no tool library".to_owned()).await;
-        };
-        let Some(tool) = library.tool(name) else {
-            return tool_refused(ctx, recorder, format!("unknown tool {name}")).await;
-        };
-        let steps = match tool.fill(values) {
-            Ok(steps) => steps,
-            Err(reason) => return tool_refused(ctx, recorder, reason).await,
-        };
-        recorder.record(&TraceEvent::Escalation {
-            tick: ctx.tick,
-            reason: format!("tool: {name}"),
-        });
-        // The planner has read everything the user said so far. Only a new
-        // message ends the stretch.
-        policy.updates = goal_now::user_updates(ctx.ledger);
-        policy.state = Some(ReplayState {
-            recipe: Recipe {
-                goal: ctx.goal.to_owned(),
-                steps,
-            },
-            next: 0,
-            last_advance_from: None,
-            // The steps come from the planner's own call; a fit call would
-            // only rewrite what the planner already chose.
-            fit_attempted: true,
-            second_look: false,
-            decider_errors: 0,
-            pause: None,
-        });
-        run_recipe_step(policy, ctx, recorder).await
-    })
-}
-
-/// The tool call does not fit: the reason goes to the trace, and the turn
-/// is a short wait whose target carries the reason. The engine's ledger
-/// line for the wait lets the planner read why the call did not run, and
-/// the next turn gives the planner the turn again.
-async fn tool_refused(
-    ctx: StepContext<'_>,
-    recorder: &dyn Recorder,
-    reason: String,
-) -> Result<Step, ModelError> {
-    recorder.record(&TraceEvent::Escalation {
-        tick: ctx.tick,
-        reason: format!("tool_refused: {reason}"),
-    });
-    Ok(Step::Act {
-        action: Action::Wait { ms: 100 },
-        target: reason,
-        note: None,
-        risk: false,
-        why_risky: String::new(),
-    })
 }
 
 /// Whether the most recent ledger line says a fill or typing stopped part

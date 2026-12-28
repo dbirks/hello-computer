@@ -14,7 +14,7 @@ use agent_types::{
     config::{Config, DeciderKind, EnginePolicy},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use core_engine::replay::{Recipe, ToolLibrary};
+use core_engine::replay::Recipe;
 use core_engine::{
     DirectPolicy, Engine, GrowingPolicy, Policy, ReplayPolicy, SplitConfig, SplitPolicy,
 };
@@ -45,10 +45,6 @@ pub struct RunOptions {
     /// `--policy` override: any engine.policy name, else the config decides.
     pub policy: Option<String>,
     pub recipes: Option<PathBuf>,
-    /// `--tools DIR`: a file `DIR/<scenario id>.json` per scenario, loaded
-    /// like the recipes; no file means no tools. Runs the replay policy
-    /// without a recipe around the growing policy.
-    pub tools: Option<PathBuf>,
     pub hide_details: bool,
 }
 
@@ -62,7 +58,6 @@ pub struct RunOutcome {
 struct PolicyRequest<'a> {
     kind: EnginePolicy,
     recipes_dir: Option<&'a Path>,
-    tools_dir: Option<&'a Path>,
 }
 
 /// How the engine task ended: normally, panicked, or past the time limit.
@@ -128,7 +123,6 @@ async fn attempt(
             config,
             Some(&scenario.id),
             policy.recipes_dir,
-            policy.tools_dir,
         )?,
         Arc::new(gate),
         engine_config,
@@ -332,7 +326,7 @@ fn build_policy(
     planner: &Arc<dyn ChatModel>,
     config: &Config,
 ) -> Result<Box<dyn Policy>> {
-    build_policy_for_scenario(policy, planner, config, None, None, None)
+    build_policy_for_scenario(policy, planner, config, None, None)
 }
 
 fn build_policy_for_scenario(
@@ -341,7 +335,6 @@ fn build_policy_for_scenario(
     config: &Config,
     scenario_id: Option<&str>,
     recipes_dir: Option<&Path>,
-    tools_dir: Option<&Path>,
 ) -> Result<Box<dyn Policy>> {
     match policy {
         EnginePolicy::Direct => {
@@ -369,17 +362,16 @@ fn build_policy_for_scenario(
             let decider = decider_from_config(config, Arc::clone(planner))
                 .map_err(|error| anyhow!("could not build the decider client: {error}"))?;
             let recipe = load_recipe(recipes_dir, scenario_id)?;
-            // The saved stretches the planner may call by name; no file
-            // means no tools, and then the policy behaves as before.
-            let tools = load_tools(tools_dir, scenario_id)?;
             // The turns the recipe does not go to a growing policy, built
             // by the one function the growing policy itself uses, so every
             // growing option applies to it.
-            let partner: Box<dyn Policy> =
-                Box::new(growing_policy(planner, config)?.with_tools(tools.clone()));
-            Ok(Box::new(
-                ReplayPolicy::new(Arc::clone(planner), decider, recipe, partner).with_tools(tools),
-            ))
+            let partner: Box<dyn Policy> = Box::new(growing_policy(planner, config)?);
+            Ok(Box::new(ReplayPolicy::new(
+                Arc::clone(planner),
+                decider,
+                recipe,
+                partner,
+            )))
         }
     }
 }
@@ -454,27 +446,6 @@ fn load_recipe(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<R
     let recipe = serde_json::from_str(&text)
         .with_context(|| format!("could not parse recipe {}", path.display()))?;
     Ok(Some(recipe))
-}
-
-/// The tool library of one scenario, loaded like the recipes: a file
-/// `DIR/<scenario id>.json` per scenario, and no file means no tools. A
-/// file that does not parse or does not validate stops the run with one
-/// clear error.
-fn load_tools(dir: Option<&Path>, scenario_id: Option<&str>) -> Result<Option<Arc<ToolLibrary>>> {
-    let (Some(dir), Some(scenario_id)) = (dir, scenario_id) else {
-        return Ok(None);
-    };
-    let path = dir.join(format!("{scenario_id}.json"));
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(anyhow!("could not read tools {}: {error}", path.display()));
-        }
-    };
-    let library = ToolLibrary::parse(&text)
-        .map_err(|error| anyhow!("could not parse tool library {}: {error}", path.display()))?;
-    Ok(Some(Arc::new(library)))
 }
 
 /// Wraps the recorder so holdout runs can skip saving frames.
@@ -878,12 +849,6 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
              start it inside the sandbox"
         );
     }
-    // The two directories hold the same kind of file for the same policy;
-    // together they would ask one run to replay a recipe and to call tools
-    // for the same scenario, so one of them must go.
-    if options.tools.is_some() && options.recipes.is_some() {
-        bail!("--tools and --recipes cannot be given together");
-    }
     let config_path = options
         .config_path
         .clone()
@@ -903,17 +868,8 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
     }
 
     // Pick the policy and build the card header up front: a split run without
-    // a decider must fail here with one clear error, not per task. With
-    // --tools the policy is the replay policy: the planner around it can
-    // call the saved stretches, and an explicit --policy naming another one
-    // cannot run with it.
-    let policy = match (options.tools.as_ref(), options.policy.as_deref()) {
-        (Some(_), None | Some("replay")) => EnginePolicy::Replay,
-        (Some(_), Some(other)) => {
-            bail!("--tools runs the replay policy; --policy {other} cannot run with it")
-        }
-        (None, _) => selected_policy(options.policy.as_deref(), config.engine.policy)?,
-    };
+    // a decider must fail here with one clear error, not per task.
+    let policy = selected_policy(options.policy.as_deref(), config.engine.policy)?;
     let git_sha = std::env::var("GIT_SHA").unwrap_or_default();
     let mut card =
         Scorecard::from_config(&options.label, &utc_timestamp(), &git_sha, policy, &config)?;
@@ -990,7 +946,6 @@ pub async fn run_command(options: RunOptions) -> Result<()> {
                 PolicyRequest {
                     kind: policy,
                     recipes_dir: options.recipes.as_deref(),
-                    tools_dir: options.tools.as_deref(),
                 },
                 &runs_dir,
                 save_frames,
