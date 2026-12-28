@@ -1991,3 +1991,22 @@ The owner asked whether the chain was slow by nature or through our build and te
 **Correction.** Section 108 says of the turned-down steps: "Valen is too careful, not wrong." For the largest group, "not visible", that is not right. The target was really not on the screen, because the saved recipe lacked a step. In 29 of 30 cases Mistral did the missing part and then the saved step itself. The mistake of the chain was to stop for good at that point. New script: `false_doubts.py`.
 
 **Thinking switched off** (`thinking_off.py`, 12 labelled screens each, two calls at a time): the times of Mistral cannot be compared with each other, because later arms found the prompt in the cache (0, 50, 83, 100%). They show what the cache is worth: 1.12 s without, 0.53 s with. Qwen4: 1.30 s with thinking, 0.95 to 1.08 s without; 10 of 12 hits against 7 to 10. Too few to decide; that is F8.
+
+## 117. Why the chain saved so little: thrown away early, not slow (28 December 2026)
+
+Offline, from the 114 E57 runs with the head start and from calls on labelled pages of our own.
+
+**The chain was abandoned, always at the same place.** 72 runs had a recipe that could be compared, with 630 saved steps. 217 were done before the first doubt, 413 were thrown away. Each task stopped at the same step in nearly every run: "Late Night Drive" at 6 of 7 in 9 of 9 runs, "most-read stories" at 1 of 11 in 9 of 9. In 55 of 60 cases Mistral then did the refused step itself after 0 to 3 other actions.
+
+**What is possible at most.** With the step times of those runs, taking over 30% of the calls shortens a run by 21%, 80% by 57%. If a Mistral call takes only 1.2 s, 80% still gives 36%. These are upper limits: they assume no doubt costs anything.
+
+| Tested | Result | Verdict |
+|---|---|---|
+| F1, first half: Mistral's call time, 5,340 old runs | 4,000 to 8,000 tokens: 2.4 s alone, 2.8 s with four or more runs at once; over 16,000: 2.7 against 3.5 s | our own load made Mistral look slower. Time is judged one run at a time from now on |
+| F4: wording, 120 targets | sentence, short phrase, "control": 118 hits each | **wording dropped.** Crops and place are still open |
+| F4: the limit of 0.60 for the place | it would have rejected 26 of 360 answers, all 26 right | the limit goes, something better has to replace it (F3) |
+| Seven questions in one call | 0.36 s, one to three questions 0.34 s | F6 is worth building |
+| F7: Valen 2B against 9B, 40 targets | 39 against 38 hits, 0.07 s of computing on the makers' server | **as good on clean pages.** Saves perhaps 0.2 s of a 0.9 s step. 0.8B is not offered there, 4B did not finish in time |
+| F8: Qwen4 without thinking, 50 targets | 1.01 against 1.11 s, 35 against 45 hits, 0% cached | **dropped** |
+
+**Rule for F2 and F3, written before anything is built.** The chain is built again with three changes: it goes on after Mistral has filled a gap; a passed run writes the missing steps into the recipe; each saved name is tested on the recorded screen. First check, on the 25 known tasks with recipes that were repaired once: at least 65% of the actions come from the recipe (30% before). If not, stop and read why. Then three rounds, one run at a time, both sides in turn: **kept for F11 only with at least 25% less time and at most 2 fewer passes of 75.** Mistral keeps the last word: risky steps, the end of the task and every change of mind stay with it.

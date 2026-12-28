@@ -23,14 +23,14 @@ Each gets its rule in `DECISIONS.md` before it runs.
 
 | | Idea | Why it could matter | Status |
 |---|---|---|---|
-| F1 | **Measure without our own load.** `growing` one run at a time, Mistral's call time by number of pictures | Every time so far may be off, for both sides | not started |
-| F2 | **A recipe that repairs itself.** After a doubt Mistral does what is missing, the chain goes on at the saved step, and after a passed run the missing steps are added to the recipe | The gaps are the same in every run | not started |
-| F3 | **Test the recipe when it is saved.** Valen looks for every target on the recorded screen. If its box misses the recorded click, the name is rewritten until it fits | Most "not sure where" cases should vanish | not started |
-| F4 | **Better questions for Valen:** short noun phrase instead of a sentence, visible text plus place, a crop around the recorded spot, "is this the same control as before" | Its makers advise short phrases and crops. The confidence is attention inside the box, not a probability | not started |
+| F1 | **Measure without our own load.** `growing` one run at a time, Mistral's call time by number of pictures | Every time so far may be off, for both sides | **first half done:** our own load added 0.4 to 0.8 s a call. Live half comes with F2. Section 117 |
+| F2 | **A recipe that repairs itself.** After a doubt Mistral does what is missing, the chain goes on at the saved step, and after a passed run the missing steps are added to the recipe | The gaps are the same in every run | **being built,** rule in section 117 |
+| F3 | **Test the recipe when it is saved.** Valen looks for every target on the recorded screen. If its box misses the recorded click, the name is rewritten until it fits | Most "not sure where" cases should vanish | **being built** with F2 |
+| F4 | **Better questions for Valen:** short noun phrase instead of a sentence, visible text plus place, a crop around the recorded spot, "is this the same control as before" | Its makers advise short phrases and crops. The confidence is attention inside the box, not a probability | **wording dropped** (118 of 120 hits with each), **limit of 0.60 goes** (all 26 it rejected were right). Crops still open. Section 117 |
 | F5 | **No model at all:** find the recorded picture of the button on the screen in code, ask Valen only when that fails | A few thousandths of a second instead of 0.34 s | not started |
 | F6 | **Longer chains per look:** one Valen call finds all fields of a form, code fills them all | Removes looks and waits | not started |
-| F7 | **Smaller Valen:** 0.8B, 2B and 4B against 9B on the labelled screens, speed and hits | At most 4% of the run time, so only worth it if the chain gets much longer | not started |
-| F8 | **Qwen4 again:** thinking off, hits on labelled screens, cache, then whole tasks only if both are good | Earlier tests always had thinking on | not started |
+| F7 | **Smaller Valen:** 0.8B, 2B and 4B against 9B on the labelled screens, speed and hits | At most 4% of the run time, so only worth it if the chain gets much longer | **2B is as good on clean pages** (39 against 38 of 40). Decided after F2, because it needs a server of our own. Section 117 |
+| F8 | **Qwen4 again:** thinking off, hits on labelled screens, cache, then whole tasks only if both are good | Earlier tests always had thinking on | **dropped:** 9% faster, 35 against 45 of 50 hits, nothing cached. Section 117 |
 | F9 | **Learned tools:** Mistral can call a tested stretch by name, such as "add a song to a playlist", with its own values | Recipes saved nothing on similar tasks. This could work on new ones | not started |
 | F10 | **Mistral checks afterwards:** the chain runs on through steps that can be undone, Mistral looks at the result once and before anything that cannot | Published for computer use: 1.27 times faster (arXiv 2612.00870) | not started |
 | F11 | **All kept pieces together** against `growing`, two full sets, with changed names and pages | The verdict | not started |
