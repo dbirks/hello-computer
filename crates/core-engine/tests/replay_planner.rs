@@ -45,9 +45,10 @@ async fn a_next_key_step_is_not_asked_about() {
         "Search field",
         false,
     );
+    let doubt = decision_with_next(0.0, 0.0, 1.0, Some((1.0, 0.0, 0.0)));
     let (planner, decider, mut policy) = make_policy(
         vec![direct_answer("done", "")],
-        vec![decision_with_next(0.0, 0.0, 1.0, Some((1.0, 0.0, 0.0)))],
+        vec![doubt.clone(), doubt],
         recipe("same", vec![recipe_step("First button", false), key]),
     );
     let frame = frame(0);
@@ -59,10 +60,24 @@ async fn a_next_key_step_is_not_asked_about() {
         &recorder,
     )
     .await;
-    assert!(matches!(step, Step::Done { .. }));
+    assert!(matches!(
+        step,
+        Step::Act {
+            action: Action::Wait { .. },
+            ..
+        }
+    ));
+    let wait = last_from_step(&step, 0.0);
+    let paused = next(
+        &mut policy,
+        context("same", &ledger, &frame, 1, Some(&wait)),
+        &recorder,
+    )
+    .await;
+    assert!(matches!(paused, Step::Done { .. }));
     assert_eq!(planner.requests().len(), 1);
     let requests = decider.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(requests.len(), 2);
     assert!(
         requests[0]
             .questions

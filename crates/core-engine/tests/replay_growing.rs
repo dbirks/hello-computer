@@ -136,16 +136,15 @@ impl Policy for CountingInner {
 }
 #[tokio::test]
 async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
-    // A recipe of two steps. Step 2 fails its check: the recipe ends and
-    // the inner growing policy takes the turn with the handover. Its next
-    // request continues its own conversation: the earlier answer word for
-    // word, and every ledger line since its last request exactly once.
-    let planner_answer = direct_answer("click", "Inner work");
+    // Step 2 gets a second look and then a planner pause. The planner does
+    // that step; the exhausted recipe's next inner request continues the
+    // growing conversation with the earlier answer and new ledger line.
+    let planner_answer = direct_answer("click", "Step two");
     let planner = Arc::new(FakeChatModel::from_json(vec![
         planner_answer.clone(),
         direct_answer("done", ""),
     ]));
-    let decider = ScriptedDecider::new(vec![pass(), covered()]);
+    let decider = ScriptedDecider::new(vec![pass(), covered(), covered()]);
     let mut policy = ReplayPolicy::new(
         Arc::clone(&planner) as Arc<dyn ChatModel>,
         decider,
@@ -166,7 +165,6 @@ async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
     let mut ledger = Ledger::new();
     let recorder = FakeRecorder::default();
 
-    // Turn 0: recipe step 1 runs.
     let first = policy
         .next_step(context("same", &ledger, &frame, 0, None), &recorder)
         .await
@@ -174,8 +172,6 @@ async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
     assert_eq!(target(&first), "Step one");
     ledger.push(did("Step one"));
 
-    // Turn 1: step 2 is covered, so the recipe ends and the inner policy
-    // takes the turn. Its first request is a fresh one with the handover.
     let second = policy
         .next_step(
             context(
@@ -189,26 +185,28 @@ async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
         )
         .await
         .unwrap();
-    assert_eq!(target(&second), "Inner work");
+    assert_eq!(target(&second), "Step two");
+    let wait = last_from_step(&second, 0.0);
+    let paused = policy
+        .next_step(
+            context("same", &ledger, &frame_b, 2, Some(&wait)),
+            &recorder,
+        )
+        .await
+        .unwrap();
+    assert_eq!(target(&paused), "Step two");
     let requests = planner.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].turns.len(), 2);
     assert!(!requests[0].turns.iter().any(is_assistant));
     assert_eq!(image_count(&requests[0]), 2);
     assert!(last_user_text(&requests[0]).contains(&did("Step one")));
-    ledger.push(did("Inner work"));
+    ledger.push(did("Step two"));
 
-    // Turn 2: the inner policy continues its conversation: the earlier
-    // answer word for word, and the new ledger line exactly once.
+    let planner_last = last_from_step(&paused, 0.2);
     let last = policy
         .next_step(
-            context(
-                "same",
-                &ledger,
-                &frame_b,
-                2,
-                Some(&LastAction::new(click_action(), "Inner work", 0.2)),
-            ),
+            context("same", &ledger, &frame_b, 3, Some(&planner_last)),
             &recorder,
         )
         .await
@@ -217,17 +215,13 @@ async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
     let requests = planner.requests();
     assert_eq!(requests.len(), 2);
     let continuation = &requests[1];
-    // The conversation so far: system, the first user turn, the first
-    // answer, and the new user turn.
     assert_eq!(continuation.turns.len(), 4);
     assert!(is_assistant(&continuation.turns[2]));
     match &continuation.turns[2].parts[0] {
         ChatPart::Text(text) => assert_eq!(text, &planner_answer.to_string()),
         other => panic!("the earlier answer is not a text part: {other:?}"),
     }
-    // The delta holds the line of the inner step, exactly once, and
-    // nothing the first request already carried.
-    assert_eq!(delta_lines(continuation), vec![did("Inner work")]);
+    assert_eq!(delta_lines(continuation), vec![did("Step two")]);
     let tail = last_user_text(continuation);
     assert!(!tail.contains(&did("Step one")));
     assert_eq!(count_images(&tail, "New since last turn:"), 1);
@@ -301,20 +295,25 @@ async fn a_skipped_step_from_the_inner_policy_reaches_it() {
 
 #[tokio::test]
 async fn a_skipped_step_of_the_inner_policy_while_the_recipe_runs_reaches_it() {
-    // A fallback step the engine skipped: the report reaches the inner
-    // policy, which proposed it.
+    // A fallback step the engine skipped after the second look: the report
+    // reaches the inner policy, which proposed it.
     let (inner, not_run, _) = CountingInner::new();
     let mut policy = ReplayPolicy::new(
         Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
-        ScriptedDecider::new(vec![covered()]),
+        ScriptedDecider::new(vec![covered(), covered()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
         Box::new(inner),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let step = policy
+    let first = policy
         .next_step(context("same", &ledger, &frame, 0, None), &recorder)
+        .await
+        .unwrap();
+    let wait = last_from_step(&first, 0.0);
+    let step = policy
+        .next_step(context("same", &ledger, &frame, 1, Some(&wait)), &recorder)
         .await
         .unwrap();
     assert_eq!(target(&step), "Inner step");

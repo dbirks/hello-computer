@@ -180,18 +180,16 @@ async fn on_the_first_inner_request_carries_the_handover_picture() {
 }
 
 #[tokio::test]
-async fn on_the_first_doubt_hands_over() {
-    // Valen is unsure about step 2: the recipe ends there and for good.
-    // The inner policy takes the turn with the handover: the screen step 1
-    // ran on, the last recipe step. There is no handover in the middle of
-    // a recipe any more, because there is no middle without a recipe.
+async fn on_the_first_doubt_hands_over_after_the_second_look() {
+    // Valen is unsure about step 2: one second look, then the inner policy
+    // takes the pause turn with the handover of the last recipe decision.
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
         "click",
         "Inner mid",
     )]));
     let mut policy = replay_with_growing(
         Arc::clone(&planner),
-        ScriptedDecider::new(vec![pass(), covered()]),
+        ScriptedDecider::new(vec![pass(), covered(), covered()]),
         Some(recipe(
             "same",
             vec![
@@ -219,16 +217,25 @@ async fn on_the_first_doubt_hands_over() {
         )
         .await
         .unwrap();
-    assert_eq!(target(&second), "Inner mid");
+    assert_eq!(target(&second), "Step two");
+    let wait = last_from_step(&second, 0.0);
+    let paused = policy
+        .next_step(
+            context("same", &ledger, &frame_b, 2, Some(&wait)),
+            &recorder,
+        )
+        .await
+        .unwrap();
+    assert_eq!(target(&paused), "Inner mid");
     let requests = planner.requests();
     assert_eq!(requests.len(), 1);
     let parts = last_user_parts(&requests[0]);
-    // Goal zone, the first sentence, the handover picture of frame 10, the
-    // second sentence, the volatile tail, the picture of this turn.
+    // Goal zone, the first sentence, the handover picture of the second
+    // look (frame 20), the second sentence, the volatile tail, this picture.
     assert_eq!(parts.len(), 6);
     assert!(matches!(&parts[0], ChatPart::Text(_)));
     assert!(matches!(&parts[1], ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE));
-    assert_eq!(image_color(&parts[2]), 10);
+    assert_eq!(image_color(&parts[2]), 20);
     assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_AFTER));
     assert!(matches!(&parts[4], ChatPart::Text(text) if text.starts_with("Window:")));
     assert_eq!(image_color(&parts[5]), 20);
@@ -274,16 +281,16 @@ async fn on_a_refused_recipe_step_hands_over() {
 }
 
 #[tokio::test]
-async fn on_no_handover_after_a_step_that_did_not_run() {
-    // The engine skipped the step: the flag is cleared, so the inner policy
-    // takes its turn without a handover.
+async fn on_a_skipped_step_retries_without_handing_over() {
+    // The engine skipped the recipe step: the recipe retries it rather than
+    // handing over a picture for an action that did not run.
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
         "click",
         "Inner after skip",
     )]));
     let mut policy = replay_with_growing(
         Arc::clone(&planner),
-        ScriptedDecider::new(vec![pass(), covered()]),
+        ScriptedDecider::new(vec![pass(), pass()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
         8,
     );
@@ -301,11 +308,8 @@ async fn on_no_handover_after_a_step_that_did_not_run() {
         .next_step(context("same", &ledger, &frame_b, 1, None), &recorder)
         .await
         .unwrap();
-    assert_eq!(target(&step), "Inner after skip");
-    let requests = planner.requests();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(image_count(&requests[0]), 1);
-    assert!(!last_turn_has_handover_text(&requests[0]));
+    assert_eq!(target(&step), "Step one");
+    assert!(planner.requests().is_empty());
 }
 
 #[tokio::test]

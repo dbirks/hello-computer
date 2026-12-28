@@ -9,7 +9,7 @@ mod replay_support;
 
 use std::sync::Arc;
 
-use agent_types::DecisionResponse;
+use agent_types::{Action, DecisionResponse};
 use common::*;
 use core_engine::replay::{Recipe, RecipeAction, RecipeStep};
 use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step, StepContext};
@@ -67,6 +67,31 @@ fn escalations(recorder: &FakeRecorder) -> Vec<String> {
         .collect()
 }
 
+/// The first doubt waits for a fresh picture; the second doubt pauses and
+/// gives the planner this turn.
+async fn second_look_then_pause(
+    policy: &mut ReplayPolicy,
+    ledger: &Ledger,
+    frame: &agent_types::Frame,
+    recorder: &FakeRecorder,
+) -> Step {
+    let first = next(policy, context("same", ledger, frame, 0, None), recorder).await;
+    assert!(matches!(
+        first,
+        Step::Act {
+            action: Action::Wait { .. },
+            ..
+        }
+    ));
+    let wait = last_from_step(&first, 0.0);
+    next(
+        policy,
+        context("same", ledger, frame, 1, Some(&wait)),
+        recorder,
+    )
+    .await
+}
+
 #[tokio::test]
 async fn clear_sight_acts_on_a_weakly_located_target() {
     let (planner, decider, mut policy) = look_policy(
@@ -89,38 +114,35 @@ async fn clear_sight_acts_on_a_weakly_located_target() {
 }
 
 #[tokio::test]
-async fn one_short_of_clear_sight_goes_to_the_planner() {
+async fn one_short_of_the_place_limit_goes_to_the_planner() {
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],
-        vec![decision(0.94, 0.0, 0.35)],
+        vec![decision(0.79, 0.0, 0.35), decision(0.79, 0.0, 0.35)],
         recipe("same", vec![recipe_step("Button", false)]),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let step = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
+    let step = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
     assert!(matches!(step, Step::Done { .. }));
     assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 2);
     assert_eq!(
         escalations(&recorder),
         vec![
             "fit_skipped".to_string(),
-            "low_location_confidence (0.35)".to_string()
+            "second_look (low_location_confidence (0.35))".to_string(),
+            "pause: low_location_confidence (0.35)".to_string()
         ]
     );
 }
 
 #[tokio::test]
 async fn a_typed_step_in_between_goes_to_the_planner() {
+    let doubt = decision_with_next(0.0, 0.0, 1.0, Some((0.4, 0.0, 1.0)));
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],
-        vec![decision_with_next(0.0, 0.0, 1.0, Some((0.4, 0.0, 1.0)))],
+        vec![doubt.clone(), doubt],
         recipe(
             "same",
             vec![
@@ -133,28 +155,27 @@ async fn a_typed_step_in_between_goes_to_the_planner() {
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let step = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
+    let step = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
     assert!(matches!(step, Step::Done { .. }));
     assert_eq!(planner.requests().len(), 1);
-    // One call: the current step is not visible and nothing may run in its
-    // place, so the planner takes the turn.
-    assert_eq!(decider.requests().len(), 1);
+    // The current step is checked twice, never the typed step in between.
+    assert_eq!(decider.requests().len(), 2);
     assert_eq!(
         escalations(&recorder),
-        vec!["fit_skipped".to_string(), "target_not_visible".to_string()]
+        vec![
+            "fit_skipped".to_string(),
+            "second_look (target_not_visible)".to_string(),
+            "pause: target_not_visible".to_string()
+        ]
     );
 }
 
 #[tokio::test]
 async fn a_risky_step_in_between_goes_to_the_planner() {
+    let doubt = decision_with_next(0.0, 0.0, 1.0, Some((0.4, 0.0, 1.0)));
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],
-        vec![decision_with_next(0.0, 0.0, 1.0, Some((0.4, 0.0, 1.0)))],
+        vec![doubt.clone(), doubt],
         recipe(
             "same",
             vec![
@@ -167,28 +188,27 @@ async fn a_risky_step_in_between_goes_to_the_planner() {
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let step = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
+    let step = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
     assert!(matches!(step, Step::Done { .. }));
     assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 2);
     assert_eq!(
         escalations(&recorder),
-        vec!["fit_skipped".to_string(), "target_not_visible".to_string()]
+        vec![
+            "fit_skipped".to_string(),
+            "second_look (target_not_visible)".to_string(),
+            "pause: target_not_visible".to_string()
+        ]
     );
 }
 #[tokio::test]
 async fn a_dangerous_fill_in_between_goes_to_the_planner() {
     // A fill on a target that would be risky as a click is deterministically
-    // risky even without submit: the check never runs in its place, and the
-    // planner takes the turn.
+    // risky even without submit: it is never skipped to or run by the recipe.
+    let doubt = decision_with_next(0.0, 0.0, 1.0, Some((0.4, 0.0, 1.0)));
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],
-        vec![decision_with_next(0.0, 0.0, 1.0, Some((0.4, 0.0, 1.0)))],
+        vec![doubt.clone(), doubt],
         recipe(
             "same",
             vec![
@@ -201,60 +221,55 @@ async fn a_dangerous_fill_in_between_goes_to_the_planner() {
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let step = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
+    let step = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
     assert!(matches!(step, Step::Done { .. }));
     assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 2);
     assert_eq!(
         escalations(&recorder),
-        vec!["fit_skipped".to_string(), "target_not_visible".to_string()]
+        vec![
+            "fit_skipped".to_string(),
+            "second_look (target_not_visible)".to_string(),
+            "pause: target_not_visible".to_string()
+        ]
     );
 }
 
 #[tokio::test]
 async fn no_candidate_goes_to_the_planner_with_todays_reason() {
-    // The current step is not visible: the planner takes the turn with the
-    // reason the check gave.
+    // The current step is not visible: one second look, then the planner
+    // takes the turn with the reason the check gave.
+    let doubt = decision_with_next(0.0, 0.0, 1.0, Some((0.3, 0.0, 1.0)));
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],
-        vec![decision_with_next(0.0, 0.0, 1.0, Some((0.3, 0.0, 1.0)))],
+        vec![doubt.clone(), doubt],
         recipe("same", clicks(&["One", "Two", "Three"])),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let step = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
+    let step = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
     assert!(matches!(step, Step::Done { .. }));
-    assert_eq!(decider.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 2);
     assert_eq!(planner.requests().len(), 1);
     assert_eq!(
         escalations(&recorder),
-        vec!["fit_skipped".to_string(), "target_not_visible".to_string()]
+        vec![
+            "fit_skipped".to_string(),
+            "second_look (target_not_visible)".to_string(),
+            "pause: target_not_visible".to_string()
+        ]
     );
 }
 
 #[tokio::test]
-async fn an_invisible_step_ends_the_recipe_even_with_a_visible_fill_later() {
-    // The old look-ahead jumped over the steps before it to the first
-    // clearly visible one, and a search field is always visible: the steps
-    // "open the menu" and "add to queue" were dropped. Now the recipe ends
-    // at the invisible step and the planner takes every turn that follows.
+async fn an_invisible_step_is_not_passed_over_even_with_a_visible_fill_later() {
+    // The old look-ahead jumped over the invisible steps to a visible fill.
+    // The recipe now pauses at the invisible step and does it afterwards.
+    let doubt = decision_with_next(0.0, 0.0, 1.0, Some((0.0, 0.0, 1.0)));
     let (planner, decider, mut policy) = look_policy(
-        vec![
-            direct_answer("click", "Look around"),
-            direct_answer("click", "Look around"),
-        ],
-        vec![decision_with_next(0.0, 0.0, 1.0, Some((0.0, 0.0, 1.0)))],
+        vec![direct_answer("click", "Look around")],
+        vec![doubt.clone(), doubt, pass()],
         recipe(
             "same",
             vec![
@@ -267,91 +282,73 @@ async fn an_invisible_step_ends_the_recipe_even_with_a_visible_fill_later() {
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let first = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
-    // The planner takes the turn; nothing may be skipped to.
-    assert_eq!(target(&first), "Look around");
+    let paused = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
+    assert_eq!(target(&paused), "Look around");
     assert_eq!(planner.requests().len(), 1);
-    assert_eq!(decider.requests().len(), 1);
-    assert!(escalations(&recorder).contains(&"target_not_visible".to_string()));
+    assert_eq!(decider.requests().len(), 2);
+    assert!(escalations(&recorder).contains(&"pause: target_not_visible".to_string()));
     let state = &decider.requests()[0].state;
     assert!(
         state.contains("Current step: click on \"Open menu\""),
         "{state}"
     );
     assert!(!state.contains("Search field"), "{state}");
-    // The recipe is gone: the planner decides the next turn too, and the
-    // decider is never asked again.
-    let second = next(
+    let planner_last = last_from_step(&paused, 0.2);
+    let third = next(
         &mut policy,
-        context("same", &ledger, &frame, 1, None),
+        context("same", &ledger, &frame, 2, Some(&planner_last)),
         &recorder,
     )
     .await;
-    assert_eq!(target(&second), "Look around");
-    assert_eq!(planner.requests().len(), 2);
-    assert_eq!(decider.requests().len(), 1);
+    assert_eq!(target(&third), "Open menu");
+    assert_eq!(decider.requests().len(), 3);
 }
 
 #[tokio::test]
 async fn a_covered_or_hard_to_locate_step_is_never_passed_over() {
     // (visible, blocker, confidence) of the current step: a popup covers it;
-    // or it is there, but its place is unsure. In both cases the planner
-    // takes the turn.
-    for current in [(0.1, 0.9, 1.0), (0.9, 0.0, 0.2)] {
+    // or it is below the place limit and its place is unsure. Both get a
+    // second look and then a planner turn rather than being skipped.
+    for current in [(0.1, 0.9, 1.0), (0.79, 0.0, 0.2)] {
+        let doubt = decision_with_next(current.0, current.1, current.2, Some((0.4, 0.0, 1.0)));
         let (planner, decider, mut policy) = look_policy(
             vec![direct_answer("click", "One")],
-            vec![decision_with_next(
-                current.0,
-                current.1,
-                current.2,
-                Some((0.4, 0.0, 1.0)),
-            )],
+            vec![doubt.clone(), doubt],
             recipe("same", clicks(&["One", "Two", "Three"])),
         );
         let frame = frame(0);
         let ledger = Ledger::new();
         let recorder = FakeRecorder::default();
-        let ctx = context("same", &ledger, &frame, 0, None);
-        let step = next(&mut policy, ctx, &recorder).await;
+        let step = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
         assert_eq!(target(&step), "One");
         assert_eq!(planner.requests().len(), 1);
-        assert_eq!(decider.requests().len(), 1);
+        assert_eq!(decider.requests().len(), 2);
     }
 }
 
 #[tokio::test]
 async fn an_invisible_mark_unread_step_is_not_passed_to_a_checkbox() {
     let checkbox = recipe_step("Mark as read checkbox", false);
+    let doubt = decision_with_next(0.66, 0.0, 1.0, Some((1.0, 0.0, 1.0)));
     let (planner, decider, mut policy) = look_policy(
         vec![direct_answer("done", "")],
-        vec![decision_with_next(0.66, 0.0, 1.0, Some((1.0, 0.0, 1.0)))],
+        vec![doubt.clone(), doubt],
         recipe("same", vec![recipe_step("Mark as unread", false), checkbox]),
     );
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
-    let first = next(
-        &mut policy,
-        context("same", &ledger, &frame, 0, None),
-        &recorder,
-    )
-    .await;
+    let first = second_look_then_pause(&mut policy, &ledger, &frame, &recorder).await;
     assert!(matches!(first, Step::Done { .. }));
     assert_eq!(planner.requests().len(), 1);
     assert!(
-        escalations(&recorder).contains(&"target_not_visible".to_string()),
+        escalations(&recorder).contains(&"pause: target_not_visible".to_string()),
         "{:?}",
         escalations(&recorder)
     );
-    // The invisible step ended the recipe: the decider was asked once,
-    // only about the invisible step as the current one, never about the
-    // visible checkbox.
-    assert_eq!(decider.requests().len(), 1);
+    // Both checks concern only the invisible current step, never the
+    // visible checkbox that follows it.
+    assert_eq!(decider.requests().len(), 2);
     let state = &decider.requests()[0].state;
     assert!(
         state.contains("Current step: click on \"Mark as unread\""),

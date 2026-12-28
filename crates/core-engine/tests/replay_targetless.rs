@@ -76,14 +76,11 @@ async fn next(
 }
 
 #[tokio::test]
-async fn a_step_without_a_target_ends_the_recipe() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        key_answer("ctrl+s"),
-        direct_answer("done", ""),
-    ]));
-    // The decider is never asked: a key press has no target to check, so
-    // the recipe ends at that step and the planner takes every turn.
-    let decider = ScriptedDecider::new(Vec::new());
+async fn a_step_without_a_target_pauses_for_the_planner() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![key_answer("ctrl+s")]));
+    // The decider is not asked about a key press, it has no target:
+    // the recipe pauses and the planner takes the turn.
+    let decider = ScriptedDecider::new(vec![pass()]);
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -111,7 +108,7 @@ async fn a_step_without_a_target_ends_the_recipe() {
         }
     ));
     assert!(
-        escalations(&recorder).contains(&"step_without_target".to_string()),
+        escalations(&recorder).contains(&"pause: step_without_target".to_string()),
         "{:?}",
         escalations(&recorder)
     );
@@ -122,20 +119,18 @@ async fn a_step_without_a_target_ends_the_recipe() {
         &recorder,
     )
     .await;
-    assert!(matches!(second, Step::Done { .. }));
-    assert_eq!(planner.requests().len(), 2);
-    assert!(decider.requests().is_empty());
+    // The planner did what was saved, so the recipe goes on by itself.
+    assert_eq!(target(&second), "Next button");
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 1);
 }
 
 #[tokio::test]
-async fn typing_at_the_cursor_ends_the_recipe() {
-    let planner = Arc::new(FakeChatModel::from_json(vec![
-        cursor_type_answer("hello"),
-        direct_answer("done", ""),
-    ]));
-    // The decider is never asked: there is no target to locate, so the
-    // recipe ends at that step and the planner takes every turn.
-    let decider = ScriptedDecider::new(Vec::new());
+async fn typing_at_the_cursor_pauses_for_the_planner() {
+    let planner = Arc::new(FakeChatModel::from_json(vec![cursor_type_answer("hello")]));
+    // The decider is not asked about it, there is no target to find: the
+    // recipe pauses and the planner takes the turn.
+    let decider = ScriptedDecider::new(vec![pass()]);
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -163,7 +158,7 @@ async fn typing_at_the_cursor_ends_the_recipe() {
         other => panic!("expected typing at the cursor, got {other:?}"),
     }
     assert!(
-        escalations(&recorder).contains(&"typing_at_cursor".to_string()),
+        escalations(&recorder).contains(&"pause: typing_at_cursor".to_string()),
         "{:?}",
         escalations(&recorder)
     );
@@ -174,9 +169,10 @@ async fn typing_at_the_cursor_ends_the_recipe() {
         &recorder,
     )
     .await;
-    assert!(matches!(second, Step::Done { .. }));
-    assert_eq!(planner.requests().len(), 2);
-    assert!(decider.requests().is_empty());
+    // The planner did what was saved, so the recipe goes on by itself.
+    assert_eq!(target(&second), "Next button");
+    assert_eq!(planner.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 1);
 }
 
 #[tokio::test]
@@ -186,7 +182,7 @@ async fn a_targetless_step_as_the_next_step_is_never_asked_about() {
         ("typing at the cursor", typed_step("hello", "")),
     ] {
         let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
-        let decider = ScriptedDecider::new(vec![stop()]);
+        let decider = ScriptedDecider::new(vec![stop(), stop()]);
         let mut policy = ReplayPolicy::new(
             planner.clone(),
             decider.clone(),
@@ -205,9 +201,23 @@ async fn a_targetless_step_as_the_next_step_is_never_asked_about() {
             &recorder,
         )
         .await;
-        // The current click failed its check, but {label} was neither asked
-        // about nor skipped to: the request reads "none".
-        assert!(matches!(step, Step::Done { .. }), "{label}");
+        // The current click gets a second look, but {label} was neither
+        // asked about nor skipped to: the request reads "none".
+        assert!(matches!(
+            step,
+            Step::Act {
+                action: Action::Wait { .. },
+                ..
+            }
+        ));
+        let wait = last_from_step(&step, 0.0);
+        let paused = next(
+            &mut policy,
+            context("same", &ledger, &frame, 1, Some(&wait)),
+            &recorder,
+        )
+        .await;
+        assert!(matches!(paused, Step::Done { .. }), "{label}");
         let request = &decider.requests()[0];
         assert!(
             request.state.ends_with("Next step: none"),
@@ -222,6 +232,8 @@ async fn a_targetless_step_as_the_next_step_is_never_asked_about() {
             "{label}: {:?}",
             request.questions
         );
+        assert_eq!(planner.requests().len(), 1, "{label}");
+        assert_eq!(decider.requests().len(), 2, "{label}");
         // The current step was still asked about.
         assert!(
             request

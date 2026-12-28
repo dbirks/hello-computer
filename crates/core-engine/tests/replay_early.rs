@@ -389,7 +389,10 @@ async fn a_risky_step_waits_and_asks_as_usual() {
     }
     assert!(decider.requests().is_empty());
     assert_eq!(planner.fit_requests(), 1);
-    assert_eq!(escalations(&recorder), vec!["risky_step".to_string()]);
+    assert_eq!(
+        escalations(&recorder),
+        vec!["pause: risky_step".to_string()]
+    );
 }
 
 #[tokio::test]
@@ -435,7 +438,10 @@ async fn a_dangerous_fill_waits_and_asks_as_usual() {
     // The early path never asked the decider about the fill.
     assert!(decider.requests().is_empty());
     assert_eq!(planner.fit_requests(), 1);
-    assert_eq!(escalations(&recorder), vec!["risky_step".to_string()]);
+    assert_eq!(
+        escalations(&recorder),
+        vec!["pause: risky_step".to_string()]
+    );
 }
 
 #[tokio::test]
@@ -499,5 +505,5 @@ async fn a_step_without_a_target_never_runs_early() {
     // waited for the fitting answer, then the inner policy answered.
     assert!(decider.requests().is_empty());
     assert!(matches!(step, Step::Done { .. }));
-    assert!(escalations(&recorder).contains(&"step_without_target".to_string()));
+    assert!(escalations(&recorder).contains(&"pause: step_without_target".to_string()));
 }

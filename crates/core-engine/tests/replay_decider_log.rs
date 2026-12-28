@@ -13,7 +13,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use agent_types::{DecisionResponse, TraceEvent, Usage};
+use agent_types::{Action, DecisionResponse, TraceEvent, Usage};
 use common::*;
 use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step};
 use replay_support::*;
@@ -90,7 +90,8 @@ fn one_click_policy(decider: Arc<ScriptedDecider>) -> ReplayPolicy {
 
 #[tokio::test]
 async fn a_decider_error_is_logged() {
-    // An empty decider answers every call with an error.
+    // An empty decider answers every call with an error. The first failure
+    // gets a second look; the second ends the recipe for good.
     let mut policy = one_click_policy(ScriptedDecider::new(Vec::new()));
     let frame = frame(0);
     let ledger = Ledger::new();
@@ -100,12 +101,30 @@ async fn a_decider_error_is_logged() {
     let log = WarnLog::default();
     let dispatch = tracing::Dispatch::new(Arc::new(log.clone()));
     let _guard = tracing::dispatcher::set_default(&dispatch);
-    let ctx = context("same", &ledger, &frame, 0, None);
-    let step = policy.next_step(ctx, &recorder).await.unwrap();
+    let first = policy
+        .next_step(context("same", &ledger, &frame, 0, None), &recorder)
+        .await
+        .unwrap();
+    assert!(matches!(
+        first,
+        Step::Act {
+            action: Action::Wait { .. },
+            ..
+        }
+    ));
+    let wait = last_from_step(&first, 0.0);
+    let step = policy
+        .next_step(context("same", &ledger, &frame, 1, Some(&wait)), &recorder)
+        .await
+        .unwrap();
     assert!(matches!(step, Step::Done { .. }));
     assert_eq!(
         escalations(&recorder),
-        vec!["fit_skipped".to_string(), "decider_error".to_string()]
+        vec![
+            "fit_skipped".to_string(),
+            "second_look (decider_error)".to_string(),
+            "decider_error".to_string()
+        ]
     );
     assert!(
         log.lines().iter().any(|line| line.contains("failed")),
@@ -117,25 +136,36 @@ async fn a_decider_error_is_logged() {
 #[tokio::test]
 async fn a_bad_decider_answer_is_logged() {
     // The decider answers, but the answer has no visible answer at all,
-    // so the check cannot read it.
+    // so the check cannot read it. Both failures are logged.
     let empty = DecisionResponse {
         answers: Default::default(),
         usage: Usage::default(),
         latency: Default::default(),
     };
-    let mut policy = one_click_policy(ScriptedDecider::new(vec![empty]));
+    let mut policy = one_click_policy(ScriptedDecider::new(vec![empty.clone(), empty]));
     let frame = frame(0);
     let ledger = Ledger::new();
     let recorder = FakeRecorder::default();
     let log = WarnLog::default();
     let dispatch = tracing::Dispatch::new(Arc::new(log.clone()));
     let _guard = tracing::dispatcher::set_default(&dispatch);
-    let ctx = context("same", &ledger, &frame, 0, None);
-    let step = policy.next_step(ctx, &recorder).await.unwrap();
+    let first = policy
+        .next_step(context("same", &ledger, &frame, 0, None), &recorder)
+        .await
+        .unwrap();
+    let wait = last_from_step(&first, 0.0);
+    let step = policy
+        .next_step(context("same", &ledger, &frame, 1, Some(&wait)), &recorder)
+        .await
+        .unwrap();
     assert!(matches!(step, Step::Done { .. }));
     assert_eq!(
         escalations(&recorder),
-        vec!["fit_skipped".to_string(), "decider_error".to_string()]
+        vec![
+            "fit_skipped".to_string(),
+            "second_look (decider_error)".to_string(),
+            "decider_error".to_string()
+        ]
     );
     assert!(
         log.lines().iter().any(|line| line.contains("read")),

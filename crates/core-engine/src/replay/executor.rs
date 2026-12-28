@@ -1,11 +1,11 @@
-//! The replay state machine: fit, check, act, and end for good at the
-//! first doubt. The recipe is a head start: the first time the planner has
-//! to take a turn, the recipe ends and every later turn goes to the inner
-//! policy.
+//! The replay state machine: fit, check, act, and the pause when the
+//! recipe doubts. The recipe is a head start: a doubt gives the planner one
+//! turn, and the recipe only ever goes on at the paused step or the one
+//! right after it. It never jumps to a later step.
 
 use std::sync::Arc;
 
-use agent_types::{ModelError, Recorder, TraceEvent};
+use agent_types::{Action, ModelError, Recorder, TraceEvent};
 
 use crate::{
     engine::goal_now,
@@ -17,6 +17,9 @@ use super::{
     check, early,
     policy::{ReplayPolicy, ReplayState},
 };
+
+#[path = "resume.rs"]
+mod resume;
 
 pub(crate) async fn next_step(
     policy: &mut ReplayPolicy,
@@ -42,6 +45,26 @@ pub(crate) async fn next_step(
     if correction(policy, &ctx) {
         return end_recipe(policy, ctx, recorder, "user_correction").await;
     }
+    // An active pause is resolved before anything else: the recipe looks
+    // at what the planner did and decides whether it goes on.
+    if policy
+        .state
+        .as_ref()
+        .is_some_and(|state| state.pause.is_some())
+    {
+        return resume::resume_pause(policy, ctx, recorder).await;
+    }
+    run_recipe_step(policy, ctx, recorder).await
+}
+
+/// The normal recipe turn: fit, the unchanged check, the step checks, and
+/// the decider. A doubt here becomes a second look or a pause, never an
+/// end on its own.
+pub(super) async fn run_recipe_step(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+) -> Result<Step, ModelError> {
     if policy
         .state
         .as_ref()
@@ -82,54 +105,39 @@ pub(crate) async fn next_step(
         return end_recipe(policy, ctx, recorder, "recipe_exhausted").await;
     }
     if unchanged_last(policy.state.as_ref(), &ctx) {
-        return end_recipe(policy, ctx, recorder, "action_changed_nothing").await;
+        return resume::pause(policy, ctx, recorder, "action_changed_nothing", None).await;
     }
 
-    let current_and_next = policy.state.as_ref().and_then(|state| {
-        let current = state.recipe.steps.get(state.next)?.clone();
-        let next = state.recipe.steps.get(state.next + 1).cloned();
-        Some((current, next))
-    });
-    let Some((current, next)) = current_and_next else {
+    let Some((current, next)) = resume::current_and_next(policy) else {
         return end_recipe(policy, ctx, recorder, "recipe_step_missing").await;
     };
+    // The steps the small model may not do itself: the planner does them
+    // and the recipe pauses until its step is understood.
     if current.risky || current.deterministic_risky() {
-        return end_recipe(policy, ctx, recorder, "risky_step").await;
+        return resume::pause(policy, ctx, recorder, "risky_step", None).await;
     }
-    // The small model has nothing it could check about typing at the
-    // cursor, and a step without a target has none at all: both end the
-    // recipe. Typing at the cursor keeps its own reason.
     if current.action.kind == "type_at_cursor" {
-        return end_recipe(policy, ctx, recorder, "typing_at_cursor").await;
+        return resume::pause(policy, ctx, recorder, "typing_at_cursor", None).await;
     }
     if current.target.trim().is_empty() {
-        return end_recipe(policy, ctx, recorder, "step_without_target").await;
+        return resume::pause(policy, ctx, recorder, "step_without_target", None).await;
     }
 
-    let response = match policy
-        .decider
-        .decide(check::request(&ctx, &current, next.as_ref()))
-        .await
+    let (response, gate) = match check::response(
+        policy.decider.as_ref(),
+        &ctx,
+        recorder,
+        &current,
+        next.as_ref(),
+    )
+    .await
     {
-        Ok(response) => response,
-        Err(error) => {
-            tracing::warn!("the recipe check failed: {error}");
-            return end_recipe(policy, ctx, recorder, "decider_error").await;
-        }
+        Ok(value) => value,
+        Err(_) => return resume::decider_error(policy, ctx, recorder).await,
     };
-    recorder.record(&TraceEvent::DeciderTick {
-        tick: ctx.tick,
-        answers: response.answers.clone(),
-        latency_ms: crate::direct::duration_millis(response.latency),
-        usage: response.usage,
-    });
-    let gate = match check::interpret(&response, &current, &Default::default()) {
-        Ok(gate) => gate,
-        Err(error) => {
-            tracing::warn!("the recipe answer could not be read: {error}");
-            return end_recipe(policy, ctx, recorder, "decider_error").await;
-        }
-    };
+    if let Some(state) = policy.state.as_mut() {
+        state.decider_errors = 0;
+    }
     match gate {
         Gate::Go { point } => {
             let step = match current.step(point) {
@@ -143,7 +151,17 @@ pub(crate) async fn next_step(
             Ok(step)
         }
         Gate::Alternative { .. } => end_recipe(policy, ctx, recorder, "unexpected_answer").await,
-        Gate::Stop { reason } => end_recipe(policy, ctx, recorder, &reason).await,
+        Gate::Stop { reason } => {
+            // The box of the located answer travels with the doubt, so a
+            // later pause can match the planner's step against it.
+            let located = check::located(&response);
+            if policy.state.as_ref().is_some_and(|state| state.second_look) {
+                // The second look also says stop: the planner takes this
+                // turn and the recipe waits for it.
+                return resume::pause(policy, ctx, recorder, &reason, located).await;
+            }
+            resume::second_look(policy, ctx, recorder, &reason, &current).await
+        }
     }
 }
 
@@ -163,10 +181,18 @@ fn unchanged_last(state: Option<&ReplayState>, ctx: &StepContext<'_>) -> bool {
     if state.next == 0 {
         return false;
     }
+    // A wait changes nothing by design: it is the second look's own step,
+    // and it must not read as "the last action changed nothing".
+    if ctx
+        .last
+        .is_some_and(|last| matches!(last.action, Action::Wait { .. }))
+    {
+        return false;
+    }
     // The step of the turn before is the one at `next - 1`: it ran and the
     // index moved past it. A step the saved run changed nothing on, and the
     // engine did not call a small change, is expected to change nothing
-    // again: the recipe goes on with the next step instead of ending.
+    // again: the recipe pauses instead of ending.
     let ran_last = &state.recipe.steps[state.next - 1];
     !ran_last.quiet && ctx.last.is_some_and(|last| !last_action_changed(last))
 }
@@ -177,12 +203,13 @@ pub(crate) fn advance(policy: &mut ReplayPolicy, amount: usize) {
         // run, action_not_run goes back here instead of losing the step.
         state.last_advance_from = Some(state.next);
         state.next = state.next.saturating_add(amount);
+        state.second_look = false;
     }
 }
 
 /// Remembers the picture this turn's recipe step was decided on, so the
 /// inner policy can see the screen the handover happens on.
-fn mark_recipe_step(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
+pub(super) fn mark_recipe_step(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) {
     policy.last_step_from_recipe = true;
     policy.handover_before = Some(Arc::clone(&ctx.frame.image));
 }
@@ -204,7 +231,7 @@ pub(crate) fn hand_over(policy: &mut ReplayPolicy) {
 /// The recipe ends for good: the escalation reason goes to the trace, the
 /// handover happens when the turn directly before was a recipe step, and
 /// the inner policy takes this turn and every turn that follows.
-async fn end_recipe(
+pub(super) async fn end_recipe(
     policy: &mut ReplayPolicy,
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
@@ -223,7 +250,7 @@ async fn end_recipe(
 /// Asks the inner policy for the turn's step and remembers that the step
 /// came from there, so an `action_not_run` report of the engine reaches the
 /// inner policy when it proposed the step that did not run.
-async fn inner_step(
+pub(super) async fn inner_step(
     policy: &mut ReplayPolicy,
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,

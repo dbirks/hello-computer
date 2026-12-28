@@ -265,7 +265,8 @@ struct ShiftOncePolicy {
     inner: ReplayPolicy,
     backend: Arc<FakeBackend>,
     shift: Frame,
-    shifted: bool,
+    shift_on_call: usize,
+    calls: usize,
 }
 
 #[async_trait]
@@ -283,8 +284,8 @@ impl Policy for ShiftOncePolicy {
         ctx: StepContext<'_>,
         recorder: &dyn Recorder,
     ) -> Result<Step, ModelError> {
-        if !self.shifted {
-            self.shifted = true;
+        self.calls += 1;
+        if self.calls == self.shift_on_call {
             self.backend.set_frame(self.shift.clone());
         }
         self.inner.next_step(ctx, recorder).await
@@ -526,10 +527,10 @@ async fn a_risky_action_is_not_captured_twice() {
 }
 
 #[tokio::test]
-async fn a_stopped_recipe_ends_and_the_planner_click_runs_after_the_skip() {
-    // The decider stops the recipe: it ends for good and the planner takes
-    // the turns. Its first click is skipped because the screen moved; the
-    // planner proposes it again and it runs, at the point the planner named.
+async fn a_doubted_recipe_pauses_and_the_planner_click_runs_after_the_skip() {
+    // The decider doubts the recipe: one second look, then a planner pause.
+    // Its first click is skipped because the screen moved; the planner
+    // proposes it again and it runs, at the point the planner named.
     let backend = Arc::new(FakeBackend::new(0));
     backend.set_change_on_action(false);
     let planner_click = |target: &str| {
@@ -543,7 +544,7 @@ async fn a_stopped_recipe_ends_and_the_planner_click_runs_after_the_skip() {
         planner_click("First button"),
         direct_answer("done", ""),
     ]));
-    let decider = ScriptedDecider::new(vec![stop()]);
+    let decider = ScriptedDecider::new(vec![stop(), stop()]);
     let replay = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -557,7 +558,8 @@ async fn a_stopped_recipe_ends_and_the_planner_click_runs_after_the_skip() {
         inner: replay,
         backend: Arc::clone(&backend),
         shift: frame(255),
-        shifted: false,
+        shift_on_call: 2,
+        calls: 0,
     };
     let recorder = Arc::new(FakeRecorder::default());
     let (handle, _commands, _events) = spawn_run(
@@ -567,9 +569,8 @@ async fn a_stopped_recipe_ends_and_the_planner_click_runs_after_the_skip() {
         config(true),
     );
     assert!(matches!(finish(handle).await, SessionStatus::Done { .. }));
-    // The skipped click ran once, on the second decision, at the point the
-    // planner located. The decider was asked only once, before the recipe
-    // ended: after a planner turn it is never asked again.
+    // The skipped click ran once, on the second planner decision, at the
+    // point the planner located. Both recipe checks happened before the pause.
     assert_eq!(
         backend.actions(),
         vec![Action::Click {
@@ -586,14 +587,19 @@ async fn a_stopped_recipe_ends_and_the_planner_click_runs_after_the_skip() {
             .count(),
         1
     );
-    assert_eq!(decider.requests().len(), 1);
-    // The skipped turn added nothing to the history.
+    assert_eq!(decider.requests().len(), 2);
+    // The skipped click added no click history; the second-look wait may
+    // have its own ledger line.
     let lines = ledger_lines(&recorder);
-    assert_eq!(lines.len(), 1);
+    let clicks: Vec<_> = lines
+        .iter()
+        .filter(|line| line.starts_with("Did: click"))
+        .collect();
+    assert_eq!(clicks.len(), 1, "{lines:?}");
     assert!(
-        lines[0].starts_with("Did: click \"First button\"."),
+        clicks[0].starts_with("Did: click \"First button\"."),
         "{}",
-        lines[0]
+        clicks[0]
     );
 }
 
@@ -711,7 +717,8 @@ async fn replay_reasks_the_step_the_engine_skipped() {
         inner: replay,
         backend: Arc::clone(&backend),
         shift: frame(255),
-        shifted: false,
+        shift_on_call: 1,
+        calls: 0,
     };
     let recorder = Arc::new(FakeRecorder::default());
     let (handle, _commands, _events) = spawn_run(

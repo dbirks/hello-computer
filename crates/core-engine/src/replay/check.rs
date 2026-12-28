@@ -2,11 +2,14 @@
 
 use std::sync::Arc;
 
-use agent_types::{Answer, DecisionRequest, DecisionResponse, ModelError, NormPoint, Question};
+use agent_types::{
+    Answer, Decider, DecisionRequest, DecisionResponse, ModelError, NormBox, NormPoint, Question,
+    Recorder, TraceEvent,
+};
 
 use crate::{
     policy::StepContext,
-    split::{SplitConfig, decide},
+    split::{SplitConfig, decide, decide::Gate},
 };
 
 use super::recipe::RecipeStep;
@@ -19,21 +22,10 @@ pub(crate) fn checkable(step: &RecipeStep) -> bool {
     !step.target.trim().is_empty() && step.action.kind != "type_at_cursor"
 }
 
-/// Recorded runs: a target this visible, with nothing covering it, is safe
-/// to act on even when the located point is less sure than the normal limit.
-const CLEAR_SIGHT_VISIBLE: f64 = 0.95;
-
-/// Recorded runs: the least sure located point that still acts on a target
-/// that is plainly on screen and uncovered.
-const CLEAR_SIGHT_CONFIDENCE: f64 = 0.30;
-
-/// Whether a clearly visible, uncovered target may act on a weak location
-/// answer. The caller has already refused a covered target.
-fn clear_sight(config: &SplitConfig, visible: f64, blocker: f64, confidence: f64) -> bool {
-    visible >= CLEAR_SIGHT_VISIBLE
-        && blocker < config.blocker_threshold
-        && confidence >= CLEAR_SIGHT_CONFIDENCE
-}
+/// Recorded runs: a target at least this visible, with nothing covering it,
+/// is safe to act on however weak the located point is. Below it the
+/// normal confidence limit stays.
+const PLACE_LIMIT_VISIBLE: f64 = 0.80;
 
 /// How a step reads in a prompt: `click on "Send button"`, or just its kind
 /// when it has no target, so a targetless step reads `key`, never
@@ -82,9 +74,9 @@ fn add_questions(questions: &mut Vec<Question>, prefix: &str, step: &RecipeStep)
     }
 }
 
-/// A plainly visible, uncovered target may act on a weaker location answer
-/// (the clear-sight rule below). A failed check stops so the planner can look
-/// again instead of passing over the recipe step.
+/// The place limit: a plainly visible, uncovered target may act on any
+/// located answer. A failed check stops so the recipe can take a second
+/// look instead of passing over the recipe step.
 pub(crate) fn interpret(
     response: &DecisionResponse,
     current: &RecipeStep,
@@ -106,17 +98,63 @@ pub(crate) fn interpret(
         return Ok(decide::Gate::Go { point: None });
     }
     let (point, confidence) = location(response, "where")?;
-    if confidence < config.locate_threshold {
-        if clear_sight(config, visible, blocker, confidence) {
-            return Ok(decide::Gate::Go { point: Some(point) });
-        }
+    if confidence < config.locate_threshold && visible < PLACE_LIMIT_VISIBLE {
         return Ok(decide::Gate::Stop {
             reason: format!("low_location_confidence ({confidence:.2})"),
         });
     }
-    Ok(decide::Gate::Go {
-        point: current.action.uses_point().then_some(point),
-    })
+    Ok(decide::Gate::Go { point: Some(point) })
+}
+
+/// Ask once, record the answers, and read the gate in one place. Both the
+/// normal recipe turn and the paused recheck use this helper.
+pub(crate) async fn response(
+    decider: &dyn Decider,
+    ctx: &StepContext<'_>,
+    recorder: &dyn Recorder,
+    current: &RecipeStep,
+    next: Option<&RecipeStep>,
+) -> Result<(DecisionResponse, Gate), ModelError> {
+    let response = match decider.decide(request(ctx, current, next)).await {
+        Ok(response) => response,
+        Err(error) => {
+            tracing::warn!("the recipe check failed: {error}");
+            return Err(error);
+        }
+    };
+    recorder.record(&TraceEvent::DeciderTick {
+        tick: ctx.tick,
+        answers: response.answers.clone(),
+        latency_ms: crate::direct::duration_millis(response.latency),
+        usage: response.usage,
+    });
+    let gate = match interpret(&response, current, &Default::default()) {
+        Ok(gate) => gate,
+        Err(error) => {
+            tracing::warn!("the recipe answer could not be read: {error}");
+            return Err(error);
+        }
+    };
+    Ok((response, gate))
+}
+
+/// The box of the located answer of a response, when the response carries
+/// one: the pause keeps it, so the planner's own step can be matched
+/// against the place the small model located. Without a box the located
+/// point stands for one.
+pub(crate) fn located(response: &DecisionResponse) -> Option<NormBox> {
+    // A box from a target the small model cannot see is not a place to
+    // match the planner's action against.
+    if decide::probability(response, "visible").ok()? < 0.5 {
+        return None;
+    }
+    let Answer::Locate { point, bbox, .. } = decide::answer(response, "where").ok()? else {
+        return None;
+    };
+    if !point.x.is_finite() || !point.y.is_finite() {
+        return None;
+    }
+    Some(bbox.unwrap_or_else(|| NormBox::new(point.x, point.y, point.x, point.y)))
 }
 
 fn location(response: &DecisionResponse, name: &str) -> Result<(NormPoint, f64), ModelError> {

@@ -6,7 +6,7 @@ mod replay_support;
 
 use std::sync::Arc;
 
-use agent_types::ChatPart;
+use agent_types::{Action, ChatPart};
 use common::*;
 use core_engine::{DirectPolicy, Ledger, Policy, ReplayPolicy, Step};
 use replay_support::*;
@@ -121,14 +121,14 @@ async fn an_unusable_fit_falls_back_to_direct() {
 }
 
 #[tokio::test]
-async fn a_covered_target_ends_the_recipe_for_good() {
-    // The decider says the target is covered: the recipe ends and the
-    // planner takes the turn and every turn that follows.
+async fn a_covered_target_pauses_then_goes_on() {
+    // A covered target gets one second look, then the planner does the
+    // paused step and the exhausted recipe hands the final turn to it.
     let planner = Arc::new(FakeChatModel::from_json(vec![
-        direct_answer("click", "Planner button"),
+        direct_answer("click", "Recipe button"),
         direct_answer("done", ""),
     ]));
-    let decider = ScriptedDecider::new(vec![covered()]);
+    let decider = ScriptedDecider::new(vec![covered(), covered()]);
     let mut policy = ReplayPolicy::new(
         planner.clone(),
         decider.clone(),
@@ -142,13 +142,28 @@ async fn a_covered_target_ends_the_recipe_for_good() {
         .next_step(context("same", &ledger, &frame, 0, None), &recorder)
         .await
         .unwrap();
-    assert_eq!(target(&first), "Planner button");
-    let last = last_action();
+    assert!(matches!(
+        first,
+        Step::Act {
+            action: Action::Wait { .. },
+            ..
+        }
+    ));
+    let wait = last_from_step(&first, 0.0);
+    let paused = policy
+        .next_step(context("same", &ledger, &frame, 1, Some(&wait)), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(target(&paused), "Recipe button");
+    let planner_last = last_from_step(&paused, 0.2);
     let second = policy
-        .next_step(context("same", &ledger, &frame, 1, Some(&last)), &recorder)
+        .next_step(
+            context("same", &ledger, &frame, 2, Some(&planner_last)),
+            &recorder,
+        )
         .await
         .unwrap();
     assert!(matches!(second, Step::Done { .. }));
     assert_eq!(planner.requests().len(), 2);
-    assert_eq!(decider.requests().len(), 1);
+    assert_eq!(decider.requests().len(), 2);
 }

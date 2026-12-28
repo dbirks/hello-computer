@@ -8,7 +8,7 @@ use tokio::task::JoinHandle;
 
 use crate::policy::{Policy, Step, StepContext};
 
-use super::{early, executor, recipe::Recipe};
+use super::{early, executor, pause::Pause, recipe::Recipe};
 
 pub(crate) struct ReplayState {
     pub recipe: Recipe,
@@ -19,6 +19,17 @@ pub(crate) struct ReplayState {
     /// A normal next turn forgets it: the step was carried out.
     pub last_advance_from: Option<usize>,
     pub fit_attempted: bool,
+    /// Whether the step at `next` already had its one second look. The
+    /// recipe gives a step that doubts at most one second look, then the
+    /// planner takes the turn.
+    pub second_look: bool,
+    /// Decider failures or unreadable answers in a row. Two in a row end
+    /// the recipe; the first one in a row gets a second look.
+    pub decider_errors: u32,
+    /// The pause, while the planner takes the turns of the recipe. The
+    /// recipe keeps its state through the pause and goes on at the paused
+    /// step or the one right after it.
+    pub pause: Option<Pause>,
 }
 
 pub struct ReplayPolicy {
@@ -63,6 +74,9 @@ impl ReplayPolicy {
             next: 0,
             last_advance_from: None,
             fit_attempted: false,
+            second_look: false,
+            decider_errors: 0,
+            pause: None,
         });
         Self {
             planner_policy,
@@ -82,6 +96,18 @@ impl ReplayPolicy {
         if let Some(task) = self.fit_task.take() {
             task.abort();
         }
+    }
+
+    /// The report a pause needs when the planner's step did not run or was
+    /// refused: the recipe stays where it is.
+    fn note_planner_step_unrun(&mut self) {
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        let Some(pause) = state.pause.as_mut() else {
+            return;
+        };
+        pause.planner_step_unrun = true;
     }
 }
 
@@ -142,6 +168,10 @@ impl Policy for ReplayPolicy {
         // proposed the step it must hear about the skip.
         if self.last_step_from_inner {
             self.planner_policy.action_not_run();
+            // A planner step that did not run must not move the recipe:
+            // the pause remembers the report, and the next turn gives the
+            // planner the turn again.
+            self.note_planner_step_unrun();
         }
         // The step did not run: there is nothing to hand over, and the
         // recipe goes back so the next turn proposes the same step again.
@@ -165,6 +195,10 @@ impl Policy for ReplayPolicy {
         if self.last_step_from_inner {
             // The inner policy proposed this step, so it hears the refusal.
             self.planner_policy.action_refused();
+            // A refused planner step does not move the recipe either: the
+            // pause remembers the refusal and the next turn gives the
+            // planner the turn again.
+            self.note_planner_step_unrun();
             return;
         }
         // A refused step of the recipe itself is spent: the recipe ends
