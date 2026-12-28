@@ -2151,3 +2151,19 @@ Build 6ce92d7, fresh recipes from build e2b03d7 (the shorter of two passed runs 
 - **Piece by piece:** pictures are kept if `pic` is faster than `plain` without fewer passes (2 or more). The short wait is kept by the rule of section 120, read from the time of single steps, and every failed run of `all` is read for clicks that came too early.
 - **Range** by drawing tasks, not runs. Total time and the middle task are both given, because the long tasks carry most of the total.
 - **What this cannot show:** anything about pages that have changed. That is the next test (siblings, changed looks).
+
+## 125. Two faults before the test with other pages, and its rules (28 December 2026)
+
+**Found by reading, while the timed test ran. That test is not touched by them: its goals are the ones the recipes were saved for, so nothing is rewritten.**
+
+1. When a recipe is used for a similar goal, Mistral rewrites single steps ("Cedar colour" becomes "Citrus colour"). The rewritten step **kept the picture of the old button.** The search would have found Cedar and clicked it, sure of itself, without asking Valen. Now a step with a new target loses its picture.
+2. The request for that rewriting contained every step **with its picture as text,** up to a megabyte for a long recipe. Now Mistral never gets the pictures.
+
+Both fixed in fc1a150, one test each. Neither the worker's report nor my review of F5 had seen them.
+
+**Rules for the test with other pages, before it starts.** Recipes come from the original task only.
+- *Similar tasks:* 8 siblings, the same kind of task with another product, song or person.
+- *Changed pages:* 11 tasks of the set "robust": the same goal, but buttons in other places, pages that load slowly, or a panel in the way.
+- Arms `grow` and `all`, one run at a time, taking turns, three rounds. The two sets are reported separately and never mixed with the known tasks.
+- **The chain may be on by default only if it does no harm here:** at most 1 fewer pass of 24 and of 33, and not slower. A gain is welcome but not required. If it does harm, it may only be used when goal and page are the same.
+- Every failed run of `all` is read. A click on the wrong thing found by its picture is reported by itself, whatever the number of passes.
