@@ -31,6 +31,8 @@ def compare(a, both):
 for a in arms[1:]: [compare(a, b) for b in (False, True)]
 if "plain" in runs and "pic" in runs: base = "plain"; compare("pic", False)
 if "pic" in runs and "all" in runs: base = "pic"; compare("all", False)
+tried = {os.path.basename(d) for d in glob.glob(f"runs/local/{tag}-r*") if os.path.isdir(d)}
+lost += sorted(d + " (never started)" for d in tried if not os.path.exists(f"runs/local/{d}/scorecard.json"))
 print("lost:", lost or "none"); print("failed:"); [print("  ", a, *k) for a in arms for k, r in sorted(runs[a].items()) if not r["ok"]]
 if "-v" in sys.argv:
     for t in sorted({k[0] for a in arms for k in runs[a]}): print(f"  {t:42}", *(f"{a} {S.mean([r['s'] for k, r in runs[a].items() if k[0] == t] or [0]):5.0f}s" for a in arms))
