@@ -5,9 +5,11 @@ mod early;
 mod executor;
 mod fast_fit;
 mod pause;
+pub mod picture;
 mod policy;
 pub mod recipe;
 
+pub use picture::{Found, StepPicture};
 pub use policy::ReplayPolicy;
 pub use recipe::{Recipe, RecipeAction, RecipeError, RecipeStep};
 

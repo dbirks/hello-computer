@@ -13,7 +13,9 @@ use super::super::{
     policy::ReplayPolicy,
     recipe::RecipeStep,
 };
-use super::{advance, end_recipe, hand_over, inner_step, mark_recipe_step, run_recipe_step};
+use super::{
+    end_recipe, found_by_picture, go, hand_over, inner_step, mark_recipe_step, run_recipe_step,
+};
 
 /// The wait of one second look: the engine takes a fresh picture after it,
 /// and the same recipe step is checked again.
@@ -24,8 +26,8 @@ const SECOND_LOOK_WAIT_MS: u64 = 500;
 const MAX_PLANNER_TURNS: u32 = 4;
 
 /// The turn after a pause: look at what the planner did and decide where
-/// the recipe goes on. The recipe only ever goes on at the paused step or
-/// the one right after it; it never jumps to a later step.
+/// the recipe goes on. It goes on at the paused step, or right after the saved
+/// step the planner really did.
 pub(super) async fn resume_pause(
     policy: &mut ReplayPolicy,
     ctx: StepContext<'_>,
@@ -125,6 +127,9 @@ async fn recheck_paused(
     let Some((current, next)) = current_and_next(policy) else {
         return end_recipe(policy, ctx, recorder, "recipe_step_missing").await;
     };
+    if let Some(point) = found_by_picture(&current, &ctx, recorder) {
+        return go(policy, ctx, recorder, &current, Some(point)).await;
+    }
     let (response, gate) = match check::response(
         policy.decider.as_ref(),
         &ctx,
@@ -141,22 +146,7 @@ async fn recheck_paused(
         state.decider_errors = 0;
     }
     match gate {
-        Gate::Go { point } => {
-            let step = match current.step(point) {
-                Ok(step) => step,
-                Err(_) => {
-                    return end_recipe(policy, ctx, recorder, "invalid_recipe_step").await;
-                }
-            };
-            // The paused step ran from the recipe: the pause is over.
-            if let Some(state) = policy.state.as_mut() {
-                state.pause = None;
-                state.second_look = false;
-            }
-            advance(policy, 1);
-            mark_recipe_step(policy, &ctx);
-            Ok(step)
-        }
+        Gate::Go { point } => go(policy, ctx, recorder, &current, point).await,
         Gate::Alternative { .. } => end_recipe(policy, ctx, recorder, "unexpected_answer").await,
         Gate::Stop { reason } => {
             let located = check::located(&response);

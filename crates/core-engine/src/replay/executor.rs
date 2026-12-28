@@ -1,7 +1,7 @@
 //! The replay state machine: fit, check, act, and the pause when the
 //! recipe doubts. The recipe is a head start: a doubt gives the planner one
-//! turn, and the recipe only ever goes on at the paused step or the one
-//! right after it. It never jumps to a later step.
+//! turn, and the recipe goes on at the paused step, or right after the
+//! saved step the planner really did.
 
 use std::sync::Arc;
 
@@ -18,8 +18,12 @@ use super::{
     policy::{ReplayPolicy, ReplayState},
 };
 
+#[path = "go.rs"]
+mod go;
 #[path = "resume.rs"]
 mod resume;
+
+use go::{found_by_picture, go};
 
 pub(crate) async fn next_step(
     policy: &mut ReplayPolicy,
@@ -123,6 +127,10 @@ pub(super) async fn run_recipe_step(
         return resume::pause(policy, ctx, recorder, "step_without_target", None).await;
     }
 
+    if let Some(point) = found_by_picture(&current, &ctx, recorder) {
+        return go(policy, ctx, recorder, &current, Some(point)).await;
+    }
+
     let (response, gate) = match check::response(
         policy.decider.as_ref(),
         &ctx,
@@ -139,17 +147,7 @@ pub(super) async fn run_recipe_step(
         state.decider_errors = 0;
     }
     match gate {
-        Gate::Go { point } => {
-            let step = match current.step(point) {
-                Ok(step) => step,
-                Err(_) => {
-                    return end_recipe(policy, ctx, recorder, "invalid_recipe_step").await;
-                }
-            };
-            advance(policy, 1);
-            mark_recipe_step(policy, &ctx);
-            Ok(step)
-        }
+        Gate::Go { point } => go(policy, ctx, recorder, &current, point).await,
         Gate::Alternative { .. } => end_recipe(policy, ctx, recorder, "unexpected_answer").await,
         Gate::Stop { reason } => {
             // The box of the located answer travels with the doubt, so a

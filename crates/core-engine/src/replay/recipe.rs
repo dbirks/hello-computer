@@ -2,11 +2,12 @@
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
-use std::{collections::BTreeMap, collections::BTreeSet, fs, io::Write, path::Path};
+use std::{collections::BTreeMap, collections::BTreeSet, fs, io::Write, path::Path, path::PathBuf};
 
 use agent_types::{Action, Key, Modifier, MouseButton, NormPoint, TraceEvent};
 use serde::{Deserialize, Serialize};
 
+use super::picture::{self, StepPicture};
 use crate::{direct, policy::LAST_ACTION_CHANGED_FRACTION, policy::Step};
 
 mod action;
@@ -63,6 +64,12 @@ pub struct RecipeStep {
     /// recipe file saved before the mark existed still loads.
     #[serde(default, skip_serializing_if = "is_false")]
     pub quiet: bool,
+    /// The patch of the screen around the action's point, cut from the raw
+    /// frame of the tick the action ran on. The replay looks for it on the
+    /// live screen before it asks the small model. Not written when
+    /// absent, so a recipe file saved before pictures existed still loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<StepPicture>,
 }
 
 /// The serde helper that keeps `quiet` out of the file while it is false.
@@ -78,6 +85,7 @@ impl RecipeStep {
             target: target.into(),
             risky,
             quiet: false,
+            picture: None,
         }
     }
 
@@ -86,6 +94,13 @@ impl RecipeStep {
     #[must_use]
     pub fn with_quiet(mut self, quiet: bool) -> Self {
         self.quiet = quiet;
+        self
+    }
+
+    /// Attaches the saved picture of the screen around the action's point.
+    #[must_use]
+    pub fn with_picture(mut self, picture: Option<StepPicture>) -> Self {
+        self.picture = picture;
         self
     }
 
@@ -273,6 +288,9 @@ struct TraceFacts {
     /// The ticks whose ledger line says "Small change.": too little to count
     /// as progress, but a like heart or a checkbox changes no more than that.
     small_change_ticks: BTreeSet<u32>,
+    /// The trace file the facts were read from: the raw frames of the run
+    /// sit next to it, in `frames/`.
+    source: PathBuf,
 }
 
 impl TraceFacts {
@@ -292,6 +310,7 @@ impl TraceFacts {
             diffs: BTreeMap::new(),
             interrupted_ticks: BTreeSet::new(),
             small_change_ticks: BTreeSet::new(),
+            source: path.to_path_buf(),
         };
         // Steps after the first user correction served the corrected goal,
         // not the one the recipe is saved under, so they are not collected.
@@ -359,6 +378,7 @@ impl TraceFacts {
             diffs,
             interrupted_ticks,
             small_change_ticks,
+            source,
             ..
         } = self;
         let goal = goal.ok_or(RecipeError::MissingGoal)?;
@@ -398,7 +418,12 @@ impl TraceFacts {
             };
             let risky = risky_for(&answers, &risky_by_tick, tick, &target, &recipe_action);
             let quiet = changed_nothing && !small_change;
-            steps.push(RecipeStep::new(recipe_action, target, risky).with_quiet(quiet));
+            let picture = picture_for(&source, tick, &action);
+            steps.push(
+                RecipeStep::new(recipe_action, target, risky)
+                    .with_quiet(quiet)
+                    .with_picture(picture),
+            );
             bare_navigation.push(navigation);
         }
         // Second pass over the collected steps, from the end: a plain Home
@@ -429,6 +454,24 @@ impl TraceFacts {
         recipe.validate().map_err(RecipeError::InvalidStep)?;
         Ok(recipe)
     }
+}
+
+/// The picture saved for one action, or None: an action without a point,
+/// no frame on disk, a frame too small for the patch, or a nearly blank
+/// patch. Saving a picture must never refuse a recipe.
+fn picture_for(trace: &Path, tick: u32, action: &Action) -> Option<StepPicture> {
+    let click = match action {
+        Action::Click { at, .. } | Action::Hover { at } | Action::Fill { at, .. } => *at,
+        _ => return None,
+    };
+    // The raw frame of the tick is the screen the action was decided on,
+    // next to the trace: <run dir>/frames/tick_NNN_raw.png.
+    let frame = trace
+        .parent()?
+        .join("frames")
+        .join(format!("tick_{tick:03}_raw.png"));
+    let image = image::open(&frame).ok()?.to_rgb8();
+    picture::cut(&image, click)
 }
 
 /// Whether a key press is worth saving even when the screen did not change:
