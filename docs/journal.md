@@ -444,3 +444,19 @@ One run per task says nothing about which is better. It did show four faults in 
 - **"Always needs your yes" was not true.** The question depends on the words on the button. It stood in the README and the status page until someone looked at the code.
 - **A fright before the merge:** the measured build still held the old checks of five unseen tasks. The scoring script takes the files from `main`, so the right ones were used. That was luck as much as planning. A scorecard should say which task files it used.
 - **What the workers and helpers were good for in this round:** Qwen4 for removing code and for well-described pieces. Fresh agents for counting again and for anything the orchestrator must not see. Gemini for finding the sentence that claims too much, less for decisions.
+
+## 28 December 2026: the third round begins (07:00 to 10:00)
+
+- **The question came from outside:** can plain Mistral really be faster than a chain of quick decisions, or did we build and measure it badly? A look at the old runs answered half of it in an hour. Valen was 3 to 4% of the time, Mistral over 70%. The recipe ended for good at the first doubt, and 61 of 101 times Mistral then did exactly the step that had been doubted.
+- **Three pieces turned it round:** the recipe goes on after a doubt, a saved button is found by its picture in code, and the wait ends when the next button is there. From 30% of the actions to 72% in one morning. The timed test is running as this is written.
+- **Offline measuring was cheap and wrong four times.**
+  - Recipes were compared with the wrong files. A "correction" of an old result went out to the public page and had to be withdrawn the same morning.
+  - A click outside Valen's box counted as Valen's mistake. The box covers only part of a long row.
+  - The picture search was said to be wrong 14 times in 220. It was a loose count of our own; looked at side by side, none was wrong.
+  - Shared stretches between tasks: 12%, below the limit for building. Two tasks that plainly do the same showed none, which gave it away. Compared fairly it is 48%.
+  - The lesson is the same each time: look at five single cases before believing the total.
+- **Reading code while a test ran found what no test had shown.** A step rewritten for another product kept the picture of the old product. It would have clicked the wrong one, fast and sure of itself. Neither the worker nor my review had noticed.
+- **Qwen4 workers:** the picture search and the shorter wait, both usable at first delivery, in about 15 minutes each. One report said 11 tests, there were 9. The brief's limit for "looks the same" was mine and too loose; a filled heart would have passed for an empty one. The model came and went under its general name twice.
+- **Mistral as a worker** finished the piece Qwen4 had to leave during such a gap.
+- **Gemini, tenth review:** its sum was built on our wrong 14 of 220, but the question behind it was right, and it asked for every piece to be judged by itself. Both taken.
+- **My own slips:** recipes not readable inside the container, for the second time. A name comparison that took one song's row for another's, because the ordinary words agree.
