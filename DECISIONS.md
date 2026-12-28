@@ -2197,3 +2197,49 @@ Counted from the 28 runs of section 124 (651 s in all): 253 recipe steps were fo
 - **F10, Mistral checks afterwards: taken in as part of F2 and F5, not built as a piece of its own.** The chain already runs without Mistral through everything that can be undone. Mistral decides before each step that cannot, and at the end. What was left to gain in the paper's idea is what we now have.
 
 These numbers come from tasks the recipes were made for. On changed pages Valen will be asked more often. If the test of section 125 shows that, F7 and F3 are opened again.
+
+## 128. The timed test: 44% less time, not one pass fewer (F2, F5, F12, F1; 28 December 2026)
+
+Rules in sections 120 and 124, set beforehand. 26 known tasks, three rounds, four arms, 312 runs. One run at a time, the arms of a task directly after each other, the order turned every time. One run never started because Valen's server answered 404 for a moment. It was made up afterwards.
+
+| | Passed | Time | Calls to Mistral | Actions from the recipe |
+|---|---:|---:|---:|---:|
+| `growing`, today's default | 78 of 78 | 2,932 s | 1,231 | 0 |
+| recipe without pictures | 74 | 2,060 s | 491 | 65% |
+| recipe with pictures | **78** | **1,648 s** | 383 | 73% |
+| pictures and the shorter wait | 77 | 1,604 s | 404 | 71% |
+
+| Compared | Time (range by tasks) | Middle task | Passes |
+|---|---:|---:|---:|
+| pictures against `growing` | **−43.8%** (−53 to −30) | −32% | 0 |
+| pictures and shorter wait against `growing` | −45.3% (−55 to −33) | −36% | −1 |
+| pictures against no pictures | −20.0% (−37 to −1) | −14% | +4 |
+| shorter wait against the normal one | −2.7% (−13 to +7) | −8% | −1 |
+
+- **The recipe that survives a doubt (F2): kept.** Without pictures it saves 30%. In round two it saved 9.7%.
+- **Finding the button by its picture (F5): kept.** Faster than without, and four passes more.
+- **The shorter wait (F12): not kept.** The middle chain step went from 0.66 s to 0.45 s. 0.21 s is less than the 0.3 s of the rule. No click came too early, but the total gain could just as well be zero. Taken out again (f644376). The rule of section 124 named the chain *with* the shorter wait; both versions pass it.
+- **Mistral's calls without our own load (F1): 1.5 to 1.6 s** (middle value) in all four arms. The chain wins by asking 383 times instead of 1,231, not by faster answers.
+
+**What this does not show.** The recipes were made from the shortest passed run of exactly these tasks, on exactly these pages. That is the best case. Changed pages come next (section 125), and F11 takes its recipes from the first passed run, not the best one.
+
+**All five failed runs were read.** No wrong button.
+- `plain`, the long mail task, twice: many doubts of Valen's about the reply field and the checkboxes, 48 turns used up. With pictures it passed all six times.
+- The news task "read three stories, save the second one", then "save the first one instead": `all` once, `plain` twice. Together 3 of 9 chain runs, never with `growing`. See the next section.
+
+## 129. The chain forgot the open parts of a goal; one sentence repairs it (F13, new; 28 December 2026)
+
+**The fault.** When Mistral works alone, it writes notes: "story 1 read, 2 and 3 still open". Steps done by the recipe leave no notes. When the user then changes their mind, Mistral sees only clicks and the last wish. It saves story 1 and says it is done.
+
+**Tested offline first** (`evals/offline/handover_parts.py`): the three recorded failures, sent again from the moment of the handover, 24 walks per wording.
+
+| Handover | Stops too early | Goes on | Unclear |
+|---|---:|---:|---:|
+| as it was | 9 | 13 | 2 |
+| with notes in the history | 0 | 23 | 1 |
+| **asks which parts are done and which are open** | **0** | **24** | 0 |
+| both | 0 | 23 | 1 |
+
+**Kept: the question.** Notes from the old run would carry old names into similar tasks. Mistral gets the sentence only when the recipe is over for good, not at a pause (d50248d). It was tried on one task only, so the live test must confirm it.
+
+**For the tests to come, set before they run:** the chain is now build d50248d: pictures, normal wait, this sentence. It takes the place of `all` in section 125. All other rules there stay.
