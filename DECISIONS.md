@@ -1986,6 +1986,8 @@ An agent without our numbers, our log or our scripts recomputed 1,794 results of
 
 ## 116. A second look at the chain, and a correction to section 108 (28 December 2026)
 
+> **Withdrawn the same day, see section 118:** the "correction" of section 108 below is wrong. It compared the runs with the wrong recipe files. The cache times of Mistral and the Qwen4 numbers stand.
+
 The owner asked whether the chain was slow by nature or through our build and tests. Old runs only, plus 96 calls to the two models. The findings and the new experiments are in [docs/GOAL-3.md](docs/GOAL-3.md).
 
 **Correction.** Section 108 says of the turned-down steps: "Valen is too careful, not wrong." For the largest group, "not visible", that is not right. The target was really not on the screen, because the saved recipe lacked a step. In 29 of 30 cases Mistral did the missing part and then the saved step itself. The mistake of the chain was to stop for good at that point. New script: `false_doubts.py`.
@@ -1993,6 +1995,8 @@ The owner asked whether the chain was slow by nature or through our build and te
 **Thinking switched off** (`thinking_off.py`, 12 labelled screens each, two calls at a time): the times of Mistral cannot be compared with each other, because later arms found the prompt in the cache (0, 50, 83, 100%). They show what the cache is worth: 1.12 s without, 0.53 s with. Qwen4: 1.30 s with thinking, 0.95 to 1.08 s without; 10 of 12 hits against 7 to 10. Too few to decide; that is F8.
 
 ## 117. Why the chain saved so little: thrown away early, not slow (28 December 2026)
+
+> **The paragraph "The chain was abandoned" has wrong numbers, see section 118.** The conclusion holds, the numbers and the cause do not. The table, the upper limits and the rule stand.
 
 Offline, from the 114 E57 runs with the head start and from calls on labelled pages of our own.
 
@@ -2010,3 +2014,23 @@ Offline, from the 114 E57 runs with the head start and from calls on labelled pa
 | F8: Qwen4 without thinking, 50 targets | 1.01 against 1.11 s, 35 against 45 hits, 0% cached | **dropped** |
 
 **Rule for F2 and F3, written before anything is built.** The chain is built again with three changes: it goes on after Mistral has filled a gap; a passed run writes the missing steps into the recipe; each saved name is tested on the recorded screen. First check, on the 25 known tasks with recipes that were repaired once: at least 65% of the actions come from the recipe (30% before). If not, stop and read why. Then three rounds, one run at a time, both sides in turn: **kept for F11 only with at least 25% less time and at most 2 fewer passes of 75.** Mistral keeps the last word: risky steps, the end of the task and every change of mind stay with it.
+
+## 118. Sections 116 and 117 compared with the wrong recipes; the right numbers (28 December 2026)
+
+**The mistake.** The runs of E57 used 46 recipes in a folder outside git (`recipes-all-v4`). The first analysis took the older ones from the branch `exp/recipes`. It showed when a replayed step had a name that its recipe did not contain. The new script `chain_stops.py` checks this first: 0 of 515 replayed steps differ now. The script `false_doubts.py` is deleted. It counted a refusal as justified when Mistral clicked outside Valen's box, but Valen often marks only a part of a long row, and a click there would have worked.
+
+**The right numbers,** 126 runs with a recipe:
+
+- 1,626 saved steps, 515 done before the first stop, **1,111 thrown away (68%)**.
+- **123 of 126 runs stopped at the usual place of their task.**
+- 101 stopped before the end. In **61 of them Mistral did the refused step at once**, on the same screen, and in 81 within eight actions.
+
+So section 108 was right: Valen is too careful, or rather our limits for it are. The causes:
+
+| Stopped because | What it was | What to do |
+|---|---|---|
+| place not sure (12 of 12 at once) | the right row, but the attention is spread over a long row. On labelled pages all 26 such answers were right | drop the limit when the target is clearly visible |
+| not visible, covered (20 of 49 at once) | often a newsletter window that is still sliding in, or a submenu | look a second time after half a second, then ask Mistral once and go on |
+| risky step, typing at the cursor (10 of 10 at once) | our own rule ended the chain | Mistral decides that one step, the chain goes on |
+
+**Consequence for F2:** the recipes do not need repair first. The chain needs to survive a doubt. Repairing stays a second step, for the cases where Mistral needed other actions.

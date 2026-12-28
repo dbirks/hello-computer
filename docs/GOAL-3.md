@@ -9,9 +9,9 @@ The second round said: a chain of saved steps checked by Valen is as reliable as
 ## What a second look at the old runs showed (28 December, before any new run)
 
 1. **Valen is not the slow part.** Its calls are 3 to 4% of the chain's run time, Mistral's still 72 to 78%. A step by Valen takes 0.9 s, of which 0.34 s is Valen. A step by Mistral takes 3.0 to 4.3 s. Only fewer Mistral calls can make the chain faster.
-2. **One doubt ended the chain for good** (E57), so only 26 to 30% of all actions came before Mistral's first call.
-3. **The doubts are always at the same places.** In the 30 "not visible" cases with a recipe to compare, the saved recipe had a gap: a popup to close, a submenu to open. In 29 of them Mistral did the saved step within four actions. So Valen was right and the recipe was wrong. Section 108 said "Valen is too careful, not wrong". That was not correct for this group.
-4. **"Not sure where" is a naming problem.** In 11 of 12 cases it was the right step, but the name fitted several rows ("Priya Shah - Q4 report"). Over all sets Mistral then clicked inside Valen's box only 5% of the time.
+2. **One doubt ended the chain for good** (E57). 1,111 of 1,626 saved steps were thrown away, in 123 of 126 runs at the usual place of the task.
+3. **Most doubts were needless.** In 61 of 101 stops Mistral did the refused step at once, on the same screen. (A first version of this page said the recipes had gaps. That was wrong, see section 118.)
+4. **"Not sure where" is our limit, not Valen's mistake.** The value says how much attention lies inside the box. For a long row it is small although the place is right. On labelled pages all 26 answers below the limit were right.
 5. **No recipe was ever tested before it was used.**
 6. **Mistral is quick when its cache is warm:** 0.53 s for a question about a screen, 1.1 s cold (12 screens). In our sets it took 2.3 to 3.6 s, with two or three sides at once and up to 40 pictures.
 7. **Qwen4 gets nothing from its cache** (0% for the same prompt four times). It also always ran with hidden thinking.
@@ -24,7 +24,7 @@ Each gets its rule in `DECISIONS.md` before it runs.
 | | Idea | Why it could matter | Status |
 |---|---|---|---|
 | F1 | **Measure without our own load.** `growing` one run at a time, Mistral's call time by number of pictures | Every time so far may be off, for both sides | **first half done:** our own load added 0.4 to 0.8 s a call. Live half comes with F2. Section 117 |
-| F2 | **A recipe that repairs itself.** After a doubt Mistral does what is missing, the chain goes on at the saved step, and after a passed run the missing steps are added to the recipe | The gaps are the same in every run | **being built,** rule in section 117 |
+| F2 | **A chain that survives a doubt.** Look a second time after half a second; then Mistral does one step and the chain goes on where it was. Risky steps go to Mistral one at a time. Later: a passed run writes missing steps into the recipe | Most stops were needless | **being built,** rule in section 117, causes in 118 |
 | F3 | **Test the recipe when it is saved.** Valen looks for every target on the recorded screen. If its box misses the recorded click, the name is rewritten until it fits | Most "not sure where" cases should vanish | **being built** with F2 |
 | F4 | **Better questions for Valen:** short noun phrase instead of a sentence, visible text plus place, a crop around the recorded spot, "is this the same control as before" | Its makers advise short phrases and crops. The confidence is attention inside the box, not a probability | **wording dropped** (118 of 120 hits with each), **limit of 0.60 goes** (all 26 it rejected were right). Crops still open. Section 117 |
 | F5 | **No model at all:** find the recorded picture of the button on the screen in code, ask Valen only when that fails | A few thousandths of a second instead of 0.34 s | not started |
