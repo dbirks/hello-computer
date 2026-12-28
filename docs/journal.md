@@ -445,7 +445,7 @@ One run per task says nothing about which is better. It did show four faults in 
 - **A fright before the merge:** the measured build still held the old checks of five unseen tasks. The scoring script takes the files from `main`, so the right ones were used. That was luck as much as planning. A scorecard should say which task files it used.
 - **What the workers and helpers were good for in this round:** Qwen4 for removing code and for well-described pieces. Fresh agents for counting again and for anything the orchestrator must not see. Gemini for finding the sentence that claims too much, less for decisions.
 
-## 28 December 2026: the third round begins (07:00 to 10:00)
+## 28 December 2026, morning: the third round begins (07:00 to 09:20)
 
 - **The question came from outside:** can plain Mistral really be faster than a chain of quick decisions, or did we build and measure it badly? A look at the old runs answered half of it in an hour. Valen was 3 to 4% of the time, Mistral over 70%. The recipe ended for good at the first doubt, and 61 of 101 times Mistral then did exactly the step that had been doubted.
 - **Three pieces turned it round:** the recipe goes on after a doubt, a saved button is found by its picture in code, and the wait ends when the next button is there. From 30% of the actions to 72% in one morning. The timed test is running as this is written.
