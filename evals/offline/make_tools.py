@@ -11,8 +11,8 @@ URL, KEY, MODEL = os.environ["PLANNER_BASE_URL"], os.environ["PLANNER_API_KEY"],
 RISKY = re.compile(r"\b(send|order|pay|buy|delete|remove|post|submit|checkout|confirm|subscribe|discard)\b", re.I)
 ASK = """Below are saved sequences of desktop steps from one app, each from a different task. Find stretches that would be useful again in OTHER tasks of this app: a small goal of its own, such as putting one product with its options in the cart, or adding one song to a playlist.
 Rules: 2 to 10 steps that follow each other in ONE sequence. Leave out stretches that only make sense in that one task. Prefer stretches that occur in several sequences. No steps that send, buy, order, delete or publish. At most 6 stretches, and none that is part of another one with the same purpose.
-For each: "name" (lower case letters and _), "what" (one sentence: what it does, and what must be on the screen before it starts), "recipe" and "first" and "last" (step numbers), and "values": everything that differs from use to use, each with "name" and "example", the example written exactly as it stands in the steps.
-Answer with JSON only: {"tools":[{"name":"","what":"","recipe":"","first":1,"last":4,"values":[{"name":"","example":""}]}]}"""
+For each: "name" (lower case letters and _), "what" (one sentence: what it does, and what must be on the screen before it starts), "from" (the name right after ## of the one sequence it is copied from, before the colon), "first" and "last" (the step numbers there), and "values": everything that differs from use to use, each with "name" and "example", the example written exactly as it stands in the steps.
+Answer with JSON only: {"tools":[{"name":"","what":"","from":"","first":1,"last":4,"values":[{"name":"","example":""}]}]}"""
 
 family = lambda t: re.sub(r"-(sib|late|slow|moved|panel)$", "", t)
 app = lambda t: next(w for w in t.split("-") if w in ("mail", "music", "news", "shop", "desktop"))
@@ -26,8 +26,11 @@ def ask(text):
 
 def build(t, known):
     """The tool as the engine reads it, or the reason why not."""
-    if t["recipe"] not in known: return "unknown recipe"
-    steps = json.loads(json.dumps(known[t["recipe"]]["steps"][t["first"] - 1:t["last"]]))
+    # The model may write the whole heading ("name: goal") or the goal alone.
+    hit = [n for n, r in known.items() if t["from"].strip(" #").split(":")[0] == n or t["from"].strip() == r["goal"]]
+    if len(hit) != 1: return "unknown recipe " + t["from"][:60]
+    t["from"] = hit[0]
+    steps = json.loads(json.dumps(known[t["from"]]["steps"][t["first"] - 1:t["last"]]))
     if not 2 <= len(steps) <= 12: return "length"
     if any(s["risky"] or RISKY.search(s["target"]) for s in steps): return "risky step"
     if not re.fullmatch(r"[a-z_]+", t["name"]): return "name"

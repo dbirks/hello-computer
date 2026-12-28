@@ -2243,3 +2243,35 @@ Rules in sections 120 and 124, set beforehand. 26 known tasks, three rounds, fou
 **Kept: the question.** Notes from the old run would carry old names into similar tasks. Mistral gets the sentence only when the recipe is over for good, not at a pause (d50248d). It was tried on one task only, so the live test must confirm it.
 
 **For the tests to come, set before they run:** the chain is now build d50248d: pictures, normal wait, this sentence. It takes the place of `all` in section 125. All other rules there stay.
+
+## 130. Similar tasks and changed pages: no harm to the result, but no gain on similar tasks (28 December 2026)
+
+Rules in section 125. Build d50248d, recipes from the original task only, 57 pairs, one run at a time.
+
+| | Passed, chain / `growing` | Time, chain / `growing` | Range | Rule |
+|---|---:|---:|---:|---|
+| 11 changed pages | 33 / 33 | 448 / 592 s, **−24%** | −40 to −12 | met |
+| 8 similar tasks | 24 / 24 | 326 / 321 s, **+2%** | −21 to +34 | **missed:** "not slower" |
+
+**So the chain may be used when the goal is the same, also on a changed page. For a merely similar goal it stays off.** The rule was written more strictly ("only when goal and page are the same"). The changed pages met their half clearly, and a changed page cannot be known beforehand anyway.
+
+No run failed, so there were none to read. The pictures hit no wrong button. One wrong step at the right button: in one of three runs of "Tin Travel Candle in Citrus" the chain put the preselected Cedar in the cart, because the adapted recipe lacked the step for the colour. Mistral noticed and corrected it.
+
+**Why similar tasks gain nothing.** Pictures help less (46 hits in 24 runs, against 125 in 33). And one task costs 30 s more by itself: for another news story Mistral wrote eight words into the search ("Harrowgate old flour mill reading room and flats") where the recipe had three. The search finds nothing. This is F14.
+
+## 131. Learned tools (F9): not kept (offline; 28 December 2026)
+
+Rule in section 126. Libraries made from the 26 recipes, always without the task's own family (`make_tools.py`), checked on recorded screens (`tool_pick.py`), 120 places each.
+
+| | Asked | First wording | Firm wording |
+|---|---:|---:|---:|
+| right tool and right values where one fits | ≥ 70% | 14% | 22% |
+| a tool where none fits | ≤ 5% | 6% | 8% |
+
+The libraries themselves are fine ("choose_options_and_add_to_cart", "draft_email_reply"). Mistral mostly prefers to act by hand (57% even with the firm wording). My check is strict and calls some sensible picks wrong. It does not matter: even with every tool call counted as right it would be 43%. Not tested live.
+
+## 132. Two new experiments and their rules, before any number is known (28 December 2026)
+
+**F14, short search texts.** When Mistral adapts a recipe, a search text may have no more words than the old one. *Offline rule:* on new goals for known recipes (not the sibling set), texts longer than the old one fall to a quarter or less, and no other part of the answers gets worse. *Live:* the siblings once more, three rounds, `grow` against `all`. For a similar goal the chain may be on if it passes at most 1 fewer of 24 and is not slower.
+
+**F15, a recipe for a new task.** Mistral cannot pick a tool in the middle of a task, but it adapts a whole recipe well in one text call. So: one call at the start, with all recipes of *other* tasks of the same app, and Mistral writes the recipe for the new goal. The chain repairs what is wrong. Steps that need something read on the screen are marked and go to Mistral, like risky steps today. *Offline rule:* at least 60% of the recorded steps are in the plan, in order, and at most 25% of the planned steps have no counterpart. *Live rule, as for F9:* known tasks, `grow` against the planned recipes, one run at a time, three rounds, **the time of the planning call counted in full**: at least 15% less time, at most 2 fewer passes of 78.
