@@ -16,6 +16,9 @@ use crate::{ledger::Ledger, safety};
 pub struct Handover {
     /// The picture the last recipe step was decided on.
     pub before: Arc<RgbImage>,
+    /// The recipe is over for good, not only paused. The steps it did left no
+    /// notes behind, so the planner is asked which parts are still open.
+    pub over: bool,
 }
 
 /// The previous action and the amount of the screen it changed.

@@ -12,7 +12,6 @@ use agent_types::{
     Action, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider,
     ModelError, NormPoint, Recorder, TraceEvent,
 };
-use image::RgbImage;
 
 use crate::{
     aim, direct,
@@ -59,6 +58,21 @@ const LOST_CLICK_NOTE: &str = "That click may have been lost: the screen shows a
 /// not take effect. Exact wording, tested.
 const HANDOVER_BEFORE_TEXT: &str = "The last steps came from a saved recipe of a run that finished such a task. Nobody has checked yet whether the last one took effect. The screen just before it:";
 const HANDOVER_AFTER_TEXT: &str = "The screen now, after that step, follows below. Compare the two, also small things such as a count. If the step took effect, do not do it again. If it did not, do it again.";
+
+/// Follows [`HANDOVER_AFTER_TEXT`] when the recipe is over for good. The
+/// planner's own steps leave notes on the parts of the goal; recipe steps do
+/// not, and after a change of mind the planner forgot the parts still open.
+const HANDOVER_PARTS_TEXT: &str = " Then go through the user's goal part by part: in \"progress\", write which parts these steps have done and which parts are still open.";
+
+/// The text after the extra picture of a handover.
+fn handover_after_text(handover: &Handover) -> String {
+    let parts = if handover.over {
+        HANDOVER_PARTS_TEXT
+    } else {
+        ""
+    };
+    format!("{HANDOVER_AFTER_TEXT}{parts}")
+}
 
 pub struct GrowingPolicy {
     model: Arc<dyn ChatModel>,
@@ -116,7 +130,7 @@ pub struct GrowingPolicy {
     /// The screen the recipe's last step was decided on, handed over by the
     /// replay policy through [`Policy::handover`]. It stays for exactly one
     /// request, the next one, fresh or continued.
-    pending_handover: Option<Arc<RgbImage>>,
+    pending_handover: Option<Handover>,
 }
 
 impl fmt::Debug for GrowingPolicy {
@@ -394,7 +408,7 @@ impl Policy for GrowingPolicy {
     /// Stores the handover screen for exactly one request: the next one,
     /// fresh or continued. A failed call loses it, which is fine.
     fn handover(&mut self, handover: Handover) {
-        self.pending_handover = Some(handover.before);
+        self.pending_handover = Some(handover);
     }
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {
@@ -418,9 +432,9 @@ impl GrowingPolicy {
         &self,
         ctx: &StepContext<'_>,
         lost_click: bool,
-        handover: Option<&Arc<RgbImage>>,
+        handover: Option<&Handover>,
     ) -> (ChatRequest, String) {
-        let Some(before) = handover else {
+        let Some(handover) = handover else {
             return direct::planner_request(
                 ctx,
                 self.goal_state.goal_now(),
@@ -437,8 +451,8 @@ impl GrowingPolicy {
         let parts = vec![
             ChatPart::Text(text_a),
             ChatPart::Text(HANDOVER_BEFORE_TEXT.to_owned()),
-            ChatPart::Image(Arc::clone(before)),
-            ChatPart::Text(HANDOVER_AFTER_TEXT.to_owned()),
+            ChatPart::Image(Arc::clone(&handover.before)),
+            ChatPart::Text(handover_after_text(handover)),
             ChatPart::Text(text_b),
             ChatPart::Image(Arc::clone(&ctx.frame.image)),
         ];
@@ -515,7 +529,7 @@ impl GrowingPolicy {
         ctx: &StepContext<'_>,
         new_lines: Vec<String>,
         lost_click: bool,
-        handover: Option<&Arc<RgbImage>>,
+        handover: Option<&Handover>,
     ) -> (ChatRequest, String) {
         let mut parts = Vec::with_capacity(3 + usize::from(handover.is_some()) * 3);
         // An empty text part is not valid for every model server.
@@ -525,10 +539,10 @@ impl GrowingPolicy {
                 new_lines.join("\n")
             )));
         }
-        if let Some(before) = handover {
+        if let Some(handover) = handover {
             parts.push(ChatPart::Text(HANDOVER_BEFORE_TEXT.to_owned()));
-            parts.push(ChatPart::Image(Arc::clone(before)));
-            parts.push(ChatPart::Text(HANDOVER_AFTER_TEXT.to_owned()));
+            parts.push(ChatPart::Image(Arc::clone(&handover.before)));
+            parts.push(ChatPart::Text(handover_after_text(handover)));
         }
         let tail = tail(ctx, lost_click);
         parts.push(ChatPart::Text(tail));

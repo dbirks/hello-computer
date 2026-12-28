@@ -223,7 +223,7 @@ impl Policy for ReplayPolicy {
         // here, with the handover of the picture the step was decided on,
         // and the planner takes the turns that follow with the refusal on
         // the ledger.
-        executor::hand_over(self);
+        executor::hand_over(self, true);
         self.last_step_from_recipe = false;
         self.handover_before = None;
         self.state = None;

@@ -216,14 +216,14 @@ pub(super) fn mark_recipe_step(policy: &mut ReplayPolicy, ctx: &StepContext<'_>)
 /// The recipe is finished and the inner policy takes the turn: when the
 /// turn directly before was a recipe step, it also gets the screen that
 /// step was decided on, for its next request. This happens at every end of
-/// the recipe, whatever the reason was.
-pub(crate) fn hand_over(policy: &mut ReplayPolicy) {
+/// the recipe, whatever the reason was, and at a pause (`over` false).
+pub(crate) fn hand_over(policy: &mut ReplayPolicy, over: bool) {
     if policy.last_step_from_recipe
         && let Some(before) = policy.handover_before.take()
     {
         policy
             .planner_policy
-            .handover(crate::policy::Handover { before });
+            .handover(crate::policy::Handover { before, over });
     }
 }
 
@@ -241,7 +241,7 @@ pub(super) async fn end_recipe(
         reason: reason.into(),
     });
     policy.abort_fit();
-    hand_over(policy);
+    hand_over(policy, true);
     policy.state = None;
     inner_step(policy, ctx, recorder).await
 }

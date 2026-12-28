@@ -262,7 +262,7 @@ pub(super) async fn pause(
         reason: format!("pause: {reason}"),
     });
     let Some(state) = policy.state.as_mut() else {
-        hand_over(policy);
+        hand_over(policy, false);
         return inner_step(policy, ctx, recorder).await;
     };
     let step = state.next;
@@ -273,7 +273,7 @@ pub(super) async fn pause(
         planner_turns: 1,
         planner_step_unrun: false,
     });
-    hand_over(policy);
+    hand_over(policy, false);
     inner_step(policy, ctx, recorder).await
 }
 

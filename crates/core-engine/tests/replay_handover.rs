@@ -14,6 +14,8 @@ use replay_support::*;
 /// The two sentences a handover request carries, exact as in `growing.rs`.
 const HANDOVER_BEFORE: &str = "The last steps came from a saved recipe of a run that finished such a task. Nobody has checked yet whether the last one took effect. The screen just before it:";
 const HANDOVER_AFTER: &str = "The screen now, after that step, follows below. Compare the two, also small things such as a count. If the step took effect, do not do it again. If it did not, do it again.";
+/// What a recipe that is over for good says; a pause says only [`HANDOVER_AFTER`].
+const HANDOVER_OVER: &str = "The screen now, after that step, follows below. Compare the two, also small things such as a count. If the step took effect, do not do it again. If it did not, do it again. Then go through the user's goal part by part: in \"progress\", write which parts these steps have done and which parts are still open.";
 
 /// One line of the ledger per recipe step, the way the engine records them.
 fn did(step: &str) -> String {
@@ -59,7 +61,7 @@ fn last_turn_has_handover_text(request: &ChatRequest) -> bool {
     last_user_parts(request).iter().any(|part| {
         matches!(
             part,
-            ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE || text.as_str() == HANDOVER_AFTER
+            ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE || text.starts_with(HANDOVER_AFTER)
         )
     })
 }
@@ -152,7 +154,7 @@ async fn on_the_first_inner_request_carries_the_handover_picture() {
     assert!(matches!(&parts[0], ChatPart::Text(_)));
     assert!(matches!(&parts[1], ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE));
     assert_eq!(image_color(&parts[2]), 20);
-    assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_AFTER));
+    assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_OVER));
     assert!(matches!(&parts[4], ChatPart::Text(text) if text.starts_with("Window:")));
     assert_eq!(image_color(&parts[5]), 30);
     assert_eq!(image_count(&requests[0]), 2);
@@ -276,7 +278,7 @@ async fn on_a_refused_recipe_step_hands_over() {
     let parts = last_user_parts(&requests[0]);
     assert!(matches!(&parts[1], ChatPart::Text(text) if text.as_str() == HANDOVER_BEFORE));
     assert_eq!(image_color(&parts[2]), 10);
-    assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_AFTER));
+    assert!(matches!(&parts[3], ChatPart::Text(text) if text.as_str() == HANDOVER_OVER));
     assert_eq!(image_color(&parts[5]), 20);
 }
 
