@@ -2167,3 +2167,22 @@ Both fixed in fc1a150, one test each. Neither the worker's report nor my review 
 - Arms `grow` and `all`, one run at a time, taking turns, three rounds. The two sets are reported separately and never mixed with the known tasks.
 - **The chain may be on by default only if it does no harm here:** at most 1 fewer pass of 24 and of 33, and not slower. A gain is welcome but not required. If it does harm, it may only be used when goal and page are the same.
 - Every failed run of `all` is read. A click on the wrong thing found by its picture is reported by itself, whatever the number of passes.
+
+## 126. Learned tools (F9): the ceiling is worth it, for music and shop (offline; 28 December 2026)
+
+A recipe only helps when the same or nearly the same task comes again. The idea of F9: Mistral calls a saved stretch by name ("add a song to a playlist") inside any other task. **How much could that take over at most?** For each of the 26 recipes: which of its steps also occur as a stretch in the recipe of a *different* task of the same app ([script](evals/offline/shared_stretches.py), no model calls)?
+
+| Stretches of at least | Steps covered | Turns of Mistral |
+|---|---:|---:|
+| 3 steps | 147 of 304 (48%) | 304 → 190 (−38%) |
+| 2 steps | 196 of 304 (64%) | 304 → 166 (−45%) |
+
+Music and shop: 40 to 100% of the steps in 10 of 13 tasks. News: nothing. Mail: only "reply and write the text".
+
+**The first version of this measurement said 12%, and the rule set beforehand (under 30%: not built) would have ended F9.** It compared names word for word, so "Add to playlist menu item" and "Add to playlist submenu" counted as different. Two tasks that plainly do the same thing showed 0 shared steps, and that gave it away.
+
+This is an upper limit: it assumes that Mistral picks the right tool every time.
+
+**Rule for F9, before it is built:**
+- *Offline first:* on recorded screens where such a stretch follows, Mistral picks the right tool with the right values in at least 70%, and picks one in at most 5% of the places where none fits.
+- *Then live:* the known tasks, each with a library made **without** its own task family. `grow` against `tools`, one run at a time, taking turns, three rounds. Kept with at least 15% less total time and at most 2 fewer passes of 78.
