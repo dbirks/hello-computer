@@ -1,6 +1,6 @@
 //! The policy boundary used by the engine.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use agent_types::{Action, Effort, Frame, ModelError, NormPoint, Recorder, WindowInfo};
 use async_trait::async_trait;
@@ -77,6 +77,16 @@ pub enum Step {
     },
     AskUser {
         question: String,
+    },
+    /// The planner calls a saved stretch of steps by name: `name` is the
+    /// tool's name, `values` the planner's answers for the tool's values,
+    /// one entry per value. Only the replay policy understands it; it
+    /// fills the steps and runs them as a recipe. Every other policy
+    /// answers `use_tool` as an error of the model's answer, because the
+    /// answer schema offers the action only with a tool library.
+    UseTool {
+        name: String,
+        values: BTreeMap<String, String>,
     },
 }
 

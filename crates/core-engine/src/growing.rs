@@ -19,6 +19,7 @@ use crate::{
     engine::goal_now::GoalState,
     ledger::Ledger,
     policy::{Handover, Policy, Step, StepContext},
+    replay::ToolLibrary,
 };
 
 /// The text that stands in place of a picture the growing conversation
@@ -107,6 +108,11 @@ pub struct GrowingPolicy {
     /// The Valen aim check; off unless `[engine] valen_aim` is on and a
     /// decision model is configured. See the `aim` module.
     aim: aim::Aim,
+    /// The saved stretches the planner may call by name, when the host
+    /// built the policy with one. With a library the system prompt carries
+    /// the tools section and the answer schema offers `use_tool`; without
+    /// one the prompt and the schema stay byte for byte as they are.
+    tools: Option<Arc<ToolLibrary>>,
     /// The screen the recipe's last step was decided on, handed over by the
     /// replay policy through [`Policy::handover`]. It stays for exactly one
     /// request, the next one, fresh or continued.
@@ -144,6 +150,7 @@ impl GrowingPolicy {
             last_noted_click: None,
             system_prompt: direct::SYSTEM_PROMPT.to_owned(),
             aim: aim::Aim::default(),
+            tools: None,
             pending_handover: None,
         }
     }
@@ -186,11 +193,33 @@ impl GrowingPolicy {
         self
     }
 
+    /// Gives the policy the saved stretches the planner may call by name.
+    /// With a library the system prompt carries the tools section at its
+    /// end and the answer schema offers the `use_tool` action; without one
+    /// the prompt and the schema stay byte for byte as they are. The hosts
+    /// wire it where they build the policy; the replay policy fills the
+    /// steps of a `use_tool` answer and runs them.
+    #[must_use]
+    pub fn with_tools(mut self, tools: Option<Arc<ToolLibrary>>) -> Self {
+        self.tools = tools;
+        self.refresh_system_prompt();
+        self
+    }
+
     /// Recomputes the system prompt from both options, so the two builders
     /// can run in any order and every request carries the prompt the config
     /// asks for.
     fn refresh_system_prompt(&mut self) {
-        self.system_prompt = direct::system_prompt(self.type_at_cursor, self.one_step_typing);
+        let mut prompt = direct::system_prompt(self.type_at_cursor, self.one_step_typing);
+        // The tools section sits at the very end and depends on the library
+        // alone, so the same library always builds the same prompt and the
+        // cached prefix stays valid.
+        if let Some(library) = &self.tools {
+            prompt.push('\n');
+            prompt.push('\n');
+            prompt.push_str(&library.prompt_section());
+        }
+        self.system_prompt = prompt;
     }
 
     /// Turns the picture dropping on or off. The engine reads `[engine]
@@ -340,7 +369,7 @@ impl Policy for GrowingPolicy {
             action_ready_ms: None,
             waited_ms: None,
         });
-        let step = direct::parse_step_with(&response, self.type_at_cursor)?;
+        let step = direct::parse_step_with(&response, self.type_at_cursor, self.tools.is_some())?;
         // The note reached the planner: remember the spot so a repeat click
         // on the same spot earns no second note.
         if let Some(at) = lost_click {
@@ -398,6 +427,7 @@ impl GrowingPolicy {
                 &self.system_prompt,
                 self.aim.enabled(),
                 lost_click.then_some(LOST_CLICK_NOTE),
+                self.tools.is_some(),
             );
         };
         // The same zones as [`direct::planner_request`], built here because
@@ -419,7 +449,12 @@ impl GrowingPolicy {
                 parts,
             },
         ];
-        let request = direct::planner_request_from_turns(turns, ctx.effort, self.aim.enabled());
+        let request = direct::planner_request_from_turns(
+            turns,
+            ctx.effort,
+            self.aim.enabled(),
+            self.tools.is_some(),
+        );
         let prompt = prompt_from_turns(&request.turns);
         (request, prompt)
     }
@@ -503,7 +538,12 @@ impl GrowingPolicy {
             role: ChatRole::User,
             parts,
         });
-        let request = direct::planner_request_from_turns(turns, ctx.effort, self.aim.enabled());
+        let request = direct::planner_request_from_turns(
+            turns,
+            ctx.effort,
+            self.aim.enabled(),
+            self.tools.is_some(),
+        );
         let prompt = prompt_from_turns(&request.turns);
         (request, prompt)
     }

@@ -209,6 +209,13 @@ pub(crate) fn parse_answer(value: Value) -> Result<PlannerOutcome, ModelError> {
         // done and ask_user end the run, so any follow-ups are dropped.
         Step::Done { message } => PlannerOutcome::Done(message),
         Step::AskUser { question } => PlannerOutcome::AskUser(question),
+        // The split policy never offers the action, so the direct parser
+        // refuses it before here; the arm keeps the match whole.
+        Step::UseTool { .. } => {
+            return Err(ModelError::BadResponse(
+                "action use_tool is not offered".into(),
+            ));
+        }
     })
 }
 
@@ -282,8 +289,9 @@ fn parse_follow_up(value: &Value) -> Result<Option<FollowUp>, ModelError> {
             ..
         } => (action.clone(), target.clone(), *risk, why_risky.clone()),
         // The action name check above already dropped done and ask_user; this
-        // guards a prose answer with a mismatched name.
-        Step::Done { .. } | Step::AskUser { .. } => return Ok(None),
+        // guards a prose answer with a mismatched name. A tool call is no
+        // follow-up either: it is dropped the same way.
+        Step::Done { .. } | Step::AskUser { .. } | Step::UseTool { .. } => return Ok(None),
     };
     if target.trim().is_empty() {
         return Err(ModelError::BadResponse(
@@ -367,7 +375,7 @@ fn parse_alternative(value: &Value) -> Result<Option<Alternative>, ModelError> {
         Step::Act { action, target, .. } => (action.clone(), target.clone()),
         // The name check above already dropped done, ask_user and wait;
         // this guards a prose answer with a mismatched name.
-        Step::Done { .. } | Step::AskUser { .. } => return Ok(None),
+        Step::Done { .. } | Step::AskUser { .. } | Step::UseTool { .. } => return Ok(None),
     };
     if !matches!(
         action,

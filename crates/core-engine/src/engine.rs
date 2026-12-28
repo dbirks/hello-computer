@@ -224,6 +224,16 @@ impl Engine {
                     );
                     return SessionStatus::NeedsUser { question };
                 }
+                // Only the replay policy understands a tool call: it
+                // fills the steps and returns them itself, so the engine
+                // never carries one out. A policy that lets one through
+                // is a bug, and the run cannot go on with it.
+                Step::UseTool { name, .. } => {
+                    return failed(
+                        io,
+                        format!("policy returned tool call {name}, which the engine cannot run"),
+                    );
+                }
                 Step::Act {
                     action,
                     target,

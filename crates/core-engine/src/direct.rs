@@ -1,6 +1,6 @@
 //! A policy that asks one multimodal planner for every action.
 
-use std::{fmt, sync::Arc};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use agent_types::{
     Action, ChatModel, ChatPart, ChatRequest, ChatResponse, ChatRole, ChatTurn, Decider, Effort,
@@ -316,7 +316,7 @@ impl DirectPolicy {
             self.aim.enabled(),
         );
         let response = self.planner_call(request, prompt, ctx, recorder).await?;
-        let answer = parse_step_with(&response, self.type_at_cursor)?;
+        let answer = parse_step_with(&response, self.type_at_cursor, false)?;
         if let Step::Act {
             action: again,
             target: again_target,
@@ -369,12 +369,13 @@ impl Policy for DirectPolicy {
             &self.system_prompt,
             self.aim.enabled(),
             None,
+            false,
         );
         let response = self.planner_call(request, prompt, &ctx, recorder).await?;
         // The decision is made: these corrections will not trigger another
         // restatement until a new correction arrives.
         self.decided(ctx.ledger);
-        let mut step = parse_step_with(&response, self.type_at_cursor)?;
+        let mut step = parse_step_with(&response, self.type_at_cursor, false)?;
 
         if self.refuse_repeats {
             step = self.refuse_circles(step, &ctx, recorder).await?;
@@ -417,12 +418,15 @@ impl Policy for DirectPolicy {
 /// carries; see [`next_action_schema_with_aim`]. `tail_note` is one extra
 /// line at the very end of the volatile tail, after the "Last action" line;
 /// `None` keeps the tail byte for byte as [`volatile_tail`] builds it.
+/// `use_tool` offers the `use_tool` action in the answer schema; with it
+/// off the request is byte for byte the one without a tool library.
 pub(crate) fn planner_request(
     ctx: &StepContext<'_>,
     goal_now: Option<&str>,
     system_prompt: &str,
     aim: bool,
     tail_note: Option<&str>,
+    use_tool: bool,
 ) -> (ChatRequest, String) {
     let text_a = goal_and_ledger(ctx.goal, ctx.ledger, goal_now);
     let mut text_b = volatile_tail(ctx.window, ctx.last, ctx.tick, ctx.turn_limit);
@@ -445,22 +449,28 @@ pub(crate) fn planner_request(
             parts,
         },
     ];
-    let request = planner_request_from_turns(turns, ctx.effort, aim);
+    let request = planner_request_from_turns(turns, ctx.effort, aim, use_tool);
     (request, prompt)
 }
 
 /// Build a planner request with the one schema and token ceiling used by all
 /// policies, while letting a growing policy supply its retained turns.
 /// `aim` is whether the Valen aim check really runs; it picks the schema's
-/// `target` description, see [`next_action_schema_with_aim`].
+/// `target` description, see [`next_action_schema_with_aim`]. `use_tool`
+/// adds `use_tool` to the schema's action list; with it off the schema is
+/// byte for byte the one without a tool library.
 pub(crate) fn planner_request_from_turns(
     turns: Vec<ChatTurn>,
     effort: Effort,
     aim: bool,
+    use_tool: bool,
 ) -> ChatRequest {
     ChatRequest {
         turns,
-        schema: Some(("next_action".into(), next_action_schema_with_aim(aim))),
+        schema: Some((
+            "next_action".into(),
+            next_action_schema_with_tools(aim, use_tool),
+        )),
         effort,
         max_tokens: 3000,
     }
@@ -494,7 +504,7 @@ fn planner_request_with_paragraph(
             ],
         },
     ];
-    let request = planner_request_from_turns(turns, ctx.effort, aim);
+    let request = planner_request_from_turns(turns, ctx.effort, aim, false);
     (request, prompt)
 }
 
@@ -665,6 +675,27 @@ pub(crate) fn next_action_schema_with_aim(aim: bool) -> Value {
     schema
 }
 
+/// [`next_action_schema_with_tools`]: the one schema with `use_tool` in the
+/// list of actions, and nothing else changed. The planner answers a tool
+/// call with the action `use_tool`, the tool's name as `target` and the
+/// values as `text`, one per line. With `use_tool` false the result is the
+/// schema of a policy without a tool library, byte for byte.
+pub(crate) fn next_action_schema_with_tools(aim: bool, use_tool: bool) -> Value {
+    let mut schema = next_action_schema_with_aim(aim);
+    if !use_tool {
+        return schema;
+    }
+    if let Some(actions) = schema
+        .get_mut("properties")
+        .and_then(|properties| properties.get_mut("action"))
+        .and_then(|action| action.get_mut("enum"))
+        .and_then(Value::as_array_mut)
+    {
+        actions.push(json!("use_tool"));
+    }
+    schema
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NextAction {
@@ -713,51 +744,59 @@ enum ActionKind {
     Wait,
     Done,
     AskUser,
+    UseTool,
 }
 
 /// Parse one planner answer with the type-at-cursor option off. The engine
-/// policies call [`parse_step_with`] with their own option; this shorthand is
+/// policies call [`parse_step_with`] with their own options; this shorthand is
 /// what the tests use for the unchanged, option-off behaviour. It is test-only
 /// so it is not dead code in the library build.
 #[cfg(test)]
 pub(crate) fn parse_step(response: &ChatResponse) -> Result<Step, ModelError> {
-    parse_step_with(response, false)
+    parse_step_with(response, false, false)
 }
 
 /// [`parse_step`] with the type-at-cursor option. With the option on, a
 /// "type" answer at x 0, y 0 becomes [`Action::Type`] instead of a fill; with
-/// it off the result is exactly the option-off parse's.
+/// it off the result is exactly the option-off parse's. `use_tool` offers
+/// the `use_tool` action: with it off, an answer that carries the action is
+/// an error of the model's answer, exactly like an unknown action.
 pub(crate) fn parse_step_with(
     response: &ChatResponse,
     type_at_cursor: bool,
+    use_tool: bool,
 ) -> Result<Step, ModelError> {
     let value = match &response.json {
         Some(value) => value.clone(),
         None => response_json(&response.text)?,
     };
-    parse_step_value_with(&value, type_at_cursor)
+    parse_step_value_with(&value, type_at_cursor, use_tool)
 }
 
 // Shared with SplitPolicy, which strips its `then` field first.
 pub(crate) fn parse_step_value(value: &Value) -> Result<Step, ModelError> {
-    parse_step_value_with(value, false)
+    parse_step_value_with(value, false, false)
 }
 
 // The type-at-cursor-aware answer parser. `type_at_cursor` only changes the
-// "type" branch: at x 0, y 0 it types without a click. Every other action and
-// the option-off path are untouched.
+// "type" branch: at x 0, y 0 it types without a click. `use_tool` only
+// changes the "use_tool" branch: it parses only when the action was offered.
+// Every other action and both options off are untouched.
 pub(crate) fn parse_step_value_with(
     value: &Value,
     type_at_cursor: bool,
+    use_tool: bool,
 ) -> Result<Step, ModelError> {
     let parsed: NextAction = serde_json::from_value(value.clone())
         .map_err(|error| ModelError::BadResponse(error.to_string()))?;
     // The schema requires x and y; an answer without one used to fail to
     // parse here for every action. A scroll reads its point through
-    // scroll_point, which covers the missing case; every other action keeps
-    // the failure.
-    if !matches!(parsed.action, ActionKind::ScrollDown | ActionKind::ScrollUp)
-        && (parsed.x.is_none() || parsed.y.is_none())
+    // scroll_point, which covers the missing case; a tool call has no point
+    // at all; every other action keeps the failure.
+    if !matches!(
+        parsed.action,
+        ActionKind::ScrollDown | ActionKind::ScrollUp | ActionKind::UseTool
+    ) && (parsed.x.is_none() || parsed.y.is_none())
     {
         return Err(ModelError::BadResponse(
             "planner answer is missing x or y".into(),
@@ -912,7 +951,42 @@ pub(crate) fn parse_step_value_with(
         ActionKind::AskUser => Ok(Step::AskUser {
             question: message_or_seen(parsed.text, &parsed.seen),
         }),
+        // The tool call parses only where it was offered: the growing
+        // policy with a tool library. Everywhere else the action is an
+        // error of the model's answer, handled like an unreadable answer.
+        ActionKind::UseTool if use_tool => Ok(Step::UseTool {
+            name: parsed.target,
+            values: parse_tool_values(&parsed.text)?,
+        }),
+        ActionKind::UseTool => Err(ModelError::BadResponse(
+            "action use_tool is not offered".into(),
+        )),
     }
+}
+
+/// The values of a `use_tool` answer: the `text` field holds one value per
+/// line, `value=...`. A line without an `=` is an error of the model's
+/// answer; the replay policy refuses the call when a value does not fit the
+/// tool, and the planner reads that refusal in its next turn.
+fn parse_tool_values(text: &str) -> Result<BTreeMap<String, String>, ModelError> {
+    let mut values = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, value) = line.split_once('=').ok_or_else(|| {
+            ModelError::BadResponse(format!("use_tool value line has no =: {line}"))
+        })?;
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ModelError::BadResponse(
+                "use_tool value line has an empty name".into(),
+            ));
+        }
+        values.insert(name.to_owned(), value.trim().to_owned());
+    }
+    Ok(values)
 }
 
 fn message_or_seen(text: String, seen: &str) -> String {
@@ -1125,7 +1199,7 @@ mod tests {
                     _ => panic!("not a scroll"),
                 },
                 Err(error) => panic!("{error}"),
-                Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+                Ok(_) => panic!("wrong step kind"),
             }
         }
         assert_eq!(scroll_dy(json!(2)), 2);
@@ -1142,7 +1216,7 @@ mod tests {
                 _ => panic!("not a scroll"),
             },
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
     }
 
@@ -1162,7 +1236,7 @@ mod tests {
                 _ => panic!("not a scroll"),
             },
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
     }
 
@@ -1221,7 +1295,7 @@ mod tests {
                 _ => panic!("not a click"),
             },
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
         // A click that misses x and y keeps the old failure: the schema
         // requires both, and only a scroll reads a missing point.
@@ -1247,20 +1321,20 @@ mod tests {
     #[test]
     fn type_at_zero_zero_types_at_the_cursor_with_the_option_on() {
         let response = type_response("corrected line", 0, 0, false, false);
-        match parse_step_with(&response, true) {
+        match parse_step_with(&response, true, false) {
             Ok(Step::Act { action, .. }) => match action {
                 Action::Type { text } => assert_eq!(text, "corrected line"),
                 _ => panic!("not a type-at-cursor"),
             },
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
     }
 
     #[test]
     fn type_at_zero_zero_stays_a_fill_with_the_option_off() {
         let response = type_response("corrected line", 0, 0, false, false);
-        match parse_step_with(&response, false) {
+        match parse_step_with(&response, false, false) {
             Ok(Step::Act { action, .. }) => match action {
                 Action::Fill {
                     at,
@@ -1276,7 +1350,7 @@ mod tests {
                 _ => panic!("not a fill"),
             },
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
     }
 
@@ -1285,7 +1359,7 @@ mod tests {
         // Only x 0 and y 0 together are the cursor; a single zero is a point.
         for (x, y) in [(0, 500), (500, 0), (300, 700)] {
             let response = type_response("corrected line", x, y, false, false);
-            match parse_step_with(&response, true) {
+            match parse_step_with(&response, true, false) {
                 Ok(Step::Act { action, .. }) => match action {
                     Action::Fill { at, .. } => {
                         assert_eq!(at, NormPoint::from_thousandths(x as f64, y as f64));
@@ -1293,7 +1367,7 @@ mod tests {
                     _ => panic!("point ({x},{y}) should stay a fill"),
                 },
                 Err(error) => panic!("{error}"),
-                Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+                Ok(_) => panic!("wrong step kind"),
             }
         }
     }
@@ -1303,19 +1377,19 @@ mod tests {
         // At the cursor there is no field to replace; Action::Type carries no
         // replace flag, so the flag is simply dropped.
         let response = type_response("corrected line", 0, 0, true, false);
-        match parse_step_with(&response, true) {
+        match parse_step_with(&response, true, false) {
             Ok(Step::Act { action, .. }) => {
                 assert!(matches!(action, Action::Type { .. }));
             }
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
     }
 
     #[test]
     fn a_line_break_at_the_cursor_is_typed() {
         let response = type_response("\n", 0, 0, false, false);
-        match parse_step_with(&response, true) {
+        match parse_step_with(&response, true, false) {
             Ok(Step::Act {
                 action: Action::Type { text },
                 ..
@@ -1323,20 +1397,20 @@ mod tests {
             Ok(_) => panic!("wrong step"),
             Err(error) => panic!("{error}"),
         }
-        assert!(parse_step_with(&type_response("", 0, 0, false, false), true).is_err());
-        assert!(parse_step_with(&response, false).is_err());
+        assert!(parse_step_with(&type_response("", 0, 0, false, false), true, false).is_err());
+        assert!(parse_step_with(&response, false, false).is_err());
     }
 
     #[test]
     fn a_submitting_type_at_the_cursor_types_and_says_that_enter_is_missing() {
         let response = type_response("corrected line", 0, 0, false, true);
-        match parse_step_with(&response, true) {
+        match parse_step_with(&response, true, false) {
             Ok(Step::Act { action, note, .. }) => {
                 assert!(matches!(action, Action::Type { .. }));
                 assert!(note.unwrap().contains("use a key step for Enter"));
             }
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
     }
 
@@ -1344,12 +1418,12 @@ mod tests {
     fn a_submitting_type_stays_a_fill_with_the_option_off() {
         // With the option off, submit is the fill's own Enter, which is fine.
         let response = type_response("corrected line", 0, 0, false, true);
-        match parse_step_with(&response, false) {
+        match parse_step_with(&response, false, false) {
             Ok(Step::Act { action, .. }) => {
                 assert!(matches!(action, Action::Fill { submit: true, .. }));
             }
             Err(error) => panic!("{error}"),
-            Ok(Step::Done { .. } | Step::AskUser { .. }) => panic!("wrong step kind"),
+            Ok(_) => panic!("wrong step kind"),
         }
     }
 
