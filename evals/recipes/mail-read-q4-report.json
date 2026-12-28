@@ -1,0 +1,17 @@
+{
+  "goal": "Read Priya's email about the Q4 report",
+  "steps": [
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Priya Shah - Q4 report",
+      "risky": false
+    }
+  ]
+}

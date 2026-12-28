@@ -167,6 +167,8 @@ pub enum EnginePolicy {
     /// A growing conversation that reuses earlier turns for prompt caching.
     #[default]
     Growing,
+    /// Saved steps checked by a fast decider, with planner fallback.
+    Replay,
 }
 
 impl EnginePolicy {
@@ -177,6 +179,7 @@ impl EnginePolicy {
             Self::Direct => "direct",
             Self::Split => "split",
             Self::Growing => "growing",
+            Self::Replay => "replay",
         }
     }
 }
@@ -184,7 +187,7 @@ impl EnginePolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Which policy runs: "direct", "split" or "growing".
+    /// Which policy runs: "direct", "split", "growing" or "replay".
     /// "growing" by default. ENGINE_POLICY sets this too.
     pub policy: EnginePolicy,
     /// Maximum number of screenshots in one growing conversation.
@@ -357,6 +360,7 @@ impl Config {
                 "direct" => EnginePolicy::Direct,
                 "split" => EnginePolicy::Split,
                 "growing" => EnginePolicy::Growing,
+                "replay" => EnginePolicy::Replay,
                 _ => {
                     return Err(ConfigError::Env {
                         name: "ENGINE_POLICY",

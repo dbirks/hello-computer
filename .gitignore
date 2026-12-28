@@ -1,5 +1,6 @@
 /target/
 /runs/
+/recipes/
 /.env
 /config.toml
 /evals/grounding/data/

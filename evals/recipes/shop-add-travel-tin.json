@@ -1,0 +1,41 @@
+{
+  "goal": "Add the Tin Travel Candle in Cedar to my basket",
+  "steps": [
+    {
+      "action": {
+        "kind": "fill",
+        "text": "Tin Travel Candle",
+        "replace": true,
+        "submit": true,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search products field",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Tin Travel Candle product card",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Add to cart button",
+      "risky": false
+    }
+  ]
+}

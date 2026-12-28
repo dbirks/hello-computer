@@ -1,0 +1,53 @@
+{
+  "goal": "Put on some music — play Velvet Static by Glass Coyote",
+  "steps": [
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "fill",
+        "text": "Velvet Static",
+        "replace": false,
+        "submit": true,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Search songs, artists, albums field",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Velvet Static search result",
+      "risky": false
+    },
+    {
+      "action": {
+        "kind": "click",
+        "text": "",
+        "replace": false,
+        "submit": false,
+        "amount": 0,
+        "keys": ""
+      },
+      "target": "Play button on the Velvet Static result row",
+      "risky": false
+    }
+  ]
+}
