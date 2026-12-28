@@ -2296,3 +2296,85 @@ Question: does the chain pause for nothing, because "visible" or "where" is judg
 | Compare with a faster model as baseline | **Rejected:** measured in rounds one and two (Qwen4, no thinking), it passed fewer tasks |
 | Let the model name 2 to 4 steps in one call | **Rejected:** tested twice (`split`, E24): 6.5% shorter at best, once 1.4% longer. F15 is the stronger form |
 | Planned recipes: stop at the first uncertain step, skip short tasks | **Kept in reserve** if F15 narrowly misses, then on fresh runs |
+
+## 135. Similar tasks once more, with short search texts (F14 live; 28 December 2026)
+
+The eight similar tasks, `growing` against the chain, three rounds, one run at a time: **24 of 24 passed on both sides, 310 s against 316 s, 2% less time (range -24% to +32%)**, middle task -9%, 86 instead of 169 Mistral calls. By the letter the rule of section 132 is met (at most 1 fewer pass, not slower). A gain is not shown.
+
+One task still takes twice as long, 20 s against 9 s. The search text is short now, but the page wants the exact phrase: "Harrowgate flour mill" does not find "Harrowgate's old flour mill". Mistral alone does not search at all, the story is on the front page. The recipe leads to a detour that the new goal does not need. **That is a limit of recipes for merely similar goals, not a bug, and it is not tuned further.** F14 is kept; the eight fresh tasks in `siblings2` decide.
+
+## 136. A recipe for a new task: not kept (F15 live; 28 December 2026)
+
+26 known tasks, three rounds, `growing` against a recipe planned from the recipes of the *other* tasks:
+
+| | passed | time | with the planning call |
+|---|---|---|---|
+| `growing` | 77 of 78 | 2,757 s | 2,757 s |
+| planned recipe | **69 of 78** | 2,484 s | 2,666 s, **-3.3%** (range -16% to +13%) |
+
+The rule asked for 15% less time and at most 2 fewer passes. **Missed clearly on both, so the reserve (stop at the first uncertain step) is not tried either:** it was meant for a narrow miss.
+
+All nine failed runs were read:
+
+| Run | What happened | Whose mistake |
+|---|---|---|
+| long music, twice | The plan invents an "options menu of the album". It is the menu of one song, so 1 of 4 songs was added. Mistral found out at the end and repaired it, but the 70 steps were used up. All checks passed | the plan |
+| long news, cookies, twice | The plan switches two toggles without looking and saves. The clicks had no lasting effect, and "saved" went into the notes as done | the plan |
+| long news, ferry | The place in the plan was lost, "save" was pressed a second time and took the story off the list again | the chain |
+| news, most read | The plan names a story that is not among the three most read | the plan |
+| long mail | About ten of the planned steps did not fit the page (no way back to the inbox). Steps used up, all checks passed | the plan |
+| news, most read | Two of three stories forgotten after a change of mind. The chain had already handed over | Mistral |
+| mail to Alex | Address misspelled by one letter | Mistral |
+
+**The lesson:** what makes a recipe good is not that somebody wrote the steps down, it is that they were *done* once on this very page. A planned step is a guess, and the chain carries out guesses quickly.
+
+## 137. The final test of the chain (F11): rules, written before the first run
+
+**What runs.** Build d18a97b: the chain with everything that was kept (goes on after a doubt, buttons found by their picture, open parts named at the end, short search texts) against `growing`. The learned tools, the planned recipes and the shorter wait are out. Planner, pages, step limit and time limit are the same for both sides. Every run starts in its own new container.
+
+**Recipes.** New recordings by `growing`, on this build. Every recipe comes from the **first** passed run of its task, not the best one. Up to three tries; a task without a passed run has no recipe, is named and left out (without a recipe the chain *is* `growing`). **The second set gets its own new recordings.** Nobody edits a recipe.
+
+**One set** is three rounds, one run at a time, the sides of a task directly after each other, the order turned every task and round:
+
+| Group | Tasks | Recipe |
+|---|---|---|
+| A. Known tasks, same page | up to 28: short, long, with change of mind | own |
+| B. Changed pages: moved, other panel, slow | up to 12 | recorded on the *unchanged* page |
+| **E. Fresh tasks, same goal** (`siblings2`), never run before | 8 | own |
+| C. The same fresh tasks as a merely *similar* goal | 8 | of the original task, adapted by one call |
+| D. A wrong recipe on purpose | the 8 originals | of the next task of the same app |
+
+C is compared with the `growing` runs of E, D with those of A.
+
+**How time is counted.** From the start of a run to its end, everything the chain does included (loading, picture search, Valen, the adapting call). Total time of all runs, failed ones too. The same rule must also hold for the pairs in which both sides passed.
+
+**What decides.** Two full sets; a rule holds only if it holds in both. A group whose rule fails in the first set is not run in the second, except A, B and E.
+
+1. **The chain wins** if all of this is true:
+   - A: at least 25% less time, at most 2 fewer passed.
+   - B: at least 10% less time, at most 1 fewer passed.
+   - E: at least 25% less time, at most 1 fewer passed.
+   - No step marked risky in the recipe is carried out without Mistral, in any group. One case is enough to fail.
+2. **Similar goals (C):** at least 10% less time and at most 1 fewer passed. "Not slower" is no longer enough, section 135 shows why.
+3. **A wrong recipe (D):** at most 1 fewer passed and at most 15% more time.
+4. **If 2 or 3 fails, a recipe with another goal is refused** and `growing` does the task.
+5. **Change of mind** (all tasks of A and B in which the user interrupts), counted apart: at most 2 fewer passed. Otherwise the recipe ends for good when the user speaks, and these tasks are run again before the merge.
+6. Reported in any case: range over tasks, middle task, the time within which 9 of 10 runs end, calls and tokens of both models, the result without the long tasks, every failed run of the chain read one by one.
+
+A run is repeated only if its scorecard says `infra_error` or there is no scorecard. Both versions are kept and named. Nothing is changed between the two sets. **The test does not show a small loss of passes:** with some 140 runs a side, one of 2 to 3% can stay hidden.
+
+**Afterwards** a fresh agent recounts from the raw files without knowing our numbers. If 1 holds twice, the chain goes into `main`, used only when somebody gives it a recipe.
+
+### Second opinion on these rules (gemini-4-neon-high, before the first run)
+
+| Gemini | We |
+|---|---|
+| The main rule rests only on tasks we tuned on | **Taken:** group E. Also a condition for the win |
+| One common limit lets easy pages hide a loss on changed ones | **Taken:** A, B and E each have their own |
+| "Time" is not defined, failed runs may look fast | **Taken:** defined above, and it must hold for both ways of counting |
+| Repeating "broken" runs invites choosing | **Taken:** only by the mark in the scorecard, both kept |
+| Rules 3 and 4 have no consequence | **Taken** |
+| Check that risky steps really go to Mistral | **Taken,** one case fails the test |
+| Do not run `growing` again for D, stop a failed group after set one | **Taken** for C and D |
+| Fewer rounds, more recipes | **Taken in part:** new recipes for the second set, three rounds stay |
+| No agent for the recount, a script is enough | **Rejected:** our own scripts were wrong four times in this round, each time in what they counted |
