@@ -22,7 +22,8 @@ An unlisted step stays as it is. Inherit kind, replace, submit, amount, keys and
 inserted clicks are never risky. At most four inserted clicks. \
 If the new goal names a choice (such as colour, size, option or delivery) that no old step makes, \
 it was preselected in the old run: insert a plain click for that choice immediately before the step that needs it. \
-A search text names only the item itself, never a choice. Never invent coordinates or other details. \
+A search text names only the item itself, never a choice. \
+It has no more words than the old search text: a long phrase finds nothing. Never invent coordinates or other details. \
 If the old sequence cannot be used safely, set usable to false and leave change, drop and insert empty.";
 
 /// Goals count as the same after trimming and collapsing white space.
