@@ -95,15 +95,6 @@ pub trait Policy: Send {
     fn name(&self) -> &str;
     fn system_prompt(&self) -> &str;
 
-    /// The saved picture of the recipe step the policy would carry out
-    /// next, when it knows one. The engine ends the post-action wait as
-    /// soon as that button is on a screen that changed against the one
-    /// before the action. The default answers None; the replay policy is
-    /// the one that holds the pictures of its steps.
-    fn expected_next(&self) -> Option<crate::replay::picture::StepPicture> {
-        None
-    }
-
     async fn next_step(
         &mut self,
         ctx: StepContext<'_>,

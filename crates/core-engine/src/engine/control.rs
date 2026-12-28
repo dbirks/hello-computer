@@ -8,7 +8,6 @@ use agent_types::{
 use tokio::sync::{broadcast, mpsc};
 
 use super::state::{CommandEffect, RunIo, RunState, failed, status_message};
-use crate::replay::picture::StepPicture;
 use crate::screen_diff::changed_fraction;
 
 #[derive(Clone, Copy)]
@@ -415,57 +414,24 @@ pub(crate) async fn capture_with_controls(
     }
 }
 
-/// Settles the screen after an action. Without `expected` the wait runs
-/// exactly as it always did: the fixed `settle_ms`, then pictures every
-/// 100 ms until two in a row are equal. With `expected`, the saved
-/// picture of the recipe's next step, the short wait of
-/// [`super::ready::wait_ready`] runs first; when it finds the button on
-/// the changed screen the wait ends early, and when `settle_ms` passes
-/// without it the plain poll below carries on from the last picture.
-// One argument per piece of the turn's result, plus the run plumbing.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn settle(
     backend: &Arc<dyn DesktopBackend>,
     before: &Frame,
     settle_ms: u64,
-    expected: Option<&StepPicture>,
     commands: &mut mpsc::Receiver<SessionCommand>,
     io: &mut RunIo<'_>,
     takeover: &mut broadcast::Receiver<TakeoverEvent>,
     state: &mut RunState,
 ) -> Result<(Frame, f64), SessionStatus> {
-    let mut previous = match expected {
-        None => {
-            wait_for_duration(
-                Duration::from_millis(settle_ms),
-                commands,
-                io,
-                takeover,
-                state,
-            )
-            .await?;
-            capture_with_controls(backend, commands, io, takeover, state).await?
-        }
-        Some(patch) => {
-            match super::ready::wait_ready(
-                backend, before, patch, settle_ms, commands, io, takeover, state,
-            )
-            .await?
-            {
-                super::ready::ReadyWait::Ready { frame, elapsed_ms } => {
-                    // The saved button is on the changed screen: the wait
-                    // ends here, and the trace says how long it saved.
-                    io.trace(TraceEvent::Escalation {
-                        tick: state.tick,
-                        reason: format!("ready_early ({elapsed_ms} ms)"),
-                    });
-                    let changed = changed_fraction(&before.image, &frame.image);
-                    return Ok((frame, changed));
-                }
-                super::ready::ReadyWait::NotReady { last } => last,
-            }
-        }
-    };
+    wait_for_duration(
+        Duration::from_millis(settle_ms),
+        commands,
+        io,
+        takeover,
+        state,
+    )
+    .await?;
+    let mut previous = capture_with_controls(backend, commands, io, takeover, state).await?;
     let poll_deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
     loop {
         let now = tokio::time::Instant::now();

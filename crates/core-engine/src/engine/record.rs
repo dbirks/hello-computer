@@ -98,16 +98,10 @@ impl Engine {
             state.recipient.observe(&action, &target);
         }
 
-        // The recipe knows the picture of the step that follows this one:
-        // with it, settle ends early once that button is on the changed
-        // screen. Policies without a recipe answer None and the wait runs
-        // exactly as before.
-        let expected = self.policy.expected_next();
         let (after, changed) = settle(
             &self.backend,
             frame,
             self.config.settle_ms,
-            expected.as_ref(),
             commands,
             io,
             takeover,
