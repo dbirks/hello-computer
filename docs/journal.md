@@ -460,3 +460,14 @@ One run per task says nothing about which is better. It did show four faults in 
 - **Mistral as a worker** finished the piece Qwen4 had to leave during such a gap.
 - **Gemini, tenth review:** its sum was built on our wrong 14 of 220, but the question behind it was right, and it asked for every piece to be judged by itself. Both taken.
 - **My own slips:** recipes not readable inside the container, for the second time. A name comparison that took one song's row for another's, because the ordinary words agree.
+
+## 28 December 2026, afternoon: what a recipe is worth, and where it stops (09:20 to 16:30)
+
+- **The timed test turned the old result round:** the same tasks, 78 of 78 passed on both sides, 44% less time with the chain. In round two it had been 10%. Three things made the difference: the chain no longer gives up at the first doubt, it finds buttons by their picture, and we stopped timing while our own load slowed the model down.
+- **Then four ideas in a row did not work.** The shorter wait (0.2 s a step, too little). Tools chosen by Mistral in the middle of a task (right one time in five). Fewer doubts by Valen (the doubts are mostly right). Recipes planned for new tasks (8 more failed runs, 3% faster). Each had its rule before it ran, so there was nothing to argue about afterwards.
+- **What the planned recipes taught us:** steps that were done once on the page are good, steps that somebody imagined are not. The plan invented a menu for a whole album. The chain carried it out quickly and with confidence.
+- **I misread a run and told the user so.** A "second look" is written into the trace as a wait with the name of the button. I took it for a click into the wrong field. Reading the code settled it.
+- **The planned-recipe test was let through with a rule missed by one point** (26% extra steps, 25% allowed). The reason was written down before the live run, and the live run said no. Next time the first no would have saved an hour and three quarters.
+- **Gemini** looked at the rules of the final test before the first run. Its best point: the deciding rule rested only on tasks we had tuned on. The eight fresh tasks now also run with their own recipes, and the chain has to win there too.
+- **Qwen4** wrote the eight fresh tasks with their checks, all usable. It went away for a while in the middle of the work under its general name, and the job went on by itself when it was back.
+- **Disk:** still 2 GB free on a 121 GB disk, the whole day at the edge. Recordings for the final test keep their screenshots in memory for that reason.
