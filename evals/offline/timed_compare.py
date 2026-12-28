@@ -18,9 +18,9 @@ for f in glob.glob(f"runs/local/{tag}-r*/scorecard.json"):
         acts = [e for e in ev if e["event"] == "action_exec" and "wait" not in json.dumps(e["action"]).lower()[:30]]
         runs[m[2]][m[3], int(m[1])] = dict(ok=r["passed"], s=r["duration_ms"] / 1000, calls=len(asked), acts=len(acts), own=sum(e["tick"] not in asked for e in acts))
 arms = sorted(runs, key=lambda a: (a != base, a)); rnd = random.Random(7)
-print(f"{'arm':7} {'runs':>4} {'passed':>6} {'time':>7} {'calls':>5} {'from the recipe':>16}")
+print(f"{'arm':7} {'runs':>4} {'passed':>6} {'time':>7} {'calls':>5} {'from the recipe':>16} {'9 of 10 runs within':>20}")
 for a in arms:
-    v = runs[a].values(); print(f"{a:7} {len(v):4} {sum(r['ok'] for r in v):6} {sum(r['s'] for r in v):6.0f}s {sum(r['calls'] for r in v):5} {sum(r['own'] for r in v):6} of {sum(r['acts'] for r in v)}")
+    v = runs[a].values(); print(f"{a:7} {len(v):4} {sum(r['ok'] for r in v):6} {sum(r['s'] for r in v):6.0f}s {sum(r['calls'] for r in v):5} {sum(r['own'] for r in v):6} of {sum(r['acts'] for r in v):<5} {sorted(r['s'] for r in v)[int(.9 * len(v))]:14.0f}s")
 def compare(a, both):
     keys = [k for k in runs[a] if k in runs[base] and (not both or runs[a][k]["ok"] and runs[base][k]["ok"])]
     per = collections.defaultdict(lambda: [0, 0, 0])
