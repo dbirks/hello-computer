@@ -12,6 +12,8 @@ mod finish;
 pub(crate) mod goal_now;
 mod look_again;
 mod progress;
+/// The early end of the post-action wait: see the module.
+mod ready;
 /// The recipient look: one question to the decider before a bare Enter
 /// or Tab on an open name; see the module for the rules.
 mod recipient_look;

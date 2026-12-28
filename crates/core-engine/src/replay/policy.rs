@@ -148,6 +148,26 @@ impl Policy for ReplayPolicy {
         self.planner_policy.system_prompt()
     }
 
+    fn expected_next(&self) -> Option<crate::replay::picture::StepPicture> {
+        // A step the planner proposed last: the recipe does not know what
+        // comes next, so there is no button to look for.
+        if self.last_step_from_inner {
+            return None;
+        }
+        let state = self.state.as_ref()?;
+        // A paused recipe waits for the planner: no step of its own is next.
+        if state.pause.is_some() {
+            return None;
+        }
+        let current = state.recipe.steps.get(state.next)?;
+        // A risky step waits for the confirmation, so its button must not
+        // end the wait of the step before it.
+        if current.risky || current.deterministic_risky() {
+            return None;
+        }
+        current.picture.clone()
+    }
+
     async fn next_step(
         &mut self,
         ctx: StepContext<'_>,
