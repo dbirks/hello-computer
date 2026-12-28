@@ -38,7 +38,7 @@ Each gets its rule in `DECISIONS.md` before it runs.
 | F14 | **Short search texts:** a recipe adapted to a similar goal may not search with more words than before | Long texts found nothing | **kept:** too long 28% before, 4% after. Similar tasks live: 2% less time, no gain shown. Sections 132, 135 |
 | F15 | **A recipe for a new task,** planned by Mistral in one call from the recipes of other tasks | F9 failed at choosing in the middle; adapting whole recipes worked | **not kept:** 69 against 77 of 78 passed, 3% less time. Section 136 |
 | F16 | **Fewer needless doubts** by Valen | Each doubt costs a Mistral turn | **not changed:** 9 of 109 were needless, no limit separates them. Section 133 |
-| F11 | **All kept pieces together** against `growing`, two full sets, with changed names and pages | The verdict | not started |
+| F11 | **All kept pieces together** against `growing`, two full sets, with changed names and pages | The verdict | **running.** Rules in section 137 |
 
 ## Finish line
 
