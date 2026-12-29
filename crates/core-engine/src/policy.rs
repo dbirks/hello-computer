@@ -96,6 +96,13 @@ pub trait Policy: Send {
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError>;
 
+    /// Whether the last step was a replay's own second look, whose wait does
+    /// not consume the run's action budget. Other policies do not have free
+    /// steps, so the default keeps their behaviour unchanged.
+    fn last_step_is_free(&self) -> bool {
+        false
+    }
+
     /// The engine returned a step but did not carry it out: the
     /// confirmation skipped it, or the last look before acting found the
     /// screen had moved. A policy that moved its own state when it proposed

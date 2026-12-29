@@ -2,19 +2,15 @@
 
 use agent_types::{Action, ModelError, NormBox, Recorder, TraceEvent};
 
-use crate::{
-    policy::{Step, StepContext},
-    split::decide::Gate,
-};
+use crate::policy::{Step, StepContext};
 
 use super::super::{
-    check,
     pause::{self, Pause},
     policy::ReplayPolicy,
     recipe::RecipeStep,
 };
 use super::{
-    end_recipe, found_by_picture, go, hand_over, inner_step, mark_recipe_step, run_recipe_step,
+    CheckMode, checked_step, end_recipe, hand_over, inner_step, mark_recipe_step, run_recipe_step,
 };
 
 /// The wait of one second look: the engine takes a fresh picture after it,
@@ -114,6 +110,7 @@ fn check_reason(reason: &str) -> bool {
         || reason == "target_not_visible"
         || reason.starts_with("low_location_confidence")
         || reason == "action_changed_nothing"
+        || reason == "picture_and_model_disagree"
 }
 
 /// The check asks about the paused step again after the planner did
@@ -127,38 +124,21 @@ async fn recheck_paused(
     let Some((current, next)) = current_and_next(policy) else {
         return end_recipe(policy, ctx, recorder, "recipe_step_missing").await;
     };
-    if let Some(point) = found_by_picture(&current, &ctx, recorder) {
-        return go(policy, ctx, recorder, &current, Some(point)).await;
-    }
-    let (response, gate) = match check::response(
-        policy.decider.as_ref(),
-        &ctx,
+    checked_step(
+        policy,
+        ctx,
         recorder,
         &current,
         next.as_ref(),
+        CheckMode::Paused,
     )
     .await
-    {
-        Ok(value) => value,
-        Err(_) => return decider_error(policy, ctx, recorder).await,
-    };
-    if let Some(state) = policy.state.as_mut() {
-        state.decider_errors = 0;
-    }
-    match gate {
-        Gate::Go { point } => go(policy, ctx, recorder, &current, point).await,
-        Gate::Alternative { .. } => end_recipe(policy, ctx, recorder, "unexpected_answer").await,
-        Gate::Stop { reason } => {
-            let located = check::located(&response);
-            planner_turn(policy, ctx, recorder, &reason, located).await
-        }
-    }
 }
 
 /// The planner takes another turn inside the pause: the pause escalation
 /// is recorded again with the current reason. After the fourth planner
 /// turn in a row the recipe ends for good: it has lost the place.
-async fn planner_turn(
+pub(super) async fn planner_turn(
     policy: &mut ReplayPolicy,
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
@@ -207,6 +187,7 @@ pub(super) async fn second_look(
     if let Some(state) = policy.state.as_mut() {
         state.second_look = true;
     }
+    policy.last_step_is_free = true;
     mark_recipe_step(policy, &ctx);
     Ok(Step::Act {
         action: Action::Wait {

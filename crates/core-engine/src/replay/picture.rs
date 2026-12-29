@@ -40,6 +40,10 @@ pub struct StepPicture {
     /// size cannot hold the saved pixels, so the search answers Nowhere.
     pub screen_width: u32,
     pub screen_height: u32,
+    /// The click in pixels on the saved screen. Recipes written before this
+    /// field existed have no place to compare a later match against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<(u32, u32)>,
 }
 
 /// What the search found at the places the patch fits.
@@ -86,6 +90,7 @@ fn cut_sized(image: &RgbImage, click: NormPoint, width: u32, height: u32) -> Opt
         rows: hex_rows(&gray, width),
         screen_width: screen.width,
         screen_height: screen.height,
+        place: Some((cx, cy)),
     })
 }
 

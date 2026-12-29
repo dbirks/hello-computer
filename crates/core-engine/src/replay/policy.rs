@@ -58,6 +58,8 @@ pub struct ReplayPolicy {
     /// policy itself returned. Only that step can be handed over; a step
     /// that did not run or an inner step clears it.
     pub(crate) last_step_from_recipe: bool,
+    /// Whether the last returned step was the replay's second-look wait.
+    pub(crate) last_step_is_free: bool,
 }
 
 impl ReplayPolicy {
@@ -84,6 +86,7 @@ impl ReplayPolicy {
             last_step_from_inner: false,
             handover_before: None,
             last_step_from_recipe: false,
+            last_step_is_free: false,
         }
     }
 
@@ -133,7 +136,14 @@ impl Policy for ReplayPolicy {
         ctx: StepContext<'_>,
         recorder: &dyn Recorder,
     ) -> Result<Step, ModelError> {
+        // A second look marks this flag when it returns its wait. Every
+        // other decision, including a planner wait, starts with it cleared.
+        self.last_step_is_free = false;
         executor::next_step(self, ctx, recorder).await
+    }
+
+    fn last_step_is_free(&self) -> bool {
+        self.last_step_is_free
     }
 
     async fn summarize(&mut self, lines: &[String]) -> Result<String, ModelError> {

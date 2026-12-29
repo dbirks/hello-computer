@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use agent_types::{Action, ModelError, Recorder, TraceEvent};
+use agent_types::{Action, ModelError, NormBox, NormPoint, Recorder, ScreenSize, TraceEvent};
 
 use crate::{
     engine::goal_now,
@@ -18,6 +18,7 @@ use crate::{
 use super::{
     check,
     policy::{ReplayPolicy, ReplayState},
+    recipe::RecipeStep,
 };
 
 #[path = "go.rs"]
@@ -25,7 +26,15 @@ mod go;
 #[path = "resume.rs"]
 mod resume;
 
-use go::{found_by_picture, go};
+use go::{PictureHit, found_by_picture, go};
+
+/// The two ways a checked step can end in a doubt. A paused recheck hands
+/// the planner the turn directly; the normal recipe turn gets one second look.
+#[derive(Clone, Copy)]
+pub(super) enum CheckMode {
+    Recipe,
+    Paused,
+}
 
 pub(crate) async fn next_step(
     policy: &mut ReplayPolicy,
@@ -124,40 +133,86 @@ pub(super) async fn run_recipe_step(
         return resume::pause(policy, ctx, recorder, "step_without_target", None).await;
     }
 
-    if let Some(point) = found_by_picture(&current, &ctx, recorder) {
-        return go(policy, ctx, recorder, &current, Some(point)).await;
-    }
-
-    let (response, gate) = match check::response(
-        policy.decider.as_ref(),
-        &ctx,
+    checked_step(
+        policy,
+        ctx,
         recorder,
         &current,
         next.as_ref(),
+        CheckMode::Recipe,
     )
     .await
-    {
-        Ok(value) => value,
-        Err(_) => return resume::decider_error(policy, ctx, recorder).await,
-    };
+}
+
+/// Finds and checks one recipe step. The normal and paused callers share
+/// this so a picture found elsewhere has exactly the same gate rules in both.
+pub(super) async fn checked_step(
+    policy: &mut ReplayPolicy,
+    ctx: StepContext<'_>,
+    recorder: &dyn Recorder,
+    current: &RecipeStep,
+    next: Option<&RecipeStep>,
+    mode: CheckMode,
+) -> Result<Step, ModelError> {
+    let picture = found_by_picture(current, &ctx, recorder);
+    if let PictureHit::Here(point) = picture {
+        return go(policy, ctx, recorder, current, Some(point)).await;
+    }
+
+    let (response, gate) =
+        match check::response(policy.decider.as_ref(), &ctx, recorder, current, next).await {
+            Ok(value) => value,
+            Err(_) => return resume::decider_error(policy, ctx, recorder).await,
+        };
     if let Some(state) = policy.state.as_mut() {
         state.decider_errors = 0;
     }
+    let located = check::located(&response);
+    let gate = match (picture, gate) {
+        (PictureHit::Elsewhere(hit), Gate::Go { .. }) => {
+            if located.is_some_and(|box_| inside_grown(box_, hit, ctx.frame.size())) {
+                // The model agrees with the picture's place; use the picture
+                // point rather than moving the click to the model's point.
+                return go(policy, ctx, recorder, current, Some(hit)).await;
+            }
+            Gate::Stop {
+                reason: "picture_and_model_disagree".into(),
+            }
+        }
+        (_, gate) => gate,
+    };
     match gate {
-        Gate::Go { point } => go(policy, ctx, recorder, &current, point).await,
+        Gate::Go { point } => go(policy, ctx, recorder, current, point).await,
         Gate::Alternative { .. } => end_recipe(policy, ctx, recorder, "unexpected_answer").await,
         Gate::Stop { reason } => {
             // The box of the located answer travels with the doubt, so a
             // later pause can match the planner's step against it.
-            let located = check::located(&response);
-            if policy.state.as_ref().is_some_and(|state| state.second_look) {
-                // The second look also says stop: the planner takes this
-                // turn and the recipe waits for it.
-                return resume::pause(policy, ctx, recorder, &reason, located).await;
+            match mode {
+                CheckMode::Recipe => {
+                    if policy.state.as_ref().is_some_and(|state| state.second_look) {
+                        // The second look also says stop: the planner takes
+                        // this turn and the recipe waits for it.
+                        return resume::pause(policy, ctx, recorder, &reason, located).await;
+                    }
+                    resume::second_look(policy, ctx, recorder, &reason, current).await
+                }
+                CheckMode::Paused => {
+                    resume::planner_turn(policy, ctx, recorder, &reason, located).await
+                }
             }
-            resume::second_look(policy, ctx, recorder, &reason, &current).await
         }
     }
+}
+
+/// Whether a picture hit is in the model's located box grown by 12 pixels
+/// on every side. Normalized coordinates keep the growth tied to the screen.
+fn inside_grown(box_: NormBox, hit: NormPoint, screen: ScreenSize) -> bool {
+    let grow_x = 12.0 / f64::from(screen.width.max(1));
+    let grow_y = 12.0 / f64::from(screen.height.max(1));
+    hit.x >= box_.x1 - grow_x
+        && hit.x <= box_.x2 + grow_x
+        && hit.y >= box_.y1 - grow_y
+        && hit.y <= box_.y2 + grow_y
 }
 
 fn correction(policy: &mut ReplayPolicy, ctx: &StepContext<'_>) -> bool {

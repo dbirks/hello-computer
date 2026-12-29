@@ -128,9 +128,12 @@ impl Engine {
         takeover: &mut broadcast::Receiver<TakeoverEvent>,
     ) -> SessionStatus {
         let mut state = RunState::new(&self.config);
+        let mut free_steps = 0u32;
         loop {
             // Stop when the budget is used up, and wait while the run is paused.
-            if state.tick >= self.config.max_ticks {
+            // Replay second looks advance tick for trace file names, but do
+            // not consume the action budget, up to half of the limit.
+            if state.tick.saturating_sub(free_steps) >= self.config.max_ticks {
                 return failed(io, "maximum ticks reached".into());
             }
             if tokio::time::Instant::now() >= state.deadline {
@@ -187,7 +190,12 @@ impl Engine {
                 )
                 .await
             {
-                PolicyOutcome::Step(step) => step,
+                PolicyOutcome::Step(step) => {
+                    if self.policy.last_step_is_free() && free_steps < self.config.max_ticks / 2 {
+                        free_steps = free_steps.saturating_add(1);
+                    }
+                    step
+                }
                 PolicyOutcome::Paused => continue,
                 PolicyOutcome::NoAction => {
                     // Two unreadable answers: decide.rs wrote the ledger
