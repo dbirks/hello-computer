@@ -2440,3 +2440,11 @@ So the rules as written were met twice, by a wrong checker. With a right one the
 **Then two full sets** with rules 1, 3, 5 and 6 of section 137 unchanged, each with its own new recordings: groups A, B and E. D is left out: a recipe with another goal is refused by one comparison of text now, and a unit test covers that. C has failed and is out. Both sets are reported whatever they say. **There is no third try:** if rule 1 does not hold in both, the chain stays out of the default build, and STATUS.md says so.
 
 **Known in advance:** the tasks of E are no longer fresh, because their failures led to F18 and F19. They still get new recordings, but the claim "works on tasks nobody tuned on" rests on sections 138 and 139, with the correct count.
+
+### The short check (29 December 2026, 00:00 to 00:11, build 48f4dcb, before set three)
+
+One round, 13 tasks a side. **F18 is kept, by its rule:** no row button was clicked in the wrong row, and the changed pages took 206 → 164 s (−20.6%) with 11 of 11 passed on both sides.
+
+- A picture was found away from its place 17 times. Valen agreed 12 times and the click was right. Five times it did not, or saw no such button, and Mistral took over.
+- Long Weekend: 143 → 58 s, both passed. Quiet Hours: both sides failed. In the chain run no wrong song was added; the recipe ended ("lost the place") and Mistral then forgot a song. Its recipe came from set two, with the places filled in from the trace of that recording, because in the new recordings `growing` failed this task three times out of three. **So Quiet Hours has no recipe in set three and is left out,** as section 137 says.
+- F19: no run of the chain ended on the step limit with everything done.
