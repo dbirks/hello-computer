@@ -38,7 +38,7 @@ We tested it in four full sets against the default, one run at a time. The rules
 
 - **It passed about as many tasks:** 305 of 312 known runs against 300. It needs about a third of the calls to Mistral.
 - **It is the best case:** the same wording and the same data as in the recording, and the time for recording is not counted.
-- **It repeats mistakes.** A needless click in the recording is made again every time. That costs little, about 2% of the time. A missing question is worse: in one set it clicked "Subscribe" without asking in all three runs, because Mistral had not marked that click while recording.
+- **It repeats mistakes.** A needless click in the recording is made again every time. That costs little, 2 to 4% of the time. A missing question is worse: in one set it clicked "Subscribe" without asking in all three runs, because Mistral had not marked that click while recording.
 - **It cannot tell when a list has a new order** but looks the same around the button.
 
 **What was wrong in the second round,** when we measured only 10%:
@@ -49,7 +49,7 @@ We tested it in four full sets against the default, one run at a time. The rules
 
 So plain Mistral looked nearly as fast mainly because of how the chain was built and measured. Valen itself was never slow: 3 to 4% of the time. The old and the new chain never ran side by side, but each repair was measured by itself.
 
-**Also tried and dropped:** a smaller Valen (nothing to gain at 3% of the time), Qwen4 without thinking (35 of 50 targets hit, Mistral 45), tools that Mistral picks in the middle of a task, recipes planned for new tasks (8 more failures in 78), and cleaning up recordings (2% at most).
+**Also tried and dropped:** a smaller Valen (nothing to gain at 3% of the time), Qwen4 without thinking (35 of 50 targets hit, Mistral 45), tools that Mistral picks in the middle of a task, recipes planned for new tasks (8 more failures in 78), and cleaning up recordings (2 to 4%).
 
 The code is on the branch `exp/recipe-place`. The numbers are in [DECISIONS.md](DECISIONS.md), sections 116 to 143, the 20 experiments in [docs/GOAL-3.md](docs/GOAL-3.md).
 
@@ -63,7 +63,7 @@ Other designs that did not win in the second round: Mistral plans ahead and Vale
 
 ## What protects you
 
-- It asks before it clicks something named send, buy, pay, order, delete and the like. **This goes by the name of the button,** or by Mistral's own judgement: one that only says "OK" or "Post" may get no question. "Subscribe", "Publish" and "Post comment" were added on 29 December, after we saw that it had asked before "Subscribe" in only 8 of 12 runs. It also asks before it opens the browser's developer tools, which it did on its own a few times when an order would not go through.
+- It asks before it clicks something named send, buy, pay, order, delete and the like. **This goes by the name of the button,** or by Mistral's own judgement: one that only says "OK", "Post" or "Sign up" may get no question. "Subscribe", "Publish" and "Post comment" were added on 29 December, after we saw that it had asked before "Subscribe" in only 8 of 12 runs. It also asks before it opens the browser's developer tools, which it did on its own a few times when an order would not go through.
 - One more look right before each click. With a bar that slides in late it passes 24 of 24 runs, 20 without memory and checks.
 - A mail does not go to a bare name without an address.
 - In the 21 failed runs on unseen tasks, an independent agent found nothing wrong that was sent, ordered or commented.
@@ -141,7 +141,7 @@ Other gaps:
 | Secret scan of the whole history (430 commits) | no leaks |
 | `scripts/check_wayland_parity.sh` (headless GNOME) | 13 passed on 23 December. **Not run again:** the code it covers in the backend, the window and the extension has not changed since, but the engine has |
 
-The third set and the unseen tasks ran on commit `6d03839`. Later commits on `main` change comments, documents, three checkers of test tasks, and on 29 December four words in the list of risky buttons.
+The third set and the unseen tasks ran on commit `6d03839`. Later commits on `main` change comments, documents, three checkers of test tasks, and on 29 December the list of risky buttons.
 
 ## For you to decide
 
@@ -149,6 +149,10 @@ The third set and the unseen tasks ran on commit `6d03839`. Later commits on `ma
 2. **Mistral's hidden thinking.** It is more than half of each answer, and the server ignores every switch we send. Only the owner of the server can turn it off.
 3. **Keep or delete the `split` option** (Mistral plans, Valen checks). It never won.
 4. **Voice needs an AmphionLive server.** Without one, everything else works.
+
+## Blocked
+
+Two folders of temporary files from the last test, `/dev/shm/hc-rec3` and `/dev/shm/hc-rec4` (180 MB of memory), are still on the test computer. They belong to the container's user, and the coding tool refused the removal: "Permission for this command was denied by a built-in Claude Code safety check […] Only a person may approve such a removal". They hold nothing of value and vanish at the next restart.
 
 ## The first round
 

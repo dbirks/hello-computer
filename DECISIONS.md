@@ -2569,6 +2569,9 @@ Section 142 left F20 without numbers. No new run is needed: the four sets hold 5
 | b) the same, sets 3 and 4 | **−1.0%** | 5% |
 
 - 12 further detours could not be matched with the trace. If they cost as much as the others, a) comes to about 2.4%.
+- **Counted again without our script** (Mistral as a worker, from the rule and the raw files only): the same 537 runs, 179 recipes and 12,062 s; b) the same to the decimal. For a) it gets 3.4 to 4.0%, because it matches more detours (83 of 90) and does not subtract the ordinary step that would remain. **So a) lies between 2 and 4%. Below 5% either way.** Detours that are not in the recipe at all, and so could not be cleaned out of it, would come on top.
 - Fewer steps is a poor sign of a quick recipe: in half of the tasks both recordings are equally long, and in the others the shorter one is not faster on the whole.
 - Choosing the quicker recipe *afterwards* would give 11%. That is hindsight and contains the luck of three runs each. It would take test replays of every recipe.
 - **This corrects section 141.** The right-click explains a good part of two tasks (74 s in Long Weekend), not of the chain as a whole. Reading a few slow runs made a small cause look like the main one.
+
+**The same worker reviewed the new risky words** (section 142) and found holes: "Subscribe link", "Unsubscribe link" and "Post a comment button" still got no question, because a name ending in "link" is let through and the phrase has to match word for word. Repaired with tests, also by Mistral. Known to be open: "Sign up", "Add comment", "Create post", and a text field that sends when Enter is pressed.
