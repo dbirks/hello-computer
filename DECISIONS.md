@@ -2448,3 +2448,34 @@ One round, 13 tasks a side. **F18 is kept, by its rule:** no row button was clic
 - A picture was found away from its place 17 times. Valen agreed 12 times and the click was right. Five times it did not, or saw no such button, and Mistral took over.
 - Long Weekend: 143 → 58 s, both passed. Quiet Hours: both sides failed. In the chain run no wrong song was added; the recipe ended ("lost the place") and Mistral then forgot a song. Its recipe came from set two, with the places filled in from the trace of that recording, because in the new recordings `growing` failed this task three times out of three. **So Quiet Hours has no recipe in set three and is left out,** as section 137 says.
 - F19: no run of the chain ended on the step limit with everything done.
+
+## 141. The repeat, set three: rule 1 does not hold, so the chain stays out (29 December 2026)
+
+Build 48f4dcb, three rounds, 00:12 to 02:37, one run at a time, own new recordings. No broken and no missing run. **Written down before set four had a result.**
+
+| Group | Passed, `growing` → chain | Total time | Both passed | Asked for | Holds |
+|---|---|---|---|---|---|
+| A known tasks (26) | 76 → 77 of 78 | 2968 → 1856 s, **−37.5%** | −35.4% | −25% | yes |
+| B changed pages (11) | 31 → 32 of 33 | 608 → 485 s, **−20.2%** | −21.7% | −10% | yes |
+| **E own recipe (7)** | 21 → 21 of 21 | 613 → 482 s, **−21.4%** (range −34 to −8%) | −21.4% | **−25%** | **no** |
+| User changes their mind (10) | 30 → 29 of 30 | −6.9% | −7.4% | ≤2 fewer passed | yes |
+
+Marked-risky steps without Mistral: none. Calls to Mistral in A: 1243 → 401, tokens 23.4 → 4.8 M. A without the long tasks: −18.5% (60 → 60 of 60).
+
+**What follows, by section 140:** rule 1 had to hold in both sets. It can not any more. **The chain stays out of the default build, whatever set four says, and there is no third try.** Set four runs to its end and is reported.
+
+**Quiet Hours is missing here, does that explain E?** No. Without it, the same seven tasks gave −27.2% in set one, −34.8% in set two and −21.4% now.
+
+**Why E was slower this time (read from the traces, not proven by a test of its own):**
+
+1. **A recipe repeats the detours of its recording.** We take the first passed run, unedited. In the new recordings of Garden Party and Long Weekend, Mistral had right-clicked a song row, got the browser's own menu and pressed Escape. The chain did the same again in all six runs and got stuck there: the next saved step was the Escape that closes the menu, but Valen reported the menu as something in the way, so the chain paused before the very step that would have cleared it. That cost one to four Mistral turns, in one run many more (16 in total instead of 4). Garden Party saved 58% and 48% before, now 26%.
+2. **The checkout gains nothing** (+6%, −21%, +5%): scrolling in the list of states leaves it somewhere else each time, and the last steps always belong to Mistral.
+3. F18 is *not* the cause. In E, a picture was found away from its place 7 times, and the click went ahead at once in 6 of them.
+4. Seven tasks with one recipe each are few. One clumsy recording moves the total by several points. That is also why one good set would not have been proof.
+
+**Both failed runs of the chain, read:**
+
+- *Long Weekend, round 2:* the replayed right-click cost the recipe its place, and one song of the album (Harbor Lights) was skipped. Mistral noticed at the end, had its menu open and was one click from adding it when the step limit came. No wrong song.
+- *Mail to Alex, moved page, round 1:* the user changed their mind after two steps. From there on Mistral worked alone and wrote to the address in an old mail instead of the expected one. Not a mistake of the recipe.
+
+**An idea from this, not run (F20):** clean a recipe before it is used, by leaving out steps that a later step undid, or by keeping the shortest of several passed recordings. The same goes for not asking Valen before a saved key press such as Escape. Both may well help, but it would be a third try with the same tasks, so it does not touch the verdict.
