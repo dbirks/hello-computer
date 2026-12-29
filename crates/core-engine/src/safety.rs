@@ -16,6 +16,10 @@ const RISKY_WORDS: &[&str] = &[
     "place order",
     "discard",
     "erase",
+    "subscribe",
+    "unsubscribe",
+    "publish",
+    "post comment",
 ];
 
 const DESCRIPTORS: &[&str] = &[
@@ -194,6 +198,18 @@ mod tests {
         assert!(!is_risky("Remove box", &click()));
         assert!(!is_risky("Erase search", &click()));
         assert!(!is_risky("Order history link", &click()));
+    }
+
+    #[test]
+    fn signing_up_and_posting_are_gated() {
+        assert!(is_risky("Subscribe button", &click()));
+        assert!(is_risky("Unsubscribe", &click()));
+        assert!(is_risky("Publish", &click()));
+        assert!(is_risky("Post comment button", &click()));
+        // Reading a post is not posting.
+        assert!(!is_risky("First blog post", &click()));
+        assert!(!is_risky("Subscribe email field", &click()));
+        assert!(!is_risky("Subscriptions tab", &click()));
     }
 
     #[test]
