@@ -2547,3 +2547,12 @@ Sets 1 and 2 ran the first version, 3 and 4 the repaired one. Each version held 
 ### If somebody takes this up again
 
 In this order, on **new** tasks: (1) see that every recipe step that changes something outside is marked, not only by Mistral's word (the list is longer now, a button that only says "OK" still slips through); (2) clean the recipe (F20); (3) no question to Valen before a saved key press; (4) the same step limit for both sides; (5) a recording interrupted at another point than the replay.
+
+## 143. Cleaning a recipe (F20), offline: the rule, written before the count (29 December 2026)
+
+Section 142 left F20 without numbers. No new run is needed: the four sets hold 306 recipes' worth of chain runs. Two forms, each judged by itself:
+
+- **a) Leave out detours.** A detour is found by code, without knowing the task: a right-click with the Escape or dismissing click after it, a scroll directly undone by the opposite scroll, a step directly repeated on the same target. Counted is the time the chain runs spent from the step before the detour to the first step after it.
+- **b) Keep the shorter of two recordings.** Sets 1 and 2 ran the same build with different recordings, so did sets 3 and 4. For each task: the time with the recipe that has fewer steps, against the mean of both.
+
+**Rule:** a form is worth a live test on new tasks if it would have saved at least 5% of the chain's total time. Below that it is dropped. Neither can change the verdict on F11.
