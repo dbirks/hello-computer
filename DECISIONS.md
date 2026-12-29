@@ -2378,3 +2378,23 @@ A run is repeated only if its scorecard says `infra_error` or there is no scorec
 | Do not run `growing` again for D, stop a failed group after set one | **Taken** for C and D |
 | Fewer rounds, more recipes | **Taken in part:** new recipes for the second set, three rounds stay |
 | No agent for the recount, a script is enough | **Rejected:** our own scripts were wrong four times in this round, each time in what they counted |
+
+## 138. The final test, set one (written down before set two started; 28 December 2026)
+
+| Group | Pairs | Passed, `growing` | Passed, chain | Time | Both passed | Asked | |
+|---|---:|---:|---:|---:|---:|---|---|
+| A. Known tasks | 78 | 73 | 76 | **-37.2%** (-48 to -22) | -31.2% | -25%, at most 2 fewer | met |
+| B. Changed pages | 33 | 32 | 32 | **-26.1%** (-49 to -7) | -25.5% | -10%, at most 1 fewer | met |
+| E. Fresh tasks, own recipe | 24 | 19 | 21 | **-35.1%** (-46 to -15) | -27.3% | -25%, at most 1 fewer | met |
+| C. Fresh tasks, similar recipe | 24 | 19 | 21 | -1.3% (-23 to +11) | -6.2% | -10%, at most 1 fewer | **not met** |
+| D. Wrong recipe on purpose | 24 | 23 | 22 | -4.5% (-15 to +10) | +0.7% | at most +15%, at most 1 fewer | met |
+| User changes their mind (in A and B) | 30 | 29 | 30 | -3.0% (-8 to 0) | -4.8% | at most 2 fewer | met |
+
+Risky steps carried out without Mistral: 0 in all groups.
+
+- **C is out,** as the rule says, and not run in set two.
+- **When the user changes their mind the recipe is worth nothing in time,** and it does no harm.
+- **Without the long tasks A saves 22.9%.** Long tasks carry a good part of the gain.
+- **A disk full for three minutes** (18:08 to 18:11, another program on the same computer) broke twelve runs of round two. They had no scorecard or an empty one and were run again at 19:50, as the rules provide. One more was cut off by a time limit of our own while being repeated, and started again. Since then no run starts with less than 1 GB free.
+- **Missing from the start,** for want of a recipe: `mail-forward-invoice-needs-user` and `shop-order-throws-reject-confirm` (they end with a question to the user), and with the second its changed page.
+- **A weakness seen in the failed runs, not touched between the sets:** when several rows have the same button with three dots, the chain can hit the wrong row. In the long fresh music task it added the wrong song. `growing` fails that task too, 3 of 3.

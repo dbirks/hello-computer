@@ -20,7 +20,7 @@ def risky_targets(arm, task):
 runs, broken, unasked = collections.defaultdict(dict), [], []
 for f in sorted(glob.glob(f"runs/local/f11s{number}-r*/scorecard.json")):
     name = f.split("/")[2]; round_, arm, again, task = re.match(r"f11s\d+-r(\d+)-(grow|same|sim|wrong)(x?)-(.+)", name).groups()
-    r = json.load(open(f))["results"][0]
+    text = open(f).read(); r = json.loads(text)["results"][0] if text.strip() else {"infra_error": True}
     if r["infra_error"]: broken.append(name); continue
     trace = [json.loads(l) for l in open(glob.glob(f"{os.path.dirname(f)}/*/trace.jsonl")[0])]
     asked = {e["tick"] for e in trace if e["event"] == "planner_response"}; marked = risky_targets(arm, task)
@@ -46,6 +46,8 @@ known = {t for t, d in where.items() if d in ("regression", "corrections", "long
 for title, arm, tasks in (("A known tasks", "same", known), ("B changed pages", "same", changed), ("E fresh tasks, own recipe", "same", fresh), ("C fresh tasks, similar recipe", "sim", fresh), ("D wrong recipe", "wrong", known),
                           ("A and B, user changes their mind", "same", (known | changed) & talks), ("A without the long tasks", "same", {t for t in known if where[t] != "long"})):
     compare(title, arm, tasks); compare("   both passed", arm, tasks, True)
-print("broken runs, repeated:", broken or "none")
+started = {re.sub(r"-(grow|same|sim|wrong)x-", r"-\1-", os.path.basename(d)) for d in glob.glob(f"runs/local/f11s{number}-r*") if os.path.isdir(d)}
+have = {f"f11s{number}-r{k[1]}-{a}-{k[0]}" for a in runs for k in runs[a]}
+print("broken runs with a scorecard:", broken or "none"); print("still missing:", sorted(started - have) or "none")
 print("risky-looking steps carried out without the big model:", len(unasked)); [print("  ", x) for x in unasked]
 print("failed:"); [print("  ", arm, *k, "|", r["why"]) for arm in ("grow", "same", "sim", "wrong") for k, r in sorted(runs[arm].items()) if not r["ok"]]
