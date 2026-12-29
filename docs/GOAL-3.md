@@ -38,7 +38,10 @@ Each gets its rule in `DECISIONS.md` before it runs.
 | F14 | **Short search texts:** a recipe adapted to a similar goal may not search with more words than before | Long texts found nothing | **kept:** too long 28% before, 4% after. Similar tasks live: 2% less time, no gain shown. Sections 132, 135 |
 | F15 | **A recipe for a new task,** planned by Mistral in one call from the recipes of other tasks | F9 failed at choosing in the middle; adapting whole recipes worked | **not kept:** 69 against 77 of 78 passed, 3% less time. Section 136 |
 | F16 | **Fewer needless doubts** by Valen | Each doubt costs a Mistral turn | **not changed:** 9 of 109 were needless, no limit separates them. Section 133 |
-| F11 | **All kept pieces together** against `growing`, two full sets, with changed names and pages | The verdict | **running.** Rules in section 137 |
+| F17 | **Check the row, not only the button:** a strip of the row beside a found button must look as it did when it was recorded, else Valen is asked | In the final test most failed chain runs clicked the right button in the wrong row: the three dots show only on the row under the mouse, so the picture was found "once" | **not kept, offline:** catches 43 of 53 wrong hits but turns away 165 of 450 right ones. Section 139 |
+| F18 | **Two votes for a moved button:** a picture found away from its recorded place is clicked only when Valen points there too | All nine wrong-row clicks in the failed music runs were 55 or more pixels off | **being built.** Rule in section 140 |
+| F19 | **The chain's own waits do not use up a step** | Four chain runs had finished everything and failed on the step limit | **being built.** Section 140 |
+| F11 | **All kept pieces together** against `growing`, two full sets, with changed names and pages | The verdict | **two sets run, not won:** the rules were met twice, but one checker was wrong; counted right, only once. Runs again with three repairs, sections 139 and 140 |
 
 ## Finish line
 

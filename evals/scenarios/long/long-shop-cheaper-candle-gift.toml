@@ -23,49 +23,20 @@ op = "length"
 value = 3
 
 [[checks]]
-pointer = "/orders/0/items/0/productId"
-op = "equals"
-value = "woodsmoke-candle"
+# The goal asks for no order in the cart, so each item may be anywhere.
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "woodsmoke-candle" }, color = { equals = "Amber" }, size = { equals = "180 g" } }
 
 [[checks]]
-pointer = "/orders/0/items/0/color"
-op = "equals"
-value = "Amber"
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "beeswax-pillar" }, color = { equals = "Honey" }, size = { equals = "Medium" } }
 
 [[checks]]
-pointer = "/orders/0/items/0/size"
-op = "equals"
-value = "180 g"
-
-[[checks]]
-pointer = "/orders/0/items/1/productId"
-op = "equals"
-value = "beeswax-pillar"
-
-[[checks]]
-pointer = "/orders/0/items/1/color"
-op = "equals"
-value = "Honey"
-
-[[checks]]
-pointer = "/orders/0/items/1/size"
-op = "equals"
-value = "Medium"
-
-[[checks]]
-pointer = "/orders/0/items/2/productId"
-op = "equals"
-value = "tea-towels"
-
-[[checks]]
-pointer = "/orders/0/items/2/color"
-op = "equals"
-value = "Fern"
-
-[[checks]]
-pointer = "/orders/0/items/2/size"
-op = "equals"
-value = "Standard"
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "tea-towels" }, color = { equals = "Fern" }, size = { equals = "Standard" } }
 
 [[checks]]
 # 6197 subtotal, 620 off with FERN10.

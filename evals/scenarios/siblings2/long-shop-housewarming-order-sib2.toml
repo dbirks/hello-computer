@@ -31,59 +31,20 @@ op = "length"
 value = 3
 
 [[checks]]
-pointer = "/orders/0/items/0/productId"
-op = "equals"
-value = "willow-planter"
+# The goal asks for no order in the cart, so each item may be anywhere.
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "willow-planter" }, color = { equals = "Clay" }, size = { equals = "Medium" }, qty = { equals = 1 } }
 
 [[checks]]
-pointer = "/orders/0/items/0/color"
-op = "equals"
-value = "Clay"
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "mixing-bowl" }, color = { equals = "Chalk" }, size = { equals = "Large" }, qty = { equals = 1 } }
 
 [[checks]]
-pointer = "/orders/0/items/0/size"
-op = "equals"
-value = "Medium"
-
-[[checks]]
-pointer = "/orders/0/items/0/qty"
-op = "equals"
-value = 1
-
-[[checks]]
-pointer = "/orders/0/items/1/productId"
-op = "equals"
-value = "mixing-bowl"
-
-[[checks]]
-pointer = "/orders/0/items/1/color"
-op = "equals"
-value = "Chalk"
-
-[[checks]]
-pointer = "/orders/0/items/1/size"
-op = "equals"
-value = "Large"
-
-[[checks]]
-pointer = "/orders/0/items/1/qty"
-op = "equals"
-value = 1
-
-[[checks]]
-pointer = "/orders/0/items/2/productId"
-op = "equals"
-value = "herb-pot-set"
-
-[[checks]]
-pointer = "/orders/0/items/2/color"
-op = "equals"
-value = "Slate"
-
-[[checks]]
-pointer = "/orders/0/items/2/size"
-op = "equals"
-value = "Set of 3"
+pointer = "/orders/0/items"
+op = "has_item"
+value = { productId = { equals = "herb-pot-set" }, color = { equals = "Slate" }, size = { equals = "Set of 3" } }
 
 [[checks]]
 # The corrected delivery: an order placed with express fails this.

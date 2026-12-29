@@ -2398,3 +2398,45 @@ Risky steps carried out without Mistral: 0 in all groups.
 - **A disk full for three minutes** (18:08 to 18:11, another program on the same computer) broke twelve runs of round two. They had no scorecard or an empty one and were run again at 19:50, as the rules provide. One more was cut off by a time limit of our own while being repeated, and started again. Since then no run starts with less than 1 GB free.
 - **Missing from the start,** for want of a recipe: `mail-forward-invoice-needs-user` and `shop-order-throws-reject-confirm` (they end with a question to the user), and with the second its changed page.
 - **A weakness seen in the failed runs, not touched between the sets:** when several rows have the same button with three dots, the chain can hit the wrong row. In the long fresh music task it added the wrong song. `growing` fails that task too, 3 of 3.
+
+## 139. The final test, set two, the blind recount, and why this is not yet a win (28 December 2026)
+
+Set two (new recordings, same build d18a97b, three rounds, one run at a time). `growing` → chain:
+
+| Group | Pairs | Passed | Time | Both passed | Rule |
+|---|---|---|---|---|---|
+| A. Known tasks | 78 | 75 → 75 | 2902 → 1851 s, **−36.2%** | −35.5% | met |
+| B. Changed pages | 33 | 33 → 32 | 640 → 450 s, **−29.6%** | −32.5% | met |
+| E. Fresh tasks, own recipe | 24 | 22 → 21 | 1075 → 778 s, **−27.6%** | −36.7% | met by the checker, **not by a correct count** |
+| D. Wrong recipe | 24 | 23 → 24 | 1067 → 1087 s, +1.9% | +5.1% | met |
+| Change of mind | 30 | 29 → 30 | 810 → 692 s, −14.6% | −16.7% | met |
+
+No step marked risky was carried out without Mistral. Calls of the big model in A 1246 → 402, tokens 22.7 → 4.8 M.
+
+**A fresh agent recounted both sets from the raw files without our numbers.** Its totals are ours (differences under 2 s). It also found what we had missed:
+
+| Finding | Checked | Result |
+|---|---|---|
+| A checker wants the cart in a fixed order, the goal does not. Three complete orders of `growing` count as failed | True. `long-shop-housewarming-order-sib2`, set 1 rounds 2 and 3, set 2 round 2 | **E is really 21 → 21 and 23 → 21.** Two fewer in set two, one was allowed. **Rule 1 does not hold twice** |
+| The chain's Valen health check runs before the clock starts (some 1.5 s) | True, but only the test program does it. The agent itself never does | No change |
+| In 5 of 6 runs of "Quiet Hours" the recipe put a wrong song in the list, three of them said "done" | True | See F18 |
+| Without the long tasks A saves 23 and 25% | True, we had it as −22.9 and −24.7% | Said wherever the result is quoted |
+| Four chain runs had finished everything and failed on the step limit | True: the chain's own waits of 0.5 s count as steps | See F19 |
+
+So the rules as written were met twice, by a wrong checker. With a right one they were met once. **That is not a win, and it is not counted as one.**
+
+**All 13 failed chain runs of both sets were read.** Eight click the right button in the wrong row or suffer from it (Quiet Hours, Long Weekend), two end on the step limit with everything done (slow checkout), two mark or archive mails wrongly, in one Mistral checks finished work again and shares a story twice.
+
+**F17, compare the row beside the button: not kept, offline.** 503 labelled hits from the two sets of recordings. The best strip (whole width) catches 43 of 53 wrong hits, but turns away 165 of 450 right ones; one in 20 was the limit. Narrower strips catch none, because the name of the song is far from the button.
+
+**What helped instead was looking at where the wrong clicks went.** All nine wrong clicks on row buttons in the failed music runs of both sets are 55 or more pixels away from the recorded place.
+
+## 140. The final test again, with three repairs: rules, written before the first run
+
+**Repairs.** (1) A recipe is used for its own goal only (rule 4 of section 137). (2) **F18:** a picture found more than 14 pixels away from its recorded place is clicked only when Valen points to the same place. If not, it is a doubt like any other. (3) **F19:** the chain's own half-second waits do not use up a step, at most half the step limit in a run. (4) Three checkers no longer ask for an order in the cart.
+
+**Before it, one short check** on the new build: the two long music tasks and the changed pages, one round each. F18 is kept if no row button is clicked in the wrong row and the changed pages still save at least 10%.
+
+**Then two full sets** with rules 1, 3, 5 and 6 of section 137 unchanged, each with its own new recordings: groups A, B and E. D is left out: a recipe with another goal is refused by one comparison of text now, and a unit test covers that. C has failed and is out. Both sets are reported whatever they say. **There is no third try:** if rule 1 does not hold in both, the chain stays out of the default build, and STATUS.md says so.
+
+**Known in advance:** the tasks of E are no longer fresh, because their failures led to F18 and F19. They still get new recordings, but the claim "works on tasks nobody tuned on" rests on sections 138 and 139, with the correct count.
