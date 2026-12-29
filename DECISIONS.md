@@ -2478,7 +2478,7 @@ Marked-risky steps without Mistral: none. Calls to Mistral in A: 1243 → 401, t
 - *Long Weekend, round 2:* the replayed right-click cost the recipe its place, and one song of the album (Harbor Lights) was skipped. Mistral noticed at the end, had its menu open and was one click from adding it when the step limit came. No wrong song.
 - *Mail to Alex, moved page, round 1:* the user changed their mind after two steps. From there on Mistral worked alone and wrote to the address in an old mail instead of the expected one. Not a mistake of the recipe.
 
-**An idea from this, not run (F20):** clean a recipe before it is used, by leaving out steps that a later step undid, or by keeping the shortest of several passed recordings. The same goes for not asking Valen before a saved key press such as Escape. Both may well help, but it would be a third try with the same tasks, so it does not touch the verdict.
+**An idea from this (F20; counted offline later and dropped, section 143):** clean a recipe before it is used, by leaving out steps that a later step undid, or by keeping the shortest of several passed recordings. The same goes for not asking Valen before a saved key press such as Escape. Both may well help, but it would be a third try with the same tasks, so it does not touch the verdict.
 
 ## 142. The repeat, set four, the blind recount, and the end of the third round (29 December 2026)
 
@@ -2541,18 +2541,34 @@ Sets 1 and 2 ran the first version, 3 and 4 the repaired one. Each version held 
 | No third try is right: one of two on each version, and another try on the same tasks would be fitting to them | **Taken** |
 | "The 10% came from how it was built" is unproven, the old and new chain never ran side by side | **Taken in part:** said so in `STATUS.md`. But each piece was measured by itself against `growing` at the same time: surviving a doubt −30%, pictures another −20% (section 128) |
 | Quiet Hours missing in set three is an unexplained omission | **Rejected:** explained in section 140 before the set ran, and without it set one gave −27%, set two −35% |
+| The repairs cost speed on changed pages (26 and 30% before, 20 and 20% after) | **Taken** as an observation, visible in the table above. Not proven to be the repairs: the recordings were new as well |
 | Biggest risk: one recording's blind spot is repeated in every replay | **Taken,** see above |
 | First change if work goes on: decide risk by words as well as by the mark, before cleaning recordings | **Taken as the order of work.** A word list existed already and has four more entries now |
 
 ### If somebody takes this up again
 
-In this order, on **new** tasks: (1) see that every recipe step that changes something outside is marked, not only by Mistral's word (the list is longer now, a button that only says "OK" still slips through); (2) clean the recipe (F20); (3) no question to Valen before a saved key press; (4) the same step limit for both sides; (5) a recording interrupted at another point than the replay.
+In this order, on **new** tasks: (1) see that every recipe step that changes something outside is marked, not only by Mistral's word (the list is longer now, a button that only says "OK" still slips through); (2) ~~clean the recipe (F20)~~ dropped, section 143; (3) no question to Valen before a saved key press; (4) the same step limit for both sides; (5) a recording interrupted at another point than the replay.
 
 ## 143. Cleaning a recipe (F20), offline: the rule, written before the count (29 December 2026)
 
-Section 142 left F20 without numbers. No new run is needed: the four sets hold 306 recipes' worth of chain runs. Two forms, each judged by itself:
+Section 142 left F20 without numbers. No new run is needed: the four sets hold 537 chain runs with 179 recipes. (The first version of this page said 306 recipes. That was a wrong count, corrected with the result.) Two forms, each judged by itself:
 
 - **a) Leave out detours.** A detour is found by code, without knowing the task: a right-click with the Escape or dismissing click after it, a scroll directly undone by the opposite scroll, a step directly repeated on the same target. Counted is the time the chain runs spent from the step before the detour to the first step after it.
 - **b) Keep the shorter of two recordings.** Sets 1 and 2 ran the same build with different recordings, so did sets 3 and 4. For each task: the time with the recipe that has fewer steps, against the mean of both.
 
 **Rule:** a form is worth a live test on new tasks if it would have saved at least 5% of the chain's total time. Below that it is dropped. Neither can change the verdict on F11.
+
+### The count: F20 is dropped
+
+[Script](evals/offline/f20.py), 537 chain runs, 12,062 s.
+
+| Form | Would have saved | Asked for |
+|---|---:|---:|
+| a) leave out detours | **2.0%** (243 s, 57 detours met) | 5% |
+| b) the recording with fewer steps, sets 1 and 2 | **+1.1%, slower** | 5% |
+| b) the same, sets 3 and 4 | **−1.0%** | 5% |
+
+- 12 further detours could not be matched with the trace. If they cost as much as the others, a) comes to about 2.4%.
+- Fewer steps is a poor sign of a quick recipe: in half of the tasks both recordings are equally long, and in the others the shorter one is not faster on the whole.
+- Choosing the quicker recipe *afterwards* would give 11%. That is hindsight and contains the luck of three runs each. It would take test replays of every recipe.
+- **This corrects section 141.** The right-click explains a good part of two tasks (74 s in Long Weekend), not of the chain as a whole. Reading a few slow runs made a small cause look like the main one.

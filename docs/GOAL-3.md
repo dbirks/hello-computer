@@ -37,11 +37,11 @@ Each gets its rule in `DECISIONS.md` before it runs.
 | F13 | **Say which parts are open:** when the recipe is over, Mistral first writes which parts of the goal are done | After a change of mind the chain forgot open parts, 3 of 9 runs | **kept offline:** stops too early 9 of 24 before, 0 of 24 after. Live check in the next test. Section 129 |
 | F14 | **Short search texts:** a recipe adapted to a similar goal may not search with more words than before | Long texts found nothing | **kept:** too long 28% before, 4% after. Similar tasks live: 2% less time, no gain shown. Sections 132, 135 |
 | F15 | **A recipe for a new task,** planned by Mistral in one call from the recipes of other tasks | F9 failed at choosing in the middle; adapting whole recipes worked | **not kept:** 69 against 77 of 78 passed, 3% less time. Section 136 |
-| F16 | **Fewer needless doubts** by Valen | Each doubt costs a Mistral turn | **not changed:** 9 of 109 were needless, no limit separates them. Section 133 |
+| F16 | **Fewer needless doubts** by Valen | Each doubt costs a Mistral turn | **not kept,** nothing to change: 9 of 109 were needless, no limit separates them. Section 133 |
 | F17 | **Check the row, not only the button:** a strip of the row beside a found button must look as it did when it was recorded, else Valen is asked | In the final test most failed chain runs clicked the right button in the wrong row: the three dots show only on the row under the mouse, so the picture was found "once" | **not kept, offline:** catches 43 of 53 wrong hits but turns away 165 of 450 right ones. Section 139 |
 | F18 | **Two votes for a moved button:** a picture found away from its recorded place is clicked only when Valen points there too | All 13 wrong-row clicks in the music runs were 55 or more pixels off | **kept:** no wrong row in the short check, changed pages 21% faster. Section 140 |
-| F19 | **The chain's own waits do not use up a step** | Four chain runs had finished everything and failed on the step limit | **works, but favours the chain:** no finished run lost to the limit any more, but four passed runs of set four were one to three steps over the limit of the other side. Section 142 |
-| F20 | **Clean the recipe before use:** leave out steps that a later step undid, or keep the shortest of several recordings; no Valen question before a saved key press | In set three, two recipes had recorded a needless right-click and repeated it in all six runs | **not run:** it would be a third try on the same tasks, which section 140 rules out. Left for a later round with new tasks. Section 141 |
+| F19 | **The chain's own waits do not use up a step** | Four chain runs had finished everything and failed on the step limit | **kept on the branch,** but it favours the chain: no finished run lost to the limit any more, but four passed runs of set four were one to three steps over the limit of the other side. Section 142 |
+| F20 | **Clean the recipe before use:** leave out steps that a later step undid, or keep the shortest of several recordings; no Valen question before a saved key press | In set three, two recipes had recorded a needless right-click and repeated it in all six runs | **dropped, offline:** leaving out detours would save 2.0%, the shorter of two recordings −1.0 to +1.1%; 5% was asked. Section 143 |
 | F11 | **All kept pieces together** against `growing`, two full sets, with changed names and pages | The verdict | **done, not won.** First version: the rules were met twice, but one checker was wrong; counted right, only once. Repeat with three repairs: **set three fails** (own recipes save 21%, 25% asked), set four holds (−30%, −20%, −44%). Both had to, so **not a win:** the chain stays out of the default build. Sections 137 to 142 |
 
 ## Finish line
@@ -56,7 +56,7 @@ Each gets its rule in `DECISIONS.md` before it runs.
 
 ### Where it stands (29 December 2026)
 
-1. Met: F1 to F10 are decided, see the table.
+1. Met: F1 to F20 are decided, see the table.
 2. Met: F11 ran four sets, two per version. Not won.
 3. Met: the unseen tasks were not touched. No winner, so no scoring.
 4. Met: all failed chain runs were read (section 139 lists 13, sections 141 and 142 three more). Fresh agents recounted all four sets.

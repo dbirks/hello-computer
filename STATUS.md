@@ -38,7 +38,7 @@ We tested it in four full sets against the default, one run at a time. The rules
 
 - **It passed about as many tasks:** 305 of 312 known runs against 300. It needs about a third of the calls to Mistral.
 - **It is the best case:** the same wording and the same data as in the recording, and the time for recording is not counted.
-- **It repeats mistakes.** A needless click in the recording is made again every time. Worse, so is a missing question: in one set it clicked "Subscribe" without asking in all three runs, because Mistral had not marked that click while recording.
+- **It repeats mistakes.** A needless click in the recording is made again every time. That costs little, about 2% of the time. A missing question is worse: in one set it clicked "Subscribe" without asking in all three runs, because Mistral had not marked that click while recording.
 - **It cannot tell when a list has a new order** but looks the same around the button.
 
 **What was wrong in the second round,** when we measured only 10%:
@@ -49,9 +49,9 @@ We tested it in four full sets against the default, one run at a time. The rules
 
 So plain Mistral looked nearly as fast mainly because of how the chain was built and measured. Valen itself was never slow: 3 to 4% of the time. The old and the new chain never ran side by side, but each repair was measured by itself.
 
-**Also tried and dropped:** a smaller Valen (nothing to gain at 3% of the time), Qwen4 without thinking (35 of 50 targets hit, Mistral 45), tools that Mistral picks in the middle of a task, and recipes planned for new tasks (8 more failures in 78).
+**Also tried and dropped:** a smaller Valen (nothing to gain at 3% of the time), Qwen4 without thinking (35 of 50 targets hit, Mistral 45), tools that Mistral picks in the middle of a task, recipes planned for new tasks (8 more failures in 78), and cleaning up recordings (2% at most).
 
-The code is on the branch `exp/recipe-place`. The numbers are in [DECISIONS.md](DECISIONS.md), sections 116 to 142, the 20 experiments in [docs/GOAL-3.md](docs/GOAL-3.md).
+The code is on the branch `exp/recipe-place`. The numbers are in [DECISIONS.md](DECISIONS.md), sections 116 to 143, the 20 experiments in [docs/GOAL-3.md](docs/GOAL-3.md).
 
 Other designs that did not win in the second round: Mistral plans ahead and Valen checks, Valen drives a stretch alone, Qwen4 instead of Mistral, smaller pictures. All numbers are in [DECISIONS.md](DECISIONS.md), sections 24 to 115; all 71 experiments in [docs/GOAL.md](docs/GOAL.md).
 

@@ -493,3 +493,4 @@ One run per task says nothing about which is better. It did show four faults in 
 - **The fresh agent** got the same totals again and the better criticism: the chain's free waits had carried four runs past the limit that holds for the other side.
 - **Gemini** thought "20 to 40% faster" too kind, since the long tasks carry it. Both numbers are in the status page now.
 - **My own slips:** I wrote that three songs were missing in a failed run, it was one. I called the first-recording rule an oversight, and section 128 had the reason for it.
+- **One more wrong guess, caught by counting.** I had called cleaner recordings the obvious next step. Counted over 537 runs they would save 2%. The slow runs I had read were real, but they were not typical.
