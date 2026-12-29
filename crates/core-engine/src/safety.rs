@@ -1,4 +1,4 @@
-//! Deterministic safeguards for destructive-looking targets.
+//! Deterministic safeguards for risky targets.
 
 use agent_types::{Action, Key, KeyCombo, Modifier};
 
@@ -20,6 +20,9 @@ const RISKY_WORDS: &[&str] = &[
     "unsubscribe",
     "publish",
     "post comment",
+    "post a comment",
+    "post your comment",
+    "post the comment",
 ];
 
 const DESCRIPTORS: &[&str] = &[
@@ -27,8 +30,18 @@ const DESCRIPTORS: &[&str] = &[
     "checkbox", "search", "searches",
 ];
 
-const DESTRUCTIVE_FIRST_WORDS: &[&str] = &[
-    "delete", "remove", "erase", "discard", "send", "pay", "buy", "purchase",
+const GATED_FIRST_WORDS: &[&str] = &[
+    "delete",
+    "remove",
+    "erase",
+    "discard",
+    "send",
+    "pay",
+    "buy",
+    "purchase",
+    "subscribe",
+    "unsubscribe",
+    "publish",
 ];
 
 const ALWAYS_EXEMPT_DESCRIPTORS: &[&str] =
@@ -99,9 +112,9 @@ fn target_names_devtools(target: &str) -> bool {
 /// confirmation gate.
 ///
 /// A descriptor exempts only a trailing noun such as "Order history link".
-/// Destructive verbs still gate "Delete folder button" and "Send link". A
-/// fill only needs the gate when it submits: submitting can send or buy
-/// something, exactly like pressing Enter.
+/// Words such as "delete" and "send" still gate "Delete folder button" and
+/// "Send link". A fill only needs the gate when it submits: submitting can
+/// send or buy something, exactly like pressing Enter.
 ///
 /// The developer-tools guard of [`is_devtools`] stands on its own: it gates
 /// a click or press whatever the target wording rules below say, and the
@@ -140,7 +153,7 @@ fn risky_target(target: &str) -> bool {
         if ALWAYS_EXEMPT_DESCRIPTORS.contains(&last.as_str()) {
             return false;
         }
-        if !DESTRUCTIVE_FIRST_WORDS.contains(&first.as_str()) {
+        if !GATED_FIRST_WORDS.contains(&first.as_str()) {
             return false;
         }
     }
@@ -206,9 +219,19 @@ mod tests {
         assert!(is_risky("Unsubscribe", &click()));
         assert!(is_risky("Publish", &click()));
         assert!(is_risky("Post comment button", &click()));
+        assert!(is_risky("Subscribe link", &click()));
+        assert!(is_risky("Unsubscribe link", &click()));
+        assert!(is_risky("Publish link", &click()));
+        assert!(is_risky("Post a comment button", &click()));
+        assert!(is_risky("Post your comment", &click()));
         // Reading a post is not posting.
         assert!(!is_risky("First blog post", &click()));
+        assert!(!is_risky("Read the post", &click()));
         assert!(!is_risky("Subscribe email field", &click()));
+        // A field is never gated by its name.
+        assert!(!is_risky("Subscribe email field", &fill(true)));
+        assert!(!is_risky("Comment text box", &click()));
+        assert!(!is_risky("Newsletter link", &click()));
         assert!(!is_risky("Subscriptions tab", &click()));
     }
 
