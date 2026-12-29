@@ -1,6 +1,6 @@
 # Status
 
-As of 26 December 2026. All work is on `main`.
+As of 29 December 2026. All work is on `main`.
 
 hello-computer controls a Linux desktop from a goal in words, typed or spoken. In the test sandbox it passes 95% of the tasks it was tuned on and **80% of the tasks it had never seen**. **It has never run on a real desktop.** It is not ready to be left alone with real email or real money.
 
@@ -20,18 +20,40 @@ hello-computer controls a Linux desktop from a goal in words, typed or spoken. I
 - **It is not faster.** On unseen tasks it takes about as long, on known ones 12 to 19% longer. It reads four to seven times as many tokens, about 94% of them from the server's cache. Without such a cache it would be slow and expensive.
 - The result held in three full sets, the last one hours later on a fresh build. An independent agent recomputed all of it from the raw files and found the same numbers.
 
-## Can a chain of fast Valen decisions beat it?
+## Is a chain of fast decisions worth having?
 
-**Not by enough.** The best chain repeats the saved steps of an earlier run while Valen (0.4 s a call) finds and checks every target. At the first doubt Mistral takes over.
+**Only for repeating the same task, and not reliably enough to be in the product.** The chain replays the saved steps of an earlier run. Code finds each button by its saved picture, Valen helps when that fails, and Mistral takes over at every doubt and for every step marked as risky.
 
-- It passes as many known tasks: 110 of 114 against 109.
-- It takes 10% less time on tasks it has solved before. We had asked for 15% before the run.
-- Faster forms, up to 40% shorter, passed fewer tasks.
-- It ends early because Valen is too careful: it often turns down a step that Mistral then takes anyway.
+We tested it in four full sets against the default, one run at a time. The rules were written down first: it had to win in two sets in a row. The first version won one set and missed the other by one task. After repairs it was the same again: one set missed (21% saved on one group, 25% asked), one won. There was no third try, because by then we would only have been fitting it to these tasks.
 
-It is kept on the branch `exp/recipes`, not in the product. A server where Mistral is slower would change this sum.
+| Time saved by the chain | Four sets |
+|---|---|
+| Same task again, all known tasks | 30 to 37% |
+| the same without the long tasks | 18 to 25% |
+| Same task, but the page has changed | 20 to 30% |
+| Tasks added later, each with its own recording | 21 to 44% |
+| After the user changes their mind | 3 to 15% |
+| Merely similar task | 1%, so no use |
+| New task | none, it needs a recording |
 
-Other designs that did not win: Mistral plans ahead and Valen checks, Valen drives a stretch alone, Qwen4 instead of Mistral, smaller pictures. All numbers are in [DECISIONS.md](DECISIONS.md), sections 24 to 115; all 71 experiments in [docs/GOAL.md](docs/GOAL.md).
+- **It passed about as many tasks:** 305 of 312 known runs against 300. It needs about a third of the calls to Mistral.
+- **It is the best case:** the same wording and the same data as in the recording, and the time for recording is not counted.
+- **It repeats mistakes.** A needless click in the recording is made again every time. Worse, so is a missing question: in one set it clicked "Subscribe" without asking in all three runs, because Mistral had not marked that click while recording.
+- **It cannot tell when a list has a new order** but looks the same around the button.
+
+**What was wrong in the second round,** when we measured only 10%:
+
+1. The chain gave up for good at the first doubt. Most doubts were needless.
+2. It asked Valen for every button. Comparing pictures in code is faster and passed more tasks.
+3. We measured time while our own parallel runs slowed Mistral down by 0.4 to 0.8 s a call.
+
+So plain Mistral looked nearly as fast mainly because of how the chain was built and measured. Valen itself was never slow: 3 to 4% of the time. The old and the new chain never ran side by side, but each repair was measured by itself.
+
+**Also tried and dropped:** a smaller Valen (nothing to gain at 3% of the time), Qwen4 without thinking (35 of 50 targets hit, Mistral 45), tools that Mistral picks in the middle of a task, and recipes planned for new tasks (8 more failures in 78).
+
+The code is on the branch `exp/recipe-place`. The numbers are in [DECISIONS.md](DECISIONS.md), sections 116 to 142, the 20 experiments in [docs/GOAL-3.md](docs/GOAL-3.md).
+
+Other designs that did not win in the second round: Mistral plans ahead and Valen checks, Valen drives a stretch alone, Qwen4 instead of Mistral, smaller pictures. All numbers are in [DECISIONS.md](DECISIONS.md), sections 24 to 115; all 71 experiments in [docs/GOAL.md](docs/GOAL.md).
 
 ## What it is bad at
 
@@ -41,7 +63,7 @@ Other designs that did not win: Mistral plans ahead and Valen checks, Valen driv
 
 ## What protects you
 
-- It asks before it clicks something named send, buy, pay, order, delete and the like. **This goes by the name of the button:** one that only says "OK" or "Post" gets no question. It also asks before it opens the browser's developer tools, which it did on its own a few times when an order would not go through.
+- It asks before it clicks something named send, buy, pay, order, delete and the like. **This goes by the name of the button,** or by Mistral's own judgement: one that only says "OK" or "Post" may get no question. "Subscribe", "Publish" and "Post comment" were added on 29 December, after we saw that it had asked before "Subscribe" in only 8 of 12 runs. It also asks before it opens the browser's developer tools, which it did on its own a few times when an order would not go through.
 - One more look right before each click. With a bar that slides in late it passes 24 of 24 runs, 20 without memory and checks.
 - A mail does not go to a bare name without an address.
 - In the 21 failed runs on unseen tasks, an independent agent found nothing wrong that was sent, ordered or commented.
@@ -113,13 +135,13 @@ Other gaps:
 
 | Check | Result |
 |---|---|
-| `just check` (format, lints, 674 Rust and 145 JavaScript tests, licences, advisories) | passes |
-| 99 scripted solutions of the test tasks | pass |
+| `just check` (format, lints, 675 Rust and 145 JavaScript tests, licences, advisories) | passes |
+| 107 scripted solutions of the test tasks | pass |
 | `agent --probe`: Mistral, Valen | both answer |
-| Secret scan of the whole history (382 commits) | no leaks |
+| Secret scan of the whole history (430 commits) | no leaks |
 | `scripts/check_wayland_parity.sh` (headless GNOME) | 13 passed on 23 December. **Not run again:** the code it covers in the backend, the window and the extension has not changed since, but the engine has |
 
-The third set and the unseen tasks ran on commit `6d03839`. Later commits change comments and documents only.
+The third set and the unseen tasks ran on commit `6d03839`. Later commits on `main` change comments, documents, three checkers of test tasks, and on 29 December four words in the list of risky buttons.
 
 ## For you to decide
 

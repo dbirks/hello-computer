@@ -2479,3 +2479,71 @@ Marked-risky steps without Mistral: none. Calls to Mistral in A: 1243 → 401, t
 - *Mail to Alex, moved page, round 1:* the user changed their mind after two steps. From there on Mistral worked alone and wrote to the address in an old mail instead of the expected one. Not a mistake of the recipe.
 
 **An idea from this, not run (F20):** clean a recipe before it is used, by leaving out steps that a later step undid, or by keeping the shortest of several passed recordings. The same goes for not asking Valen before a saved key press such as Escape. Both may well help, but it would be a third try with the same tasks, so it does not touch the verdict.
+
+## 142. The repeat, set four, the blind recount, and the end of the third round (29 December 2026)
+
+Set four, 02:53 to 05:29, build 48f4dcb, own new recordings, no broken and no missing run. Quiet Hours has a recipe this time.
+
+| Group | Passed, `growing` → chain | Total time | Both passed | Asked for | Holds |
+|---|---|---|---|---|---|
+| A known tasks (26) | 76 → 77 of 78 | 2892 → 2027 s, −29.9% | −31.0% | −25% | yes |
+| B changed pages (11) | 33 → 33 of 33 | 589 → 473 s, −19.7% | −19.7% | −10% | yes |
+| E own recipe (8) | 22 → 24 of 24 | 1076 → 605 s, −43.8% | −34.5% | −25% | yes |
+| User changes their mind (10) | 29 → 29 of 30 | −8.7% | −6.9% | ≤2 fewer passed | yes |
+
+A without the long tasks: −19.2%. No step *marked* risky ran without Mistral.
+
+**The verdict: set three failed, set four held, so the chain is not a win and stays out of the default build.** Its code stays on the branch `exp/recipe-place` (48f4dcb). Unseen tasks were not scored: `docs/GOAL-3.md` allows that only for a winner, and without a recipe for the same goal the chain *is* `growing`.
+
+### The blind recount
+
+A fresh agent counted both sets from the raw files without our numbers. **Same passes, same times, same verdict.** What it adds, most of it against the chain:
+
+1. **The free waits (F19) favour the chain.** Four passed chain runs of set four went one to three steps over the limit that holds for `growing`. With a strict limit, B would be 33 → 31 there and fail. So set four is a pass only by the rules as written beforehand.
+2. **The change-of-mind rule tests little.** The recordings were interrupted at the same point, so nothing was left of a recipe that could have gone on wrongly.
+3. **One task carries E in set four:** without Quiet Hours it is −31.2%.
+4. **It is the best case:** same goal text, same data, recording time not counted. The range of B reaches down to 2%.
+5. The bench asks Valen for a sign of life before the clock starts, about 1.5 s a run. Only the bench does that. Counted in, no verdict changes.
+6. Two failures of `growing` were judged too hard (a link copied through the browser menu; an order placed correctly just as the steps ran out). In three passed runs, two of `growing` and one of the chain, a mail stayed in the archive that nobody had asked to archive. No verdict changes. The checkers stay as they are for this round.
+
+### A gap in the protection, in today's default as well
+
+In set four the chain clicked "Subscribe" on its own in all three newsletter runs. While recording, Mistral had not marked the click as risky; in the other three recordings it had. The word list in `safety.rs` does not contain "subscribe", "post" or "publish". So:
+
+- `growing` does not ask either when Mistral forgets the mark. **It asked in only 8 of its 12 newsletter runs.**
+- **A recipe turns "sometimes" into "every time".** That is the strongest argument against the chain that this round has found, and the rule of section 137 did not cover it.
+
+**Repaired in `main` (code and test, not part of any measured build):** "subscribe", "unsubscribe", "publish" and "post comment" are on the list now. Checked first against 86,628 recorded clicks: "subscribe" stood in 510 targets and "post comment" in some 220; every name looked at was the real button, so no needless questions are expected. Plain "post" is left out, because it also names things to read.
+
+### The one failed run of the chain, read
+
+*Three most-read stories, round 3:* after the change of mind Mistral worked alone, read one story and said it was done. `growing` made the same kind of mistake twice in the twelve runs of the four sets, the chain once.
+
+### All four sets side by side
+
+| Saved time | Set 1 | Set 2 | Set 3 | Set 4 |
+|---|---:|---:|---:|---:|
+| A known tasks | 37% | 36% | 37% | 30% |
+| A without the long tasks | 23% | 25% | 18% | 19% |
+| B changed pages | 26% | 30% | 20% | 20% |
+| E own recipe | 35% | 28% | **21%** | 44% |
+| after a change of mind | 3% | 15% | 7% | 9% |
+| similar goal | 1% | | | |
+| Rule 1 | held | one pass short (corrected count) | time in E | held |
+
+Sets 1 and 2 ran the first version, 3 and 4 the repaired one. Each version held once and failed once.
+
+### Second opinion (gemini-4-neon-high)
+
+| Gemini | We |
+|---|---|
+| "20 to 40% with no visible loss" flatters: without long tasks 18 to 25% | **Taken:** both numbers stand side by side in `STATUS.md` |
+| No third try is right: one of two on each version, and another try on the same tasks would be fitting to them | **Taken** |
+| "The 10% came from how it was built" is unproven, the old and new chain never ran side by side | **Taken in part:** said so in `STATUS.md`. But each piece was measured by itself against `growing` at the same time: surviving a doubt −30%, pictures another −20% (section 128) |
+| Quiet Hours missing in set three is an unexplained omission | **Rejected:** explained in section 140 before the set ran, and without it set one gave −27%, set two −35% |
+| Biggest risk: one recording's blind spot is repeated in every replay | **Taken,** see above |
+| First change if work goes on: decide risk by words as well as by the mark, before cleaning recordings | **Taken as the order of work.** A word list existed already and has four more entries now |
+
+### If somebody takes this up again
+
+In this order, on **new** tasks: (1) see that every recipe step that changes something outside is marked, not only by Mistral's word (the list is longer now, a button that only says "OK" still slips through); (2) clean the recipe (F20); (3) no question to Valen before a saved key press; (4) the same step limit for both sides; (5) a recording interrupted at another point than the replay.

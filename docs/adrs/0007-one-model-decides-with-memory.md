@@ -1,6 +1,6 @@
 # 7. One model decides every step, with memory, and code checks it
 
-Status: accepted, 2026-12-26
+Status: accepted, 2026-12-26. The part about recipes is replaced by [record 8](0008-replaying-saved-steps-stays-out.md).
 
 ## Context
 The plan was a chain: a small, fast model (Valen, 0.4 s) makes most decisions, and the large one (Mistral, 1.5 to 4 s) steps in only when something is off. Between 24 and 26 December this was built in several ways and measured against asking Mistral at every step.

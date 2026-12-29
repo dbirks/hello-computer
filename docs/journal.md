@@ -483,3 +483,13 @@ One run per task says nothing about which is better. It did show four faults in 
 - **Reading the failed runs paid off again.** In 8 of 13, the chain was working with the wrong row of a list: the three dots show only on the row under the mouse, so the picture is found "exactly once", in the wrong place. The obvious repair (compare the row beside the button) failed offline within ten minutes. The simple one (did the button move? then ask Valen as well) came from printing where the wrong clicks had gone.
 - **My own slip:** I wrote nine wrong clicks into the decision log, the list said 13. Corrected ten minutes later.
 - **Qwen4** lost its general name again, just after finishing the code and before running the checks. Three small leftovers, repaired by hand. Mistral took the next piece.
+
+## 29 December 2026: the third round ends without a winner (00:00 to 07:00)
+
+- **Set three missed by 3.6 points, in one group of three.** Everything else was fine. It would have been easy to find a reason to run it again. The sentence "there is no third try" had been written the evening before.
+- **Set four then won clearly,** 44% in the very group that had failed. With seven or eight tasks and one recording each, that is how much luck there is in it.
+- **The chain learns bad habits.** Mistral had right-clicked a song by mistake while recording. The chain did it again in all six runs and got stuck in the browser's own menu, one step before the Escape that would have closed it.
+- **The most useful find was a side remark of our own script:** "risky-looking steps without the big model: 3". The rule asked only about steps *marked* as risky, and it held. But Mistral had forgotten the mark on "Subscribe". Counting on, the default asks before that click in only 8 of 12 runs. Now code does it.
+- **The fresh agent** got the same totals again and the better criticism: the chain's free waits had carried four runs past the limit that holds for the other side.
+- **Gemini** thought "20 to 40% faster" too kind, since the long tasks carry it. Both numbers are in the status page now.
+- **My own slips:** I wrote that three songs were missing in a failed run, it was one. I called the first-recording rule an oversight, and section 128 had the reason for it.
