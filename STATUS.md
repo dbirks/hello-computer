@@ -51,7 +51,7 @@ So plain Mistral looked nearly as fast mainly because of how the chain was built
 
 **Also tried and dropped:** a smaller Valen (nothing to gain at 3% of the time), Qwen4 without thinking (35 of 50 targets hit, Mistral 45), tools that Mistral picks in the middle of a task, recipes planned for new tasks (8 more failures in 78), and cleaning up recordings (2 to 4%).
 
-The code is on the branch `exp/recipe-place`. The numbers are in [DECISIONS.md](DECISIONS.md), sections 116 to 143, the 20 experiments in [docs/GOAL-3.md](docs/GOAL-3.md).
+The code is on the branch `exp/recipe-place`. The numbers are in [DECISIONS.md](DECISIONS.md), sections 116 to 144, the 20 experiments in [docs/GOAL-3.md](docs/GOAL-3.md).
 
 Other designs that did not win in the second round: Mistral plans ahead and Valen checks, Valen drives a stretch alone, Qwen4 instead of Mistral, smaller pictures. All numbers are in [DECISIONS.md](DECISIONS.md), sections 24 to 115; all 71 experiments in [docs/GOAL.md](docs/GOAL.md).
 
@@ -63,7 +63,7 @@ Other designs that did not win in the second round: Mistral plans ahead and Vale
 
 ## What protects you
 
-- It asks before it clicks something named send, buy, pay, order, delete and the like. **This goes by the name of the button,** or by Mistral's own judgement: one that only says "OK", "Post" or "Sign up" may get no question. "Subscribe", "Publish" and "Post comment" were added on 29 December, after we saw that it had asked before "Subscribe" in only 8 of 12 runs. It also asks before it opens the browser's developer tools, which it did on its own a few times when an order would not go through.
+- It asks before it clicks something named send, buy, pay, order, delete and the like. **This goes by the name of the button,** or by Mistral's own judgement: one that only says "OK", "Post" or "Sign up" may get no question, and neither may a text field that sends when Enter is pressed. "Subscribe", "Publish" and "Post comment" were added on 29 December, after we saw that it had asked before "Subscribe" in only 8 of 12 runs. It also asks before it opens the browser's developer tools, which it did on its own a few times when an order would not go through.
 - One more look right before each click. With a bar that slides in late it passes 24 of 24 runs, 20 without memory and checks.
 - A mail does not go to a bare name without an address.
 - In the 21 failed runs on unseen tasks, an independent agent found nothing wrong that was sent, ordered or commented.
@@ -152,7 +152,9 @@ The third set and the unseen tasks ran on commit `6d03839`. Later commits on `ma
 
 ## Blocked
 
-Two folders of temporary files from the last test, `/dev/shm/hc-rec3` and `/dev/shm/hc-rec4` (180 MB of memory), are still on the test computer. They belong to the container's user, and the coding tool refused the removal: "Permission for this command was denied by a built-in Claude Code safety check […] Only a person may approve such a removal". They hold nothing of value and vanish at the next restart.
+**Disk space.** 1.6 GB are free, our own rule asks for 2 GB. The only large thing of ours is `runs/local`, 5.4 GB of recorded runs. Deleting old recordings was refused by the coding tool's safety check, so this waits for the owner's yes. No test is running that would need the space.
+
+**Temporary files.** Two folders of temporary files from the last test, `/dev/shm/hc-rec3` and `/dev/shm/hc-rec4` (180 MB of memory), are still on the test computer. They belong to the container's user, and the coding tool refused the removal: "Permission for this command was denied by a built-in Claude Code safety check […] Only a person may approve such a removal". They hold nothing of value and vanish at the next restart.
 
 ## The first round
 

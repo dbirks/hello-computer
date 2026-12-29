@@ -2575,3 +2575,19 @@ Section 142 left F20 without numbers. No new run is needed: the four sets hold 5
 - **This corrects section 141.** The right-click explains a good part of two tasks (74 s in Long Weekend), not of the chain as a whole. Reading a few slow runs made a small cause look like the main one.
 
 **The same worker reviewed the new risky words** (section 142) and found holes: "Subscribe link", "Unsubscribe link" and "Post a comment button" still got no question, because a name ending in "link" is let through and the phrase has to match word for word. Repaired with tests, also by Mistral. Known to be open: "Sign up", "Add comment", "Create post", and a text field that sends when Enter is pressed.
+
+## 144. Second opinion on F20 and the risky words, and a full count of the names (29 December 2026)
+
+Asked: gemini-4-neon-high.
+
+| Gemini | We |
+|---|---|
+| Dropping F20 is right; the chain stays out for reliability, not speed | **Taken** |
+| The two scripts differ by 1.7 times, so the rule was loose | **Taken:** true. It did not say whether the ordinary step stays in, nor how to match. Both readings are below 5% |
+| Cutting a step on paper ignores side effects: it could prevent later doubts, or remove a step the page needed | **Taken** as a limit of the count. Only a live test could tell, and at 2 to 4% it is not worth one |
+| "Every name looked at" is not a rate of needless questions | **Taken:** counted in full below |
+| The biggest hole is a text field that sends on Enter | **Taken** as known and open. Mistral's own mark is the only protection there |
+| A longer list is the wrong tool; keep it small and improve the model's judgement | **Taken as advice,** not built: the list stays a backstop and gets no more synonyms. Section 142 shows why the mark alone is not enough either: 8 of 12 |
+| Measure on a labelled set of risky actions, and how often people just click yes | **Open.** It belongs to a next round |
+
+**The full count** ([script](evals/offline/risk_words.py)): all 14,479 recorded runs, 121,414 clicks. The new words would add a question to 1,006 clicks in 828 runs, under 65 different names. All were read: 1,004 are the real button, one is needless ("close subscribe modal"), one is unclear ("email address field and Subscribe"). This covers our four test sites only. "Publish" and "unsubscribe" never appeared there, so nothing is known about them.
