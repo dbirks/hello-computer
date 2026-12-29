@@ -39,7 +39,6 @@ async fn interrupted_step_gives_the_turn_to_the_planner(interrupted_line: &str) 
     )]));
     let decider = ScriptedDecider::new(vec![pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe_with_fill()),
         Box::new(DirectPolicy::new(planner.clone())),

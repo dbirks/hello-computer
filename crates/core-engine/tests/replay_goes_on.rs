@@ -34,7 +34,6 @@ fn make_policy(
     let planner = Arc::new(FakeChatModel::from_json(planner_answers));
     let decider = ScriptedDecider::new(decider_answers);
     let policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe("same", steps)),
         Box::new(DirectPolicy::new(planner.clone())),
@@ -112,10 +111,7 @@ async fn a_needless_doubt_costs_one_second_look_and_no_planner_call() {
     assert_eq!(decider.requests().len(), 1);
     assert_eq!(
         escalations(&recorder),
-        vec![
-            "fit_skipped".to_string(),
-            "second_look (blocker (0.90))".to_string()
-        ]
+        vec!["second_look (blocker (0.90))".to_string()]
     );
     // The wait ran; the fresh picture says Go and the recipe acts.
     let wait_last = LastAction::new(Action::Wait { ms: 500 }, "First button", 0.0);
@@ -175,7 +171,6 @@ async fn a_real_doubt_costs_one_planner_turn_and_the_recipe_goes_on() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (target_not_visible)".to_string(),
             "pause: target_not_visible".to_string(),
         ]

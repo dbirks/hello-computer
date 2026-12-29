@@ -21,7 +21,6 @@ async fn an_invisible_step_pauses_without_checking_the_next_step() {
     )]));
     let decider = ScriptedDecider::new(vec![doubt.clone(), doubt, pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "same",
@@ -80,7 +79,6 @@ async fn a_risky_recipe_step_goes_to_the_planner() {
     ]));
     let decider = ScriptedDecider::new(Vec::new());
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe("same", vec![recipe_step("Send button", true)])),
         Box::new(DirectPolicy::new(planner.clone())),
@@ -120,7 +118,6 @@ async fn no_screen_change_pauses_then_goes_on() {
     ]));
     let decider = ScriptedDecider::new(vec![pass(), pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "same",
@@ -180,7 +177,6 @@ async fn a_user_correction_drops_replay_and_restates_the_goal() {
     ]));
     let decider = ScriptedDecider::new(Vec::new());
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe("same", vec![recipe_step("Recipe button", false)])),
         Box::new(DirectPolicy::new(planner.clone())),
@@ -202,4 +198,130 @@ async fn a_user_correction_drops_replay_and_restates_the_goal() {
         ChatPart::Text(text) => assert!(text.contains("Goal now: corrected goal")),
         other => panic!("expected prompt text, got {other:?}"),
     }
+}
+
+// The recipe is used for the same goal only: another goal drops it on the
+// first turn, and the white-space rule decides what "same" means.
+
+#[tokio::test]
+async fn a_recipe_for_another_goal_is_not_used() {
+    // The goal differs: the planner gets the first turn and every turn
+    // that follows, the decider is never asked, and the trace carries one
+    // other_goal escalation.
+    let planner = Arc::new(FakeChatModel::from_json(vec![
+        direct_answer("click", "Planner button"),
+        direct_answer("done", ""),
+    ]));
+    let decider = ScriptedDecider::new(Vec::new());
+    let mut policy = ReplayPolicy::new(
+        decider.clone(),
+        Some(recipe(
+            "old goal",
+            vec![recipe_step("Recipe button", false)],
+        )),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
+    let frame = frame(0);
+    let ledger = Ledger::new();
+    let recorder = FakeRecorder::default();
+    let first = policy
+        .next_step(context("new goal", &ledger, &frame, 0, None), &recorder)
+        .await
+        .unwrap();
+    assert_eq!(target(&first), "Planner button");
+    assert_eq!(planner.requests().len(), 1);
+    assert!(decider.requests().is_empty());
+    // The next turn also comes from the planner: the recipe is gone for
+    // good, not only for the first turn.
+    let last = last_from_step(&first, 0.2);
+    let second = policy
+        .next_step(
+            context("new goal", &ledger, &frame, 1, Some(&last)),
+            &recorder,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(second, Step::Done { .. }));
+    assert_eq!(planner.requests().len(), 2);
+    assert!(decider.requests().is_empty());
+    let escalations: Vec<(u32, String)> = recorder
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            agent_types::TraceEvent::Escalation { tick, reason } => Some((*tick, reason.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        escalations,
+        vec![(0, "other_goal".to_string())],
+        "exactly one other_goal escalation"
+    );
+}
+
+#[tokio::test]
+async fn the_same_goal_with_other_white_space_runs_the_recipe() {
+    // Only white space differs: the recipe runs, with no planner call.
+    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
+    let decider = ScriptedDecider::new(vec![pass()]);
+    let mut policy = ReplayPolicy::new(
+        decider.clone(),
+        Some(recipe(
+            " send  the\treport ",
+            vec![recipe_step("Recipe button", false)],
+        )),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
+    let frame = frame(0);
+    let ledger = Ledger::new();
+    let recorder = FakeRecorder::default();
+    let first = policy
+        .next_step(
+            context("send the report", &ledger, &frame, 0, None),
+            &recorder,
+        )
+        .await
+        .unwrap();
+    assert_eq!(target(&first), "Recipe button");
+    assert!(planner.requests().is_empty());
+    assert_eq!(decider.requests().len(), 1);
+    assert!(
+        !recorder
+            .events()
+            .iter()
+            .any(|event| matches!(event, agent_types::TraceEvent::Escalation { .. })),
+        "the same goal needs no escalation"
+    );
+}
+
+#[tokio::test]
+async fn a_risky_step_of_another_goal_recipe_never_runs() {
+    // The recipe holds a risky step, but it is for another goal: the step
+    // is never carried out and never even checked, the planner decides.
+    let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer(
+        "click",
+        "Planner button",
+    )]));
+    let decider = ScriptedDecider::new(Vec::new());
+    let mut policy = ReplayPolicy::new(
+        decider.clone(),
+        Some(recipe("old goal", vec![recipe_step("Send button", true)])),
+        Box::new(DirectPolicy::new(planner.clone())),
+    );
+    let frame = frame(0);
+    let ledger = Ledger::new();
+    let recorder = FakeRecorder::default();
+    let first = policy
+        .next_step(context("new goal", &ledger, &frame, 0, None), &recorder)
+        .await
+        .unwrap();
+    match first {
+        Step::Act { risk, target, .. } => {
+            assert!(!risk, "the risky recipe step must not run");
+            assert_eq!(target, "Planner button");
+        }
+        other => panic!("expected the planner's action, got {other:?}"),
+    }
+    assert!(decider.requests().is_empty());
+    assert_eq!(planner.requests().len(), 1);
 }

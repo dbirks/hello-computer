@@ -82,7 +82,6 @@ async fn a_step_without_a_target_pauses_for_the_planner() {
     // the recipe pauses and the planner takes the turn.
     let decider = ScriptedDecider::new(vec![pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "same",
@@ -132,7 +131,6 @@ async fn typing_at_the_cursor_pauses_for_the_planner() {
     // recipe pauses and the planner takes the turn.
     let decider = ScriptedDecider::new(vec![pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "same",
@@ -184,7 +182,6 @@ async fn a_targetless_step_as_the_next_step_is_never_asked_about() {
         let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
         let decider = ScriptedDecider::new(vec![stop(), stop()]);
         let mut policy = ReplayPolicy::new(
-            planner.clone(),
             decider.clone(),
             Some(recipe(
                 "same",

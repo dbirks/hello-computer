@@ -1,9 +1,8 @@
-//! Reuse saved steps, with a fast screen check and planner fallback.
+//! Reuse saved steps for their own goal only, with a fast screen check
+//! and planner fallback.
 
 mod check;
-mod early;
 mod executor;
-mod fast_fit;
 mod pause;
 pub mod picture;
 mod policy;

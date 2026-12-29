@@ -46,7 +46,6 @@ async fn a_refused_recipe_step_gives_the_turn_to_the_planner() {
     )]));
     let decider = ScriptedDecider::new(vec![pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "same",
@@ -89,7 +88,6 @@ async fn a_look_again_skip_keeps_the_step_and_tries_it_again() {
     let planner = Arc::new(FakeChatModel::from_json(Vec::new()));
     let decider = ScriptedDecider::new(vec![pass(), pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "same",
@@ -332,13 +330,11 @@ async fn a_default_refusal_is_reported_as_a_step_that_did_not_run() {
 
 #[tokio::test]
 async fn a_refused_recipe_step_ends_the_recipe_without_waking_the_inner_policy() {
-    let planner = Arc::new(FakeChatModel::from_json(Vec::new()));
     let decider = ScriptedDecider::new(vec![pass()]);
     let inner = RefusalCounter::new(vec![Ok(done())]);
     let refused = inner.refused.clone();
     let not_run = inner.not_run.clone();
     let mut policy = ReplayPolicy::new(
-        planner,
         decider.clone(),
         Some(recipe(
             "same",

@@ -252,6 +252,15 @@ impl Recipe {
         }
         Ok(())
     }
+
+    /// Whether this recipe is for `goal`. Goals count as the same after
+    /// trimming and collapsing white space. A recipe for another goal is
+    /// never used: the planner does every step.
+    #[must_use]
+    pub fn is_for(&self, goal: &str) -> bool {
+        let collapse = |goal: &str| goal.split_whitespace().collect::<Vec<_>>().join(" ");
+        collapse(&self.goal) == collapse(goal)
+    }
 }
 
 /// Writes `bytes` to `path`, refusing a file that already exists and, on
@@ -652,6 +661,17 @@ mod tests {
             "Reply body",
         );
         assert!(!typed.deterministic_risky());
+    }
+
+    #[test]
+    fn goals_match_when_only_white_space_differs() {
+        let recipe = Recipe {
+            goal: " send  the\treport ".into(),
+            steps: vec![],
+        };
+        assert!(recipe.is_for("send the report"));
+        assert!(recipe.is_for(" send the report "));
+        assert!(!recipe.is_for("send the reports"));
     }
 
     #[test]

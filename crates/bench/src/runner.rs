@@ -366,12 +366,7 @@ fn build_policy_for_scenario(
             // by the one function the growing policy itself uses, so every
             // growing option applies to it.
             let partner: Box<dyn Policy> = Box::new(growing_policy(planner, config)?);
-            Ok(Box::new(ReplayPolicy::new(
-                Arc::clone(planner),
-                decider,
-                recipe,
-                partner,
-            )))
+            Ok(Box::new(ReplayPolicy::new(decider, recipe, partner)))
         }
     }
 }

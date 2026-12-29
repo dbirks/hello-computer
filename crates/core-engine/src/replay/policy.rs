@@ -2,13 +2,12 @@
 
 use std::{fmt, sync::Arc};
 
-use agent_types::{ChatModel, Decider, ModelError, Recorder};
+use agent_types::{Decider, ModelError, Recorder};
 use image::RgbImage;
-use tokio::task::JoinHandle;
 
 use crate::policy::{Policy, Step, StepContext};
 
-use super::{early, executor, pause::Pause, recipe::Recipe};
+use super::{executor, pause::Pause, recipe::Recipe};
 
 pub(crate) struct ReplayState {
     pub recipe: Recipe,
@@ -18,7 +17,10 @@ pub(crate) struct ReplayState {
     /// policy can go back when the engine tells it the step did not run.
     /// A normal next turn forgets it: the step was carried out.
     pub last_advance_from: Option<usize>,
-    pub fit_attempted: bool,
+    /// Whether the first turn already checked that the recipe is for the
+    /// goal. The recipe runs for its own goal only; a recipe for another
+    /// goal is dropped on the first turn, before any step runs.
+    pub checked_goal: bool,
     /// Whether the step at `next` already had its one second look. The
     /// recipe gives a step that doubts at most one second look, then the
     /// planner takes the turn.
@@ -33,7 +35,6 @@ pub(crate) struct ReplayState {
 }
 
 pub struct ReplayPolicy {
-    pub(crate) planner: Arc<dyn ChatModel>,
     pub(crate) decider: Arc<dyn Decider>,
     /// The policy that answers whenever the recipe does not: the planner
     /// questions mid-recipe, the final decision after the recipe ran out,
@@ -45,8 +46,6 @@ pub struct ReplayPolicy {
     /// User updates already handled by the replay policy. The inner policy
     /// keeps its own copy for goal restatement after the recipe is dropped.
     pub(crate) updates: Vec<String>,
-    /// The spawned fitting call of the fast start, while it runs.
-    pub(crate) fit_task: Option<JoinHandle<Result<early::FitOutcome, ModelError>>>,
     /// Whether the step the engine got last came from the inner policy.
     /// The engine reports a step that did not run through
     /// [`Policy::action_not_run`]; that report must reach the inner policy
@@ -64,7 +63,6 @@ pub struct ReplayPolicy {
 impl ReplayPolicy {
     #[must_use]
     pub fn new(
-        planner: Arc<dyn ChatModel>,
         decider: Arc<dyn Decider>,
         recipe: Option<Recipe>,
         planner_policy: Box<dyn Policy>,
@@ -73,28 +71,19 @@ impl ReplayPolicy {
             recipe,
             next: 0,
             last_advance_from: None,
-            fit_attempted: false,
+            checked_goal: false,
             second_look: false,
             decider_errors: 0,
             pause: None,
         });
         Self {
             planner_policy,
-            planner,
             decider,
             state,
             updates: Vec::new(),
-            fit_task: None,
             last_step_from_inner: false,
             handover_before: None,
             last_step_from_recipe: false,
-        }
-    }
-
-    /// Stops the running fitting call, for example after a user correction.
-    pub(crate) fn abort_fit(&mut self) {
-        if let Some(task) = self.fit_task.take() {
-            task.abort();
         }
     }
 
@@ -111,19 +100,10 @@ impl ReplayPolicy {
     }
 }
 
-impl Drop for ReplayPolicy {
-    fn drop(&mut self) {
-        // The fitting call owns a planner clone; without this it would keep
-        // running after the policy is gone.
-        self.abort_fit();
-    }
-}
-
 impl fmt::Debug for ReplayPolicy {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("ReplayPolicy")
-            .field("planner", &self.planner.name())
             .field("decider", &self.decider.name())
             .field(
                 "remaining_steps",

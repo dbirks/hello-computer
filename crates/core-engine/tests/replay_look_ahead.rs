@@ -26,7 +26,6 @@ fn look_policy(
     // The partner the recipe mechanisms are pinned with: the plain policy
     // these tests ran with before the options became the one form.
     let policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe),
         Box::new(DirectPolicy::new(planner.clone())),
@@ -130,7 +129,6 @@ async fn one_short_of_the_place_limit_goes_to_the_planner() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (low_location_confidence (0.35))".to_string(),
             "pause: low_location_confidence (0.35)".to_string()
         ]
@@ -163,7 +161,6 @@ async fn a_typed_step_in_between_goes_to_the_planner() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (target_not_visible)".to_string(),
             "pause: target_not_visible".to_string()
         ]
@@ -195,7 +192,6 @@ async fn a_risky_step_in_between_goes_to_the_planner() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (target_not_visible)".to_string(),
             "pause: target_not_visible".to_string()
         ]
@@ -228,7 +224,6 @@ async fn a_dangerous_fill_in_between_goes_to_the_planner() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (target_not_visible)".to_string(),
             "pause: target_not_visible".to_string()
         ]
@@ -255,7 +250,6 @@ async fn no_candidate_goes_to_the_planner_with_todays_reason() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (target_not_visible)".to_string(),
             "pause: target_not_visible".to_string()
         ]

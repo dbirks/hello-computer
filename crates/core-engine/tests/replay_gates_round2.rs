@@ -23,7 +23,6 @@ fn make_policy(
     let planner = Arc::new(FakeChatModel::from_json(planner_answers));
     let decider = ScriptedDecider::new(decider_answers);
     let policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe),
         Box::new(DirectPolicy::new(planner.clone())),

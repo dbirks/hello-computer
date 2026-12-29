@@ -1,7 +1,9 @@
-//! The replay state machine: fit, check, act, and the pause when the
-//! recipe doubts. The recipe is a head start: a doubt gives the planner one
-//! turn, and the recipe goes on at the paused step, or right after the
-//! saved step the planner really did.
+//! The replay state machine: the goal check, the step checks, act, and
+//! the pause when the recipe doubts. The recipe runs for its own goal
+//! only: a recipe for another goal is dropped before any step runs, and
+//! the planner does every step. A recipe is a head start: a doubt gives
+//! the planner one turn, and the recipe goes on at the paused step, or
+//! right after the saved step the planner really did.
 
 use std::sync::Arc;
 
@@ -14,7 +16,7 @@ use crate::{
 };
 
 use super::{
-    check, early,
+    check,
     policy::{ReplayPolicy, ReplayState},
 };
 
@@ -61,42 +63,37 @@ pub(crate) async fn next_step(
     run_recipe_step(policy, ctx, recorder).await
 }
 
-/// The normal recipe turn: fit, the unchanged check, the step checks, and
-/// the decider. A doubt here becomes a second look or a pause, never an
-/// end on its own.
+/// The normal recipe turn: the goal check, the unchanged check, the step
+/// checks, and the decider. A doubt here becomes a second look or a
+/// pause, never an end on its own.
 pub(super) async fn run_recipe_step(
     policy: &mut ReplayPolicy,
     ctx: StepContext<'_>,
     recorder: &dyn Recorder,
 ) -> Result<Step, ModelError> {
+    // The first turn only: the recipe is used for its own goal only. A
+    // recipe for another goal is dropped before any step runs, with no
+    // handover (no step was done), and the planner takes this turn and
+    // every turn that follows.
     if policy
         .state
         .as_ref()
-        .is_some_and(|state| !state.fit_attempted)
+        .is_some_and(|state| !state.checked_goal)
     {
         let recipe = policy.state.as_ref().map(|state| state.recipe.clone());
         let Some(recipe) = recipe else {
             return inner_step(policy, ctx, recorder).await;
         };
         if let Some(state) = policy.state.as_mut() {
-            state.fit_attempted = true;
+            state.checked_goal = true;
         }
-        // The fitting call runs on its own; neutral leading steps may run
-        // while it is in flight.
-        early::start(policy, &recipe, &ctx, recorder);
-    }
-    // While the fast fitting call runs, up to two neutral leading steps may
-    // already run; anything else waits for the answer before going on.
-    if policy.fit_task.is_some() {
-        match early::settle(policy, &ctx, recorder).await {
-            early::Waiting::Step(step) => {
-                mark_recipe_step(policy, &ctx);
-                return Ok(step);
-            }
-            early::Waiting::Continue => {}
-            early::Waiting::Drop(reason) => {
-                return end_recipe(policy, ctx, recorder, reason).await;
-            }
+        if !recipe.is_for(ctx.goal) {
+            recorder.record(&TraceEvent::Escalation {
+                tick: ctx.tick,
+                reason: "other_goal".into(),
+            });
+            policy.state = None;
+            return inner_step(policy, ctx, recorder).await;
         }
     }
     if policy
@@ -239,7 +236,6 @@ pub(super) async fn end_recipe(
         tick: ctx.tick,
         reason: reason.into(),
     });
-    policy.abort_fit();
     hand_over(policy, true);
     policy.state = None;
     inner_step(policy, ctx, recorder).await

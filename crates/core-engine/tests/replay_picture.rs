@@ -77,7 +77,6 @@ fn policy_with(
     decider: Arc<ScriptedDecider>,
 ) -> ReplayPolicy {
     ReplayPolicy::new(
-        planner.clone(),
         decider,
         Some(recipe("same goal", vec![saved])),
         Box::new(DirectPolicy::new(planner)),

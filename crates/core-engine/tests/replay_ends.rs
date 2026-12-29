@@ -41,7 +41,6 @@ fn direct_policy(
     let planner = Arc::new(FakeChatModel::from_json(planner_answers));
     let decider = ScriptedDecider::new(decider_answers);
     let policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe("same", steps)),
         Box::new(DirectPolicy::new(planner.clone())),
@@ -454,7 +453,6 @@ async fn a_quiet_click_that_changes_nothing_goes_on() {
     let decider = ScriptedDecider::new(vec![pass(), pass()]);
     let first = recipe_step("First button", false).with_quiet(true);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "same",
@@ -509,7 +507,6 @@ async fn a_normal_click_that_changes_nothing_pauses_with_a_handover() {
     ]));
     let decider = ScriptedDecider::new(vec![pass(), pass()]);
     let mut policy = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe("same", clicks(&["First button", "Second button"]))),
         Box::new(GrowingPolicy::new(planner.clone(), 8)),

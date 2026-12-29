@@ -75,7 +75,6 @@ fn replay_with_growing(
     max_images: usize,
 ) -> ReplayPolicy {
     ReplayPolicy::new(
-        Arc::clone(&planner) as Arc<dyn ChatModel>,
         decider,
         recipe,
         Box::new(GrowingPolicy::new(

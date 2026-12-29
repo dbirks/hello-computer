@@ -546,7 +546,6 @@ async fn a_doubted_recipe_pauses_and_the_planner_click_runs_after_the_skip() {
     ]));
     let decider = ScriptedDecider::new(vec![stop(), stop()]);
     let replay = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "test goal",
@@ -702,7 +701,6 @@ async fn replay_reasks_the_step_the_engine_skipped() {
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
     let decider = ScriptedDecider::new(vec![pass(), pass(), pass()]);
     let replay = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "test goal",
@@ -769,7 +767,6 @@ async fn replay_runs_both_steps_when_look_again_is_off() {
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
     let decider = ScriptedDecider::new(vec![pass(), pass()]);
     let replay = ReplayPolicy::new(
-        planner.clone(),
         decider.clone(),
         Some(recipe(
             "test goal",

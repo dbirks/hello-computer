@@ -32,9 +32,10 @@ pub async fn run(
     // about the desktop: a config that cannot run (split with no decider,
     // an unusable [planner], or a --recipe that is missing, broken or has
     // no decision model) must fail with one clear sentence, before the
-    // portal dialog opens or the mouse moves.
+    // portal dialog opens or the mouse moves. A --recipe for another goal
+    // is not a failure: one line says so and the run goes on without it.
     let policy = match recipe {
-        Some(path) => recipe_policy(config, path)?,
+        Some(path) => recipe_policy(config, goal, path)?,
         None => build_policy(config)?,
     };
     warn_about_real_desktop();
@@ -154,10 +155,11 @@ pub(crate) fn build_policy(config: &Config) -> Result<Box<dyn Policy>> {
 /// The replay policy `agent run --recipe` uses: the recipe from the file,
 /// the decision model the config names, and a growing partner built by the
 /// one function the growing policy itself uses, so every growing option
-/// applies to it. Fails with one clear sentence when the file is missing or
-/// broken, or when the config names no decision model; it runs before the
-/// desktop is touched.
-pub(crate) fn recipe_policy(config: &Config, path: &Path) -> Result<Box<dyn Policy>> {
+/// applies to it. A recipe for another goal is not used: one line says so
+/// and the run goes on without it, the planner doing every step. Fails
+/// with one clear sentence when the file is missing or broken, or when the
+/// config names no decision model; it runs before the desktop is touched.
+pub(crate) fn recipe_policy(config: &Config, goal: &str, path: &Path) -> Result<Box<dyn Policy>> {
     let text = fs::read_to_string(path).map_err(|error| {
         anyhow!(
             "could not read the recipe {}: {error}. Build one with `agent recipe RUN_DIR`, then pass it with --recipe.",
@@ -170,6 +172,12 @@ pub(crate) fn recipe_policy(config: &Config, path: &Path) -> Result<Box<dyn Poli
             path.display()
         )
     })?;
+    // The recipe is used for its own goal only: for another goal the run
+    // goes on without it, and the planner does every step.
+    let used = recipe.is_for(goal);
+    if !used {
+        eprintln!("{}", other_goal_notice(&recipe.goal));
+    }
     let planner: Arc<dyn ChatModel> = Arc::new(ChatClient::new(&config.planner).map_err(
         |error| {
             anyhow!(
@@ -191,11 +199,17 @@ pub(crate) fn recipe_policy(config: &Config, path: &Path) -> Result<Box<dyn Poli
     })?;
     let partner: Box<dyn Policy> = Box::new(growing_policy(Arc::clone(&planner), config)?);
     Ok(Box::new(ReplayPolicy::new(
-        Arc::clone(&planner),
         decider,
-        Some(recipe),
+        used.then_some(recipe),
         partner,
     )))
+}
+
+/// The one line `agent run` prints on stderr when `--recipe FILE` holds a
+/// recipe for another goal: the recipe is not used, and the planner does
+/// every step.
+fn other_goal_notice(recipe_goal: &str) -> String {
+    format!("The recipe is for another goal (\"{recipe_goal}\"), so it is not used.")
 }
 
 /// The growing policy one run uses: the aim check optional, every growing
@@ -411,8 +425,8 @@ mod tests {
 
     /// The error `recipe_policy` ends with for a config and file that
     /// cannot build a policy; panics when one builds anyway.
-    fn recipe_error(config: &Config, path: &Path) -> anyhow::Error {
-        match recipe_policy(config, path) {
+    fn recipe_error(config: &Config, goal: &str, path: &Path) -> anyhow::Error {
+        match recipe_policy(config, goal, path) {
             Ok(_) => panic!("the policy must not build here"),
             Err(error) => error,
         }
@@ -424,7 +438,7 @@ mod tests {
         let config = Config::default();
         // A missing file ends with one sentence that names --recipe.
         let missing = dir.path().join("gone.json");
-        let error = recipe_error(&config, &missing);
+        let error = recipe_error(&config, "repeat the task", &missing);
         assert!(
             error.to_string().contains("--recipe"),
             "the missing-file sentence must name --recipe: {error}"
@@ -432,7 +446,7 @@ mod tests {
         // A broken file ends the same way.
         let broken = dir.path().join("broken.json");
         fs::write(&broken, "not a recipe").unwrap();
-        let error = recipe_error(&config, &broken);
+        let error = recipe_error(&config, "repeat the task", &broken);
         assert!(
             error.to_string().contains("not a valid recipe file"),
             "the broken-file sentence must say so: {error}"
@@ -441,7 +455,7 @@ mod tests {
         // that names the setting to fix.
         let good = dir.path().join("good.json");
         write_recipe(&good);
-        let error = recipe_error(&config, &good);
+        let error = recipe_error(&config, "repeat the task", &good);
         assert!(
             error.to_string().contains("decision model"),
             "the no-decider sentence must name it: {error}"
@@ -459,8 +473,29 @@ mod tests {
         // own policy says. Its turns the recipe does not answer go to a
         // growing partner, built with the config's growing options.
         config.engine.policy = EnginePolicy::Growing;
-        let built = recipe_policy(&config, &good).unwrap();
+        let built = recipe_policy(&config, "repeat the task", &good).unwrap();
         assert_eq!(built.name(), "replay");
+    }
+
+    #[test]
+    fn a_recipe_for_another_goal_still_builds_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = dir.path().join("good.json");
+        write_recipe(&good);
+        let mut config = Config::default();
+        config.decider.kind = DeciderKind::Chat;
+        // The goal differs from the recipe's: the run goes on without the
+        // recipe, and the planner does every step.
+        let built = recipe_policy(&config, "another goal", &good).unwrap();
+        assert_eq!(built.name(), "replay");
+    }
+
+    #[test]
+    fn the_other_goal_notice_names_the_recipe_goal() {
+        assert_eq!(
+            other_goal_notice("send the report"),
+            "The recipe is for another goal (\"send the report\"), so it is not used."
+        );
     }
 
     #[test]

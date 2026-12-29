@@ -81,7 +81,6 @@ fn escalations(recorder: &FakeRecorder) -> Vec<String> {
 fn one_click_policy(decider: Arc<ScriptedDecider>) -> ReplayPolicy {
     let planner = Arc::new(FakeChatModel::from_json(vec![direct_answer("done", "")]));
     ReplayPolicy::new(
-        planner.clone(),
         decider,
         Some(recipe("same", vec![recipe_step("One", false)])),
         Box::new(DirectPolicy::new(planner)),
@@ -121,7 +120,6 @@ async fn a_decider_error_is_logged() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (decider_error)".to_string(),
             "decider_error".to_string()
         ]
@@ -162,7 +160,6 @@ async fn a_bad_decider_answer_is_logged() {
     assert_eq!(
         escalations(&recorder),
         vec![
-            "fit_skipped".to_string(),
             "second_look (decider_error)".to_string(),
             "decider_error".to_string()
         ]

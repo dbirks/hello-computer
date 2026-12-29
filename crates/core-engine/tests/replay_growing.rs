@@ -146,7 +146,6 @@ async fn on_the_handover_keeps_the_conversation_across_the_recipe() {
     ]));
     let decider = ScriptedDecider::new(vec![pass(), covered(), covered()]);
     let mut policy = ReplayPolicy::new(
-        Arc::clone(&planner) as Arc<dyn ChatModel>,
         decider,
         Some(recipe(
             "same",
@@ -237,7 +236,6 @@ async fn a_user_correction_starts_the_inner_policy_afresh() {
     ]));
     let decider = ScriptedDecider::new(Vec::new());
     let mut policy = ReplayPolicy::new(
-        Arc::clone(&planner) as Arc<dyn ChatModel>,
         decider,
         Some(recipe("same", vec![recipe_step("Recipe button", false)])),
         Box::new(GrowingPolicy::new(
@@ -270,7 +268,6 @@ async fn a_skipped_step_from_the_inner_policy_reaches_it() {
     // A recipe step the engine skipped: the report goes to the recipe only.
     let (inner, not_run, _) = CountingInner::new();
     let mut policy = ReplayPolicy::new(
-        Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![pass(), pass()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
         Box::new(inner),
@@ -299,7 +296,6 @@ async fn a_skipped_step_of_the_inner_policy_while_the_recipe_runs_reaches_it() {
     // reaches the inner policy, which proposed it.
     let (inner, not_run, _) = CountingInner::new();
     let mut policy = ReplayPolicy::new(
-        Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![covered(), covered()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
         Box::new(inner),
@@ -327,7 +323,6 @@ async fn a_skipped_step_after_the_recipe_was_dropped_reaches_the_inner_policy() 
     // a skip still reaches it.
     let (inner, not_run, _) = CountingInner::new();
     let mut policy = ReplayPolicy::new(
-        Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![pass()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
         Box::new(inner),
@@ -354,12 +349,7 @@ async fn the_inner_policy_hears_the_system_prompt_and_the_compaction() {
     // Everything the engine asks of the outer policy that depends on the
     // inner one is passed on.
     let (inner, _, summaries) = CountingInner::new();
-    let mut policy = ReplayPolicy::new(
-        Arc::new(FakeChatModel::new(Vec::new())) as Arc<dyn ChatModel>,
-        ScriptedDecider::new(Vec::new()),
-        None,
-        Box::new(inner),
-    );
+    let mut policy = ReplayPolicy::new(ScriptedDecider::new(Vec::new()), None, Box::new(inner));
     assert_eq!(policy.system_prompt(), "inner prompt");
     let summary = policy.summarize(&["a line".to_owned()]).await.unwrap();
     assert_eq!(summary, "summary");
@@ -383,7 +373,6 @@ async fn after_the_ledger_was_compacted_the_inner_policy_starts_afresh() {
         json_response(direct_answer("done", "")),
     ]));
     let mut policy = ReplayPolicy::new(
-        Arc::clone(&planner) as Arc<dyn ChatModel>,
         ScriptedDecider::new(vec![pass()]),
         Some(recipe("same", vec![recipe_step("Step one", false)])),
         Box::new(GrowingPolicy::new(
