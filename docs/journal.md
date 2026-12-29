@@ -471,3 +471,15 @@ One run per task says nothing about which is better. It did show four faults in 
 - **Gemini** looked at the rules of the final test before the first run. Its best point: the deciding rule rested only on tasks we had tuned on. The eight fresh tasks now also run with their own recipes, and the chain has to win there too.
 - **Qwen4** wrote the eight fresh tasks with their checks, all usable. It went away for a while in the middle of the work under its general name, and the job went on by itself when it was back.
 - **Disk:** still 2 GB free on a 121 GB disk, the whole day at the edge. Recordings for the final test keep their screenshots in memory for that reason.
+
+## 28 December 2026, evening: a win that was not one (16:30 to midnight)
+
+- **The disk ran full in the middle of the first set.** Another program filled the last 2 GB for three minutes, twelve runs were lost and repeated by the rule written before. The test script now waits when less than 1 GB is free.
+- **Two full sets, 612 counted runs, one at a time, both with good numbers.** Known tasks 37 and 36% faster, changed pages 26 and 30%, fresh tasks 35 and 28%. By the letter of the rules the chain had won twice.
+- **Then the fresh agent counted again** and got the same totals, and a reason to doubt them. One checker wanted the shopping cart in a fixed order. Three complete orders of plain Mistral had been counted as failed. Counted right, the chain is one pass short in the second set.
+- **The same mistake had been found once before,** in round two, for the mails of another task. We repaired that one task and did not look for others. Three more checkers had it.
+- **The rule stays as it was, so it is not a win.** The test runs again with the repairs, and the plan says beforehand that there is no third try.
+- **Similar goals are out for good.** The adapting call was often right and saved nothing. Its code is gone, some 1,400 lines.
+- **Reading the failed runs paid off again.** In 8 of 13, the chain was working with the wrong row of a list: the three dots show only on the row under the mouse, so the picture is found "exactly once", in the wrong place. The obvious repair (compare the row beside the button) failed offline within ten minutes. The simple one (did the button move? then ask Valen as well) came from printing where the wrong clicks had gone.
+- **My own slip:** I wrote nine wrong clicks into the decision log, the list said 13. Corrected ten minutes later.
+- **Qwen4** lost its general name again, just after finishing the code and before running the checks. Three small leftovers, repaired by hand. Mistral took the next piece.
