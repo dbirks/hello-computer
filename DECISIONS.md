@@ -2429,7 +2429,7 @@ So the rules as written were met twice, by a wrong checker. With a right one the
 
 **F17, compare the row beside the button: not kept, offline.** 503 labelled hits from the two sets of recordings. The best strip (whole width) catches 43 of 53 wrong hits, but turns away 165 of 450 right ones; one in 20 was the limit. Narrower strips catch none, because the name of the song is far from the button.
 
-**What helped instead was looking at where the wrong clicks went.** All nine wrong clicks on row buttons in the failed music runs of both sets are 55 or more pixels away from the recorded place.
+**What helped instead was looking at where the wrong clicks went.** All 13 wrong clicks on row buttons in the music runs of both sets (ten in Quiet Hours, three in Long Weekend) are 55 or more pixels away from the recorded place.
 
 ## 140. The final test again, with three repairs: rules, written before the first run
 
