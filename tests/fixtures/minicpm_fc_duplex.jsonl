@@ -1,0 +1,10 @@
+{"type":"fixture.metadata","synthetic":true,"description":"synthetic: true; deterministic OpenBMB FC-duplex wire fixture, no captured user data"}
+{"type":"session.init","payload":{"fc_duplex":true,"generate_audio":false,"system":{"segments":[{"kind":"text","text":"Synthetic test companion"}]},"tools":[]}}
+{"type":"session.ready","session_id":"synthetic_session"}
+{"type":"input.append","input":{"input_id":"unit_000000","audio_base64":"AAAAAA==","video_frames":["AAEC"]}}
+{"type":"response.unit.started","input_id":"unit_000000"}
+{"type":"response.spoken.delta","delta":"I will click Save."}
+{"type":"response.tool_call.done","tool_call_id":"call_synthetic_1","name":"act","arguments":{"target":"Save","action":"click"}}
+{"type":"input.tool_result","tool_call_id":"call_synthetic_1","content":"{\"ok\":true}"}
+{"type":"response.unit.committed","input_id":"unit_000000"}
+{"type":"session.close"}
