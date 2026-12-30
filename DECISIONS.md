@@ -77,3 +77,20 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 | Use `MissedTickBehavior::Skip` on 1-second frame ticker + trailing silence padding after WAV replay EOF | Taken | Prevents stale frame bursts after stalls and ensures server-side VAD detects end-of-speech cleanly. |
 | Gate M3 model evals on 3 consecutive 100% scripted AT-SPI solvability runs covering DOM controls, small targets, decoy unfocused window, `SafetyGate` deny, and `<canvas>` `CanvasDetected` | Taken | Baked into M3 `eval/smoke_solve.py` requirements. |
 | Run 10-minute live `/v1/realtime` probe on M2 Day 1 | Deferred (blocked) | No live MiniCPM-o 5.5 `/v1/realtime` endpoint is configured yet; `--probe-endpoint` is built and verified against an in-process mock WS server, ready to run against a live server as soon as one is provided. |
+
+---
+
+## 4. Milestone 2 completion & Gemini Neon step-back review (2026-12-30)
+
+**Summary:** Completed the headless MiniCPM-o 5.5 FC-duplex WebSocket client, dialect adapter, and WAV/cpal audio I/O:
+- `src/minicpm/protocol.rs` + `tests/fixtures/minicpm_fc_duplex.jsonl` (`mistral-5-nano-95b-a7b`): `OpenbmbFcDuplex` + `OpenaiCompat` wire adapter, exact 5-tool schema builder, PCM f32 LE base64 codecs, `sanitize_for_wire_sample` redaction, 10 unit tests.
+- `src/capture/audio.rs` (`mistral-5-nano-95b-a7b`): `WavAudioSource` (replays real `eval/audio_fixtures/*.wav` with 2.0 s trailing silence + mute support), `PcmRingBuffer` (24 kHz ring buffer with instant `flush()`), linear resampler, plus `#[cfg(feature = "audio")]` `LiveAudioInput`/`LiveAudioOutput` on dedicated `std::thread`s, 3 unit tests.
+- `src/minicpm/client.rs` (`mistral-5-nano-95b-a7b`): `DuplexClient` with `MissedTickBehavior::Skip` 1-second `input.append` ticker, concurrent `tokio::spawn` tool execution, exact-once `in_flight` `tool_call_id` settlement on `KillSwitch` BEFORE `input.standalone_event`, `BargeIn` audio flush without cancelling mid-action tools, exponential backoff reconnect, and `probe_endpoint(--save-wire-sample)`. 5 mock WS server tests prove 5 consecutive ticks never stall during a 3.5x slow tool call.
+- Verification: `just check` green (68 Rust tests + 138 JS mock tests) and `cargo test --no-default-features --locked` green. Live endpoint remains unconfigured; wire dialect and trailing-silence VAD heuristic remain unverified against a live MiniCPM-o 5.5 server.
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Export `GTK_A11Y=atspi`, `GDK_BACKEND=x11`, `GSK_RENDERER=cairo`, `LIBGL_ALWAYS_SOFTWARE=1` in M3 Docker, run everything under one `dbus-run-session`, explicitly set `org.a11y.Status` `IsEnabled=true` + `ScreenReaderEnabled=true`, ship minimal Openbox `rc.xml`, and run container with `--shm-size=1g` | Taken | Eliminates the top 3 Docker/Xvfb/GTK4/Chrome AT-SPI flakiness sources before building `eval/Dockerfile`. |
+| Verify M4 E2E offline via a strict-protocol scripted mock MiniCPM WS server driving the **unmodified** `hello-computer` binary + real `computer-use-linux mcp` + real Chrome/GTK4 apps in Docker (including reactive tool calls, SafetyGate block, and KillSwitch abort) | Taken | Proves the entire production stack end-to-end without faking live model scores. |
+| Separate mock-WS provenance (`eval/history.mock.jsonl`, `backend: "mock_ws"`, `harness_only: true`) from live `eval/history.jsonl` and separate sections in `STATUS.md` | Taken | Guarantees mock harness verification can never pollute or be confused with real MiniCPM-o 5.5 benchmark scores. |
