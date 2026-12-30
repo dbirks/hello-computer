@@ -1,6 +1,8 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use hello_computer::config::AppConfig;
+use hello_computer::cua::mcp_client::run_doctor;
+use hello_computer::cua::safety::{send_control_command, ControlCommand};
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
@@ -64,18 +66,121 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let cfg = AppConfig::load(cli.config.as_deref())?;
 
+    // Fast-path kill switch: send the abort command over the UNIX control
+    // socket and exit immediately, never touching GUI or audio init.
     if let Some(Command::Abort { socket }) = cli.command {
         let sock_path = socket.unwrap_or_else(|| cfg.resolved_control_socket());
         tracing::info!(path = %sock_path.display(), "abort command requested");
+        send_control_command(&sock_path, ControlCommand::Abort)
+            .await
+            .with_context(|| {
+                format!(
+                    "failed to send abort over control socket {}; \
+                     is the daemon running?",
+                    sock_path.display()
+                )
+            })?;
+        println!("abort sent to {}", sock_path.display());
         return Ok(());
+    }
+
+    if cli.doctor {
+        return run_doctor_command(&cfg).await;
     }
 
     tracing::info!(
         headless = cli.headless,
-        doctor = cli.doctor,
         probe = cli.probe_endpoint,
         tts = cfg.minicpm.tts_enabled,
         "hello-computer initialized"
     );
     Ok(())
+}
+
+/// Run `computer-use-linux doctor` and print a structured readiness summary.
+///
+/// Exits successfully as long as the doctor command itself succeeds; the
+/// readiness details (headless shells may report unavailable desktop
+/// capabilities) are carried in the printed JSON.
+async fn run_doctor_command(cfg: &AppConfig) -> Result<()> {
+    let report = run_doctor(&cfg.cua.mcp_binary)
+        .await
+        .with_context(|| format!("`{} doctor` failed", cfg.cua.mcp_binary))?;
+
+    let summary = serde_json::json!({
+        "mcp_binary": cfg.cua.mcp_binary,
+        "control_socket": cfg.resolved_control_socket(),
+        "grounder_enabled": cfg.grounder.enabled,
+        "tts_enabled": cfg.minicpm.tts_enabled,
+        "computer_use_linux": report,
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary).context("failed to serialize doctor summary")?
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Cli {
+        Cli::try_parse_from(args).unwrap()
+    }
+
+    #[test]
+    fn parses_doctor_flag() {
+        let cli = parse(&["hello-computer", "--doctor"]);
+        assert!(cli.doctor);
+        assert!(!cli.headless);
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn parses_headless_flag() {
+        let cli = parse(&["hello-computer", "--headless"]);
+        assert!(cli.headless);
+        assert!(!cli.doctor);
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn parses_abort_with_socket_override() {
+        let cli = parse(&["hello-computer", "abort", "--socket", "/tmp/x.sock"]);
+        match cli.command {
+            Some(Command::Abort { socket }) => {
+                assert_eq!(socket, Some(PathBuf::from("/tmp/x.sock")));
+            }
+            other => panic!("expected abort subcommand, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_abort_without_socket() {
+        let cli = parse(&["hello-computer", "abort"]);
+        match cli.command {
+            Some(Command::Abort { socket }) => assert_eq!(socket, None),
+            other => panic!("expected abort subcommand, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_probe_endpoint_with_wire_sample() {
+        let cli = parse(&[
+            "hello-computer",
+            "--probe-endpoint",
+            "--save-wire-sample",
+            "/tmp/w.jsonl",
+        ]);
+        assert!(cli.probe_endpoint);
+        assert_eq!(cli.save_wire_sample, Some(PathBuf::from("/tmp/w.jsonl")));
+    }
+
+    #[test]
+    fn parses_config_flag_globally() {
+        let cli = parse(&["hello-computer", "--config", "/tmp/c.toml", "--headless"]);
+        assert_eq!(cli.config, Some(PathBuf::from("/tmp/c.toml")));
+        assert!(cli.headless);
+    }
 }
