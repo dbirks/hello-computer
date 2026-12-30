@@ -1,6 +1,6 @@
 # Status
 
-As of 29 December 2026. All work is on `main`.
+As of 30 December 2026. All work is on `main`.
 
 hello-computer controls a Linux desktop from a goal in words, typed or spoken. In the test sandbox it passes 95% of the tasks it was tuned on and **80% of the tasks it had never seen**. **It has never run on a real desktop.** It is not ready to be left alone with real email or real money.
 
@@ -152,9 +152,17 @@ The third set and the unseen tasks ran on commit `6d03839`. Later commits on `ma
 
 ## Blocked
 
-**Disk space.** 1.6 GB are free, our own rule asks for 2 GB. The only large thing of ours is `runs/local`, 5.4 GB of recorded runs. Deleting old recordings was refused by the coding tool's safety check, so this waits for the owner's yes. No test is running that would need the space.
+**Disk space.** 1.0 GB is free (30 December, 12:00), our own rule asks for 2 GB. The only large thing of ours is `runs/local`, 5.4 GB of recorded runs. Deleting old recordings was refused by the coding tool's safety check, so this waits for the owner's yes. No test is running that would need the space.
 
 **Temporary files.** Two folders of temporary files from the last test, `/dev/shm/hc-rec3` and `/dev/shm/hc-rec4` (180 MB of memory), are still on the test computer. They belong to the container's user, and the coding tool refused the removal: "Permission for this command was denied by a built-in Claude Code safety check […] Only a person may approve such a removal". They hold nothing of value and vanish at the next restart.
+
+## How the third round ended
+
+It stopped at its set time, 30 December 2026, 08:00 EST. Every item under the finish line of [docs/GOAL-3.md](docs/GOAL-3.md) is met. Three of its rules were not fully kept:
+
+- Free disk space is below 2 GB (see above).
+- The orchestrator wrote some code itself instead of giving it to a worker: the first version of the longer list of risky words, and two counting scripts in `evals/offline`.
+- One of the second opinions from Gemini came later than after five experiments.
 
 ## The first round
 
