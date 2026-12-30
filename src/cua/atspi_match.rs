@@ -128,7 +128,8 @@ pub fn canonical_role(role: &str) -> CanonicalRole {
         "pushbutton" | "button" | "togglebutton" | "menubutton" | "radiobutton" => {
             CanonicalRole::Button
         }
-        "entry" | "passwordtext" | "spinbutton" | "combobox" | "search" => CanonicalRole::Input,
+        "entry" | "textbox" | "textarea" | "passwordtext" | "spinbutton" | "combobox"
+        | "search" => CanonicalRole::Input,
         "link" => CanonicalRole::Link,
         "checkbox" | "checkmenuitem" | "switch" => CanonicalRole::Checkbox,
         "pagetab" | "tab" => CanonicalRole::Tab,

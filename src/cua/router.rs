@@ -502,20 +502,57 @@ impl CuaRouter {
                 }
 
                 match self.call_mcp(mcp_tool, action_args).await {
-                    Ok(_) => ToolOutcome::new(
-                        true,
-                        true,
-                        false,
-                        json!({
-                            "ok": true,
-                            "matched": format!(
-                                "{} '{}'",
-                                node.role,
-                                node_display_label(&node)
-                            ),
-                            "window": window_title
-                        }),
-                    ),
+                    Ok(mut resp) => {
+                        // Chrome <input> nodes do not expose AT-SPI EditableText, so computer-use-linux
+                        // returns background.delivered = false; fall back to click + foreground focus typing.
+                        if mcp_tool == "type_text"
+                            && resp
+                                .get("background")
+                                .and_then(|b| b.get("delivered"))
+                                .and_then(Value::as_bool)
+                                == Some(false)
+                        {
+                            let mut click_args = json!({
+                                "element_index": node.index,
+                                "button": "left",
+                                "click_count": 1
+                            });
+                            if let Some(snapshot_id) = snapshot_id.as_deref() {
+                                click_args["snapshot_id"] = json!(snapshot_id);
+                            }
+                            if let Some(window_id) = scope.window_id.as_ref() {
+                                click_args["window_id"] = window_id.clone();
+                            }
+                            let _ = self.call_mcp("click", click_args).await;
+                            let mut fg_args = json!({
+                                "text": text.as_deref().unwrap_or(""),
+                                "delivery": "focus",
+                                "paste_fallback": true
+                            });
+                            if let Some(window_id) = scope.window_id.as_ref() {
+                                fg_args["window_id"] = window_id.clone();
+                            }
+                            match self.call_mcp("type_text", fg_args).await {
+                                Ok(fg_resp) => resp = fg_resp,
+                                Err(outcome) => return outcome,
+                            }
+                        }
+                        let _ = resp;
+                        ToolOutcome::new(
+                            true,
+                            true,
+                            false,
+                            json!({
+                                "ok": true,
+                                "matched": format!(
+                                    "{} '{}'",
+                                    node.role,
+                                    node_display_label(&node)
+                                ),
+                                "window": window_title
+                            }),
+                        )
+                    }
                     Err(mut outcome) => {
                         outcome.atspi_hit = true;
                         outcome
@@ -831,14 +868,22 @@ fn window_info(value: &Value) -> WindowInfo {
         .or_else(|| object.get("id"))
         .filter(|value| !value.is_null())
         .cloned();
+    let terminal = object.get("terminal");
+    let active_proc = terminal.and_then(|t| t.get("active_process"));
+    let terminal_command = string_field(object, "terminal_command")
+        .or_else(|| active_proc.and_then(|p| string_field(p, "command_line")))
+        .or_else(|| active_proc.and_then(|p| string_field(p, "command_name")));
+    let terminal_cwd = string_field(object, "terminal_cwd")
+        .or_else(|| active_proc.and_then(|p| string_field(p, "cwd")));
+    let tty = string_field(object, "tty").or_else(|| terminal.and_then(|t| string_field(t, "tty")));
     WindowInfo {
         window_id,
         title: string_field(object, "title"),
         app_id: string_field(object, "app_id"),
         wm_class: string_field(object, "wm_class"),
-        terminal_command: string_field(object, "terminal_command"),
-        terminal_cwd: string_field(object, "terminal_cwd"),
-        tty: string_field(object, "tty"),
+        terminal_command,
+        terminal_cwd,
+        tty,
     }
 }
 

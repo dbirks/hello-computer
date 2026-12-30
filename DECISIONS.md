@@ -94,3 +94,26 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 | Export `GTK_A11Y=atspi`, `GDK_BACKEND=x11`, `GSK_RENDERER=cairo`, `LIBGL_ALWAYS_SOFTWARE=1` in M3 Docker, run everything under one `dbus-run-session`, explicitly set `org.a11y.Status` `IsEnabled=true` + `ScreenReaderEnabled=true`, ship minimal Openbox `rc.xml`, and run container with `--shm-size=1g` | Taken | Eliminates the top 3 Docker/Xvfb/GTK4/Chrome AT-SPI flakiness sources before building `eval/Dockerfile`. |
 | Verify M4 E2E offline via a strict-protocol scripted mock MiniCPM WS server driving the **unmodified** `hello-computer` binary + real `computer-use-linux mcp` + real Chrome/GTK4 apps in Docker (including reactive tool calls, SafetyGate block, and KillSwitch abort) | Taken | Proves the entire production stack end-to-end without faking live model scores. |
 | Separate mock-WS provenance (`eval/history.mock.jsonl`, `backend: "mock_ws"`, `harness_only: true`) from live `eval/history.jsonl` and separate sections in `STATUS.md` | Taken | Guarantees mock harness verification can never pollute or be confused with real MiniCPM-o 5.5 benchmark scores. |
+
+---
+
+## 5. Milestone 3 completion & Gemini Neon step-back review (2026-12-30)
+
+**Summary:** Built and verified the Docker headless desktop evaluation sandbox (`hello-computer-eval:latest`):
+- `eval/Dockerfile` + `eval/entrypoint.sh` (`qwen4-35b-a3b`): Ubuntu 24.04 + Xvfb (`1280x800x24 -dpi 96`) + Openbox + single `dbus-run-session` + `at-spi-bus-launcher` (`org.a11y.Status` `IsEnabled=true` & `ScreenReaderEnabled=true`) + Google Chrome (`.deb`, `--force-renderer-accessibility`) + `computer-use-linux` `v0.7.79` (SHA-256 verified) + `mocks/` (`8080`/`8081`) + `eval/mock_apps/` (`8082`).
+- `eval/mock_apps/` (`qwen4-35b-a3b`): standalone `<canvas>` app (`canvas_app.html`) and native GTK4 fixture (`gtk_fixture.py`) writing atomic JSON state to `/tmp/gtk_fixture_state.json`.
+- `eval/tasks.yaml` (10 dev/regression tasks, Tiers 1–3), `eval/holdout.yaml` (5 unseen holdout tasks), and `eval/smoke_solve.py` (`mistral-5-nano-95b-a7b`):
+  - `computer-use-linux doctor` passed inside Docker (`at_spi_bus`, `at_spi_enabled`, `screen_reader_enabled`, `xdotool`, `can_query_windows`, `can_build_accessibility_tree` all `true`).
+  - **100% scripted solvability proven across 3 consecutive repeats inside Docker:** `eval/tasks.yaml` **30/30 PASS**, `eval/holdout.yaml` **15/15 PASS** (blind totals only).
+- **Real Docker AT-SPI fixes rolled back into production Rust:**
+  1. GTK4 exposes `Gtk.Entry` as `"text box"` (with space) → added `"textbox"` / `"textarea"` to `CanonicalRole::Input` in `src/cua/atspi_match.rs`.
+  2. `computer-use-linux` v0.7.79 nests terminal enrichment under `window.terminal.active_process.command_line` and `window.terminal.tty` → updated `window_info()` in `src/cua/router.rs`.
+  3. Chrome `<input>` elements lack AT-SPI `EditableText` so `type_text` with `element_index` returns `background.delivered = false` → added `click(element_index)` + `type_text(delivery="focus")` fallback in `src/cua/router.rs` and `eval/smoke_solve.py`.
+- Verification: `just check` green (68 Rust tests + 138 JS tests) and `--no-default-features` green.
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Do NOT copy an Arch-compiled binary into Ubuntu 24.04 Docker (glibc 2.40+ / GTK 4.24 vs 4.14 ABI drift); compile inside Ubuntu 24.04 Docker with an isolated `CARGO_TARGET_DIR` | Taken | Avoids guaranteed loader/GTK ABI failures in M4 & M5 Docker runs. |
+| Make `eval/mock_minicpm_server.py` validate real frame/PCM ingestion and exercise tool roundtrips, safety-gate rejection feedback, and abort settlement — not just happy paths | Taken | Ensures offline M4 verification tests the real production binary thoroughly. |
+| For M5 GTK4 pill screenshots in Xvfb+Openbox: use `GSK_RENDERER=cairo`, `GTK_THEME=Adwaita:dark`, full-root capture (`scrot`), clean uncomposited CSS degradation, programmatic non-focus-stealing check, and explicitly note Wayland `gtk4-layer-shell` as unverified in Xvfb | Taken | Keeps visual verification honest and deterministic. |

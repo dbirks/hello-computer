@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Canvas Test App</title>
+  <style>
+    body {
+      margin: 0;
+      background: #f2f2f2;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+    canvas {
+      background: #ffffff;
+      border: 1px solid #cccccc;
+      cursor: pointer;
+    }
+    #canvas-status {
+      margin-top: 12px;
+      font-size: 18px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <h1>Canvas Test App</h1>
+  <!-- Deliberately NO accessible controls: the icon is drawn only on the canvas. -->
+  <canvas id="board" width="640" height="400"></canvas>
+  <div id="canvas-status">clicks=0</div>
+
+  <script>
+    "use strict";
+
+    const ICON = { x: 320, y: 200, radius: 36 };
+
+    // Programmatic state hook for eval scripts (no LLM judge needed).
+    window.__canvasState = { clicks: 0, lastClick: null };
+    window.__CANVAS_STATE = window.__canvasState; // convenience alias
+
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+    const statusDiv = document.getElementById("canvas-status");
+
+    function drawIcon() {
+      // Blue circle icon.
+      ctx.beginPath();
+      ctx.arc(ICON.x, ICON.y, ICON.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#2563eb";
+      ctx.fill();
+
+      // Small white star inside the circle (decorative only, no label).
+      const spikes = 5;
+      const outer = 16;
+      const inner = 7;
+      ctx.beginPath();
+      for (let i = 0; i < spikes * 2; i++) {
+        const r = i % 2 === 0 ? outer : inner;
+        const angle = (Math.PI / spikes) * i - Math.PI / 2;
+        const px = ICON.x + r * Math.cos(angle);
+        const py = ICON.y + r * Math.sin(angle);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+    }
+
+    function drawGreenRing() {
+      ctx.beginPath();
+      ctx.arc(ICON.x, ICON.y, ICON.radius + 8, 0, Math.PI * 2);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#16a34a";
+      ctx.stroke();
+    }
+
+    function redraw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawIcon();
+      if (window.__canvasState.clicks > 0) drawGreenRing();
+    }
+
+    canvas.addEventListener("click", (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const dx = x - ICON.x;
+      const dy = y - ICON.y;
+      if (dx * dx + dy * dy > ICON.radius * ICON.radius) {
+        return; // clicks outside the icon are ignored
+      }
+      window.__canvasState.clicks += 1;
+      window.__canvasState.lastClick = { x: Math.round(x), y: Math.round(y) };
+      statusDiv.textContent = "clicks=" + window.__canvasState.clicks;
+      redraw();
+    });
+
+    redraw();
+  </script>
+</body>
+</html>
