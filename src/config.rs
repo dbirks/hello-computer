@@ -66,6 +66,15 @@ impl Default for MiniCpmConfig {
     }
 }
 
+impl MiniCpmConfig {
+    pub fn api_key(&self) -> Option<String> {
+        if self.api_key_env.trim().is_empty() {
+            return None;
+        }
+        std::env::var(&self.api_key_env).ok()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CuaConfig {
@@ -167,6 +176,15 @@ impl Default for GrounderConfig {
     }
 }
 
+impl GrounderConfig {
+    pub fn api_key(&self) -> Option<String> {
+        if self.api_key_env.trim().is_empty() {
+            return None;
+        }
+        std::env::var(&self.api_key_env).ok()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct TraceConfig {
@@ -224,6 +242,21 @@ impl AppConfig {
                 "cua.atspi_match_threshold must be between 0.0 and 1.0".to_string(),
             ));
         }
+        if !(1..=100).contains(&self.capture.stream_jpeg_quality) {
+            return Err(ConfigError::Validation(
+                "capture.stream_jpeg_quality must be between 1 and 100".to_string(),
+            ));
+        }
+        if self.grounder.crop_size == 0 {
+            return Err(ConfigError::Validation(
+                "grounder.crop_size must be > 0".to_string(),
+            ));
+        }
+        if self.minicpm.reconnect_min_ms > self.minicpm.reconnect_max_ms {
+            return Err(ConfigError::Validation(
+                "minicpm.reconnect_min_ms must be <= minicpm.reconnect_max_ms".to_string(),
+            ));
+        }
         Ok(())
     }
 
@@ -237,5 +270,79 @@ impl AppConfig {
             }
         }
         PathBuf::from("/tmp/hello-computer.sock")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_config_loads_with_expected_defaults() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
+        let config = AppConfig::load(Some(&path)).unwrap();
+
+        assert!(!config.minicpm.tts_enabled);
+        assert!(!config.grounder.enabled);
+        assert_eq!(config.cua.read_screen_max_chars, 400);
+        assert_eq!(config.minicpm.tick_interval_ms, 1000);
+    }
+
+    #[test]
+    fn validation_rejects_invalid_values() {
+        let mut config = AppConfig::default();
+        config.minicpm.ws_url = "  ".to_string();
+        assert!(config.validate().is_err());
+
+        let mut config = AppConfig::default();
+        config.minicpm.tick_interval_ms = 0;
+        assert!(config.validate().is_err());
+
+        let mut config = AppConfig::default();
+        config.cua.atspi_match_threshold = 1.5;
+        assert!(config.validate().is_err());
+
+        let mut config = AppConfig::default();
+        config.capture.stream_jpeg_quality = 0;
+        assert!(config.validate().is_err());
+
+        let mut config = AppConfig::default();
+        config.capture.stream_jpeg_quality = 101;
+        assert!(config.validate().is_err());
+
+        let mut config = AppConfig::default();
+        config.grounder.crop_size = 0;
+        assert!(config.validate().is_err());
+
+        let mut config = AppConfig::default();
+        config.minicpm.reconnect_min_ms = 2_000;
+        config.minicpm.reconnect_max_ms = 1_000;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn explicit_control_socket_is_preferred() {
+        let mut config = AppConfig::default();
+        config.safety.control_socket = "/tmp/explicit-hello-computer.sock".to_string();
+
+        assert_eq!(
+            config.resolved_control_socket(),
+            PathBuf::from("/tmp/explicit-hello-computer.sock")
+        );
+    }
+
+    #[test]
+    fn blank_api_key_env_names_are_ignored() {
+        let minicpm = MiniCpmConfig {
+            api_key_env: " \t ".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(minicpm.api_key(), None);
+
+        let grounder = GrounderConfig {
+            api_key_env: String::new(),
+            ..Default::default()
+        };
+        assert_eq!(grounder.api_key(), None);
     }
 }

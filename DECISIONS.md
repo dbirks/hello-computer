@@ -35,3 +35,24 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 - Rust toolchain & lint configs (`rust-toolchain.toml`, `clippy.toml`, `deny.toml`, `scripts/ci-tools.sh`, `.github/dependabot.yml`)
 - Distilled safety gate rules & test vectors (`docs/safety-rules.md`)
 - Deterministic zero-dependency mock web apps (`mocks/`) and 16 kHz voice test fixtures (`eval/audio_fixtures/`, `scripts/make-voice-fixtures.py`)
+
+---
+
+## 2. Milestone 0 completion & Gemini Neon step-back review (2026-12-30)
+
+**Summary:** Completed Day-0 de-risking and froze the v2 Rust contract:
+- Verified `agent-sh/computer-use-linux` `v0.7.79` (SHA-256 verified binary installed to `~/.local/bin/computer-use-linux`), ran `doctor`, and inspected all 21 MCP tool schemas via `computer-use-linux mcp` (`tools/list`). Note: in the non-GUI agent shell (`DISPLAY` / `WAYLAND_DISPLAY` unset), `doctor` confirmed AT-SPI bus + MCP tool registration while windowing/portal/screenshot checks require a live graphical session (to be verified in Docker Xvfb+Openbox in M3 and on host desktop in M5).
+- No live MiniCPM-o 5.5 `/v1/realtime` server endpoint is currently configured in this environment (`docs/wire_sample.jsonl` intentionally left absent rather than fabricated). Recorded [ADR 0002](docs/adrs/0002-minicpm-wire-dialect-adapter.md) for the dialect adapter + `--probe-endpoint --save-wire-sample`.
+- Recorded [ADR 0003](docs/adrs/0003-wayland-capture-and-kill-switch.md) (X11 `x11rb` / wlroots `grim` / GNOME Wayland single-portal MCP screenshot sharing + 3-layer Wayland-safe kill switch) and [ADR 0004](docs/adrs/0004-crate-layout-and-features.md) (single-crate layout with `default = ["gui", "audio"]` and optional `layer-shell` feature since CI and host lack `libgtk4-layer-shell-dev`).
+- Implemented `src/cua/safety.rs` (all `docs/safety-rules.md` test vectors + `KillSwitch` + UNIX control socket), `src/config.rs`, and `src/trace.rs` via `pi` workers (`mistral-5-nano-95b-a7b`, as `qwen3-8-flash-next` returned 404 on collective).
+- Verification: `just check` green (21 Rust unit tests, 138 JS mock tests, `clippy -D warnings`, `cargo deny`, `rustfmt`) and `cargo test --no-default-features --locked` green. Removed `chrono` after `cargo deny` flagged `RUSTSEC-2026-0543` (unmaintained).
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Keep `fc_duplex` dialect adapter razor-thin until `--probe-endpoint` runs against a real server | Taken | Prevents speculative protocol complexity while preserving full mock testability. |
+| Priority-queue MCP calls + single-slot `try_lock` coalescing for background Wayland MCP screenshots + `watch` channel frame cache so 1s ticker never stalls | Taken | Eliminates contention between 1 fps MCP capture and `act()`/`get_app_state()` on GNOME Wayland. |
+| Run `SafetyGate` both pre-resolution AND post-resolution on the matched AT-SPI node's actual label/text | Taken | Prevents benign short queries (e.g. `"Cancel"`) from fuzzy-matching destructive targets (e.g. `"Cancel Subscription"`) and bypassing confirmation. |
+| Filter invisible/offscreen AT-SPI nodes, normalize toolkit roles, hoist non-interactive text leaves to clickable ancestors, emit structured miss reasons (`EmptySubtree`, `CanvasDetected`, `LowConfidence`) | Taken | Improves AT-SPI reliability across Chromium/GTK/Electron and gives optional `Grounder` a clean trigger. |
+| Launch Docker Chromium with `--force-renderer-accessibility`, `ACCESSIBILITY_ENABLED=1`, `NO_AT_BRIDGE=0`, and assert non-empty web content nodes in M3 preflight | Taken | Prevents silent empty DOM AT-SPI trees inside Xvfb + Openbox. |
+| Keep `hello-computer abort` fast (<20 ms, bypassing GTK/audio init) and cancel/restart wedged MCP child on abort | Taken | Makes GNOME/KDE custom hotkey binding reliable and prevents stuck modifier keys. |

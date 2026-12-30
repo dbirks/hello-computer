@@ -8,8 +8,8 @@ Execute strictly in order, committing at each green gate (`just check` passes):
 
 | Milestone | Scope | Green Gate | Status |
 | --- | --- | --- | --- |
-| **M0** | Day-0 de-risking & contract freeze | `docs/wire_sample.jsonl` captured (or mock dialect ADR recorded if server offline), `computer-use-linux doctor` & MCP tool schema checked, Wayland portal + kill-switch ADR written, `Cargo.toml` + core traits + `src/cua/safety.rs` passing `just check` | not started |
-| **M1** | MCP bridge & `--doctor` | `computer-use-linux mcp` spawned over stdio; `focus_window`, `read_screen`, `hotkey`, and AT-SPI `act()` tested against recorded AT-SPI JSON fixtures | not started |
+| **M0** | Day-0 de-risking & contract freeze | `docs/wire_sample.jsonl` captured (or mock dialect ADR recorded if server offline), `computer-use-linux doctor` & MCP tool schema checked, Wayland portal + kill-switch ADR written, `Cargo.toml` + core traits + `src/cua/safety.rs` passing `just check` | done |
+| **M1** | MCP bridge & `--doctor` | `computer-use-linux mcp` spawned over stdio; `focus_window`, `read_screen`, `hotkey`, and AT-SPI `act()` tested against recorded AT-SPI JSON fixtures | in progress |
 | **M2** | MiniCPM-o 5.5 duplex client (headless) | `src/minicpm/{protocol,client}.rs` with mockable `FrameSource`/`AudioSource`; verified 1 s `input.append` pacing never stalls > 2.5 s under slow tool calls; mock WS tests + live `--probe-endpoint` pass | not started |
 | **M3** | Docker desktop eval sandbox | `eval/Dockerfile` builds (Xvfb + Openbox + dbus + AT-SPI + Chromium + `computer-use-linux` + `mocks/` + canvas/GTK fixtures); `computer-use-linux doctor` passes in container; non-LLM scripted smoke test solves every eval task | not started |
 | **M4** | End-to-end headless loop + flight recorder | MiniCPM-o 5.5 ↔ `cua::router` ↔ `computer-use-linux` + `src/trace.rs` JSONL recorder; baseline eval run recorded in `eval/history.jsonl` | not started |
