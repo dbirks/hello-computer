@@ -1,0 +1,73 @@
+# hello-computer v2 configuration example
+# Copy to config.toml (gitignored) or pass --config /path/to/config.toml.
+# Never commit API keys or private URLs to git.
+
+[minicpm]
+# WebSocket URL for self-hosted MiniCPM-o 5.5 realtime server.
+# Can also be set via HELLO_COMPUTER_WS_URL environment variable.
+ws_url = "ws://127.0.0.1:8000/v1/realtime?model=MiniCPM-o-5.5&mode=omni"
+# Optional bearer token env var name (value is read from env, never logged).
+api_key_env = "MINICPM_API_KEY"
+# Wire dialect: "openbmb_fc_duplex" | "openai_compat"
+dialect = "openbmb_fc_duplex"
+# Default text-only replies for zero TTS latency; toggleable at runtime on the pill.
+tts_enabled = false
+# Optional path to a 16 kHz mono WAV prompt used when tts_enabled = true.
+# tts_prompt_wav = ""
+# Frame/audio unit interval in milliseconds (1000 ms for MiniCPM-o 5.5 TDM).
+tick_interval_ms = 1000
+# Maximum allowed tick drift warning threshold in milliseconds.
+max_tick_stall_ms = 2500
+# WebSocket reconnect backoff range in milliseconds.
+reconnect_min_ms = 500
+reconnect_max_ms = 10000
+
+[cua]
+# Binary to spawn for `computer-use-linux mcp` and `doctor`.
+mcp_binary = "computer-use-linux"
+# Timeout for individual MCP tool calls in milliseconds.
+tool_timeout_ms = 10000
+# Maximum character length returned by read_screen.
+read_screen_max_chars = 400
+# Minimum fuzzy score (0.0..=1.0) for AT-SPI target resolution.
+atspi_match_threshold = 0.55
+
+[capture]
+# Screen capture backend: "auto" | "mcp" | "x11" | "grim" | "mock"
+screen_backend = "auto"
+# Max width/height for 1 fps JPEG frames sent to MiniCPM.
+stream_max_width = 1280
+stream_jpeg_quality = 75
+# Start microphone muted?
+start_muted = false
+
+[ui]
+# Pill idle fade timeout in seconds.
+idle_fade_secs = 8
+# Confirmation banner timeout in seconds (must NEVER auto-approve).
+confirm_timeout_secs = 60
+
+[safety]
+# Local UNIX control socket path for Wayland-safe global abort (`hello-computer abort`).
+# Defaults to $XDG_RUNTIME_DIR/hello-computer.sock when empty.
+control_socket = ""
+# Additional regex patterns requiring confirmation on targets or typed text.
+extra_confirm_patterns = []
+# Regex patterns unconditionally denied (never executed even with confirmation).
+deny_patterns = []
+
+[grounder]
+# Disabled by default; AT-SPI handles native desktop + browser DOM controls.
+enabled = false
+# OpenAI-compatible /v1/chat/completions base URL (e.g. Holo2-4B or LFM3-VL-2B).
+base_url = "http://127.0.0.1:8001/v1"
+model = "Hcompany/Holo2-4B"
+api_key_env = "GROUNDER_API_KEY"
+# Optional 2-step crop-and-zoom refinement (512x512 crop around pass-1 point).
+crop_refine = true
+crop_size = 512
+timeout_ms = 5000
+
+[trace]
+# Optional JSONL flight recorder output path (leave empty to disable file logging).
+output_path = ""
