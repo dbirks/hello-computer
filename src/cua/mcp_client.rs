@@ -213,15 +213,39 @@ impl StdioMcpClient {
         if cancel.is_cancelled() {
             return Err(McpError::Cancelled);
         }
-        let operation = async {
-            let mut transport = self.transport.lock().await;
-            self.call_with_guard(&mut transport, name, args, self.tool_timeout_ms)
-                .await
+        let mut transport = tokio::select! {
+            _ = cancel.cancelled() => return Err(McpError::Cancelled),
+            guard = self.transport.lock() => guard,
         };
-        tokio::select! {
-            _ = cancel.cancelled() => Err(McpError::Cancelled),
-            result = operation => result,
+        if cancel.is_cancelled() {
+            return Err(McpError::Cancelled);
         }
+        // Complete the JSON-RPC request write atomically so cancellation never
+        // leaves a half-written frame on stdio; only the response wait is
+        // cancellable (and read_response skips stale IDs on later calls).
+        let id = transport.allocate_id();
+        transport
+            .send(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {
+                    "name": name,
+                    "arguments": args
+                }
+            }))
+            .await?;
+        let response = tokio::select! {
+            _ = cancel.cancelled() => return Err(McpError::Cancelled),
+            res = tokio::time::timeout(
+                Duration::from_millis(self.tool_timeout_ms),
+                transport.read_response(id),
+            ) => res.map_err(|_| McpError::Timeout {
+                tool: name.to_owned(),
+                timeout_ms: self.tool_timeout_ms,
+            })??,
+        };
+        parse_tool_response(response, name)
     }
 
     async fn call_with_guard(

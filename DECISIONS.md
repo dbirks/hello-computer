@@ -56,3 +56,24 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 | Filter invisible/offscreen AT-SPI nodes, normalize toolkit roles, hoist non-interactive text leaves to clickable ancestors, emit structured miss reasons (`EmptySubtree`, `CanvasDetected`, `LowConfidence`) | Taken | Improves AT-SPI reliability across Chromium/GTK/Electron and gives optional `Grounder` a clean trigger. |
 | Launch Docker Chromium with `--force-renderer-accessibility`, `ACCESSIBILITY_ENABLED=1`, `NO_AT_BRIDGE=0`, and assert non-empty web content nodes in M3 preflight | Taken | Prevents silent empty DOM AT-SPI trees inside Xvfb + Openbox. |
 | Keep `hello-computer abort` fast (<20 ms, bypassing GTK/audio init) and cancel/restart wedged MCP child on abort | Taken | Makes GNOME/KDE custom hotkey binding reliable and prevents stuck modifier keys. |
+
+---
+
+## 3. Milestone 1 completion & Gemini Neon step-back review (2026-12-30)
+
+**Summary:** Completed the `computer-use-linux` MCP bridge, AT-SPI semantic matcher, 5-tool CUA router, and CLI `--doctor` / `abort`:
+- `src/cua/mcp_client.rs` (`mistral-5-nano-95b-a7b`): stdio JSON-RPC 2.0 client (`initialize` → `notifications/initialized` → `tools/call`), `try_call_background_tool` (`Busy` coalescing), `run_doctor`, `MockMcpClient`, 4 fake-peer tests.
+- `src/cua/atspi_match.rs` (`mistral-5-nano-95b-a7b`): MinimalNode + CompactNode parser, canonical role normalization, hidden/zero-bounds filtering, clickable-ancestor hoisting, disambiguation, structured `MissReason` (`EmptySubtree`, `CanvasDetected`, `LowConfidence`), <= 400 char screen summary, 7 unit tests.
+- `src/cua/router.rs` (`mistral-5-nano-95b-a7b`): 5-tool `CuaRouter` (`act`, `hotkey`, `focus_window`, `read_screen`, `stop_actions`) with BOTH pre-resolution AND post-resolution `SafetyGate` checks (including catching benign `"Cancel"` resolving to `"Cancel Subscription"`), optional `Grounder` fallback, `KillSwitch`, `TraceRecorder`, 12 unit tests.
+- `src/main.rs` (`qwen4-35b-a3b`): wired `--doctor` (verified live against `~/.local/bin/computer-use-linux`) and fast-path UNIX socket `abort`, 6 CLI tests.
+- Verification: `just check` green (50 Rust tests + 138 JS mock tests) and `cargo test --no-default-features --locked` green.
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Make JSON-RPC stdin writes atomic in `call_tool_cancellable` (only cancel response wait, never mid-write) | Taken | Fixed directly in `src/cua/mcp_client.rs` before closing M1 so cancel can never corrupt stdio framing. |
+| Settle every open `tool_call_id` **exact-once** via a single `in_flight` table owned by the WS actor on `KillSwitch` before `input.standalone_event`, and reject late-arriving calls while aborted | Taken | Rolled directly into `v2-m2-client` brief so MiniCPM-o 5.5 never hangs waiting on a dangling `tool_call_id`. |
+| Distinguish `BargeIn` (flush TTS audio immediately, keep mid-typing `act()`) from `KillSwitch` (hard stop + cancel all tools) | Taken | Prevents background mic noise from leaving forms half-typed while preserving instant hard abort. |
+| Use `MissedTickBehavior::Skip` on 1-second frame ticker + trailing silence padding after WAV replay EOF | Taken | Prevents stale frame bursts after stalls and ensures server-side VAD detects end-of-speech cleanly. |
+| Gate M3 model evals on 3 consecutive 100% scripted AT-SPI solvability runs covering DOM controls, small targets, decoy unfocused window, `SafetyGate` deny, and `<canvas>` `CanvasDetected` | Taken | Baked into M3 `eval/smoke_solve.py` requirements. |
+| Run 10-minute live `/v1/realtime` probe on M2 Day 1 | Deferred (blocked) | No live MiniCPM-o 5.5 `/v1/realtime` endpoint is configured yet; `--probe-endpoint` is built and verified against an in-process mock WS server, ready to run against a live server as soon as one is provided. |
