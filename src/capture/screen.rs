@@ -182,10 +182,19 @@ impl FrameSource for StaticImageFrameSource {
 }
 
 /// X11 root-window capture using x11rb's safe Rust connection API.
+#[derive(Clone)]
+struct RawRgbFrame {
+    rgb: Vec<u8>,
+    jpeg_bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+    captured_at_ms: u64,
+}
+
 pub struct X11FrameSource {
     max_width: u32,
     jpeg_quality: u8,
-    cache: FrameCache,
+    raw_cache: Arc<RwLock<Option<RawRgbFrame>>>,
 }
 
 impl X11FrameSource {
@@ -193,7 +202,7 @@ impl X11FrameSource {
         Self {
             max_width,
             jpeg_quality,
-            cache: new_cache(),
+            raw_cache: Arc::new(RwLock::new(None)),
         }
     }
 }
@@ -307,6 +316,25 @@ fn x11_pixels_to_rgb(
         .ok_or_else(|| CaptureError::Screen("X11 RGB buffer size overflow".to_owned()))?;
     let mut rgb = Vec::with_capacity(output_len);
 
+    // Fast path for standard 32-bit little-endian BGRX (Xvfb / Xorg default).
+    if layout.bytes_per_pixel == 4
+        && layout.little_endian
+        && layout.red_mask == 0x00ff_0000
+        && layout.green_mask == 0x0000_ff00
+        && layout.blue_mask == 0x0000_00ff
+    {
+        for y in 0..height_usize {
+            let row = y * layout.row_stride;
+            let row_slice = &data[row..row + width_usize * 4];
+            for px in row_slice.as_chunks::<4>().0 {
+                rgb.push(px[2]);
+                rgb.push(px[1]);
+                rgb.push(px[0]);
+            }
+        }
+        return Ok(rgb);
+    }
+
     for y in 0..height_usize {
         let row = y * layout.row_stride;
         for x in 0..width_usize {
@@ -336,7 +364,51 @@ fn x11_pixels_to_rgb(
     Ok(rgb)
 }
 
-fn capture_x11_frame(max_width: u32, jpeg_quality: u8) -> Result<CapturedFrame, CaptureError> {
+fn encode_rgb_stream_jpeg(
+    width: u32,
+    height: u32,
+    rgb_bytes: &[u8],
+    max_width: u32,
+    jpeg_quality: u8,
+) -> Result<Vec<u8>, CaptureError> {
+    if width == 0 || height == 0 {
+        return Err(CaptureError::Screen(
+            "cannot encode a frame with zero dimensions".to_owned(),
+        ));
+    }
+    let stream_width = max_width.max(1).min(width);
+    let stream_height = if stream_width == width {
+        height
+    } else {
+        let scaled = u64::from(height) * u64::from(stream_width) / u64::from(width);
+        u32::try_from(scaled.max(1)).unwrap_or(height).min(height)
+    };
+    let mut jpeg = Cursor::new(Vec::new());
+    if stream_width == width && stream_height == height {
+        JpegEncoder::new_with_quality(&mut jpeg, jpeg_quality.clamp(1, 100))
+            .write_image(rgb_bytes, width, height, image::ExtendedColorType::Rgb8)
+            .map_err(|error| image_error("failed to encode stream JPEG", error))?;
+    } else {
+        let rgb = RgbImage::from_raw(width, height, rgb_bytes.to_vec()).ok_or_else(|| {
+            CaptureError::Screen(format!(
+                "RGB buffer length does not match {width}x{height} dimensions"
+            ))
+        })?;
+        let stream =
+            image::imageops::resize(&rgb, stream_width, stream_height, FilterType::Triangle);
+        JpegEncoder::new_with_quality(&mut jpeg, jpeg_quality.clamp(1, 100))
+            .write_image(
+                stream.as_raw(),
+                stream_width,
+                stream_height,
+                image::ExtendedColorType::Rgb8,
+            )
+            .map_err(|error| image_error("failed to encode stream JPEG", error))?;
+    }
+    Ok(jpeg.into_inner())
+}
+
+fn capture_x11_raw_frame(max_width: u32, jpeg_quality: u8) -> Result<RawRgbFrame, CaptureError> {
     let (connection, screen_index) = x11rb::connect(None)
         .map_err(|error| CaptureError::Screen(format!("failed to connect to X11: {error}")))?;
     let setup = connection.setup();
@@ -360,19 +432,37 @@ fn capture_x11_frame(max_width: u32, jpeg_quality: u8) -> Result<CapturedFrame, 
         .map_err(|error| CaptureError::Screen(format!("X11 get_image reply failed: {error}")))?;
     let layout = x11_pixel_layout(setup, screen, reply.depth, width)?;
     let rgb = x11_pixels_to_rgb(&reply.data, width, height, &layout)?;
-    encode_rgb_to_captured_frame(width, height, &rgb, false, max_width, jpeg_quality)
+    let jpeg_bytes = encode_rgb_stream_jpeg(width, height, &rgb, max_width, jpeg_quality)?;
+    Ok(RawRgbFrame {
+        rgb,
+        jpeg_bytes,
+        width,
+        height,
+        captured_at_ms: now_ms(),
+    })
 }
 
 #[async_trait::async_trait]
 impl FrameSource for X11FrameSource {
     async fn next_frame(&self) -> Result<CapturedFrame, CaptureError> {
-        let cache = Arc::clone(&self.cache);
+        let raw_cache = Arc::clone(&self.raw_cache);
         let max_width = self.max_width;
         let jpeg_quality = self.jpeg_quality;
         let frame = tokio::task::spawn_blocking(move || -> Result<CapturedFrame, CaptureError> {
-            let frame = capture_x11_frame(max_width, jpeg_quality)?;
-            write_cache(&cache, frame.clone());
-            Ok(frame)
+            let raw = capture_x11_raw_frame(max_width, jpeg_quality)?;
+            let stream_frame = CapturedFrame {
+                jpeg_bytes: raw.jpeg_bytes.clone(),
+                full_res_png: None,
+                width: raw.width,
+                height: raw.height,
+                captured_at_ms: raw.captured_at_ms,
+            };
+            let mut guard = match raw_cache.write() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *guard = Some(raw);
+            Ok(stream_frame)
         })
         .await
         .map_err(|error| CaptureError::Screen(format!("X11 capture task failed: {error}")))??;
@@ -380,7 +470,28 @@ impl FrameSource for X11FrameSource {
     }
 
     async fn latest_full_res(&self) -> Option<CapturedFrame> {
-        read_cache(&self.cache)
+        let raw = {
+            let guard = match self.raw_cache.read() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.clone()
+        }?;
+        tokio::task::spawn_blocking(move || {
+            let rgb = RgbImage::from_raw(raw.width, raw.height, raw.rgb)?;
+            let mut png = Cursor::new(Vec::new());
+            rgb.write_to(&mut png, ImageFormat::Png).ok()?;
+            Some(CapturedFrame {
+                jpeg_bytes: raw.jpeg_bytes,
+                full_res_png: Some(png.into_inner()),
+                width: raw.width,
+                height: raw.height,
+                captured_at_ms: raw.captured_at_ms,
+            })
+        })
+        .await
+        .ok()
+        .flatten()
     }
 }
 
