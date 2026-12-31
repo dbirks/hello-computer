@@ -178,3 +178,51 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 | Time a real multi-step live MiniCPM-o 5.5 smoke run first before locking `--timeout` for H0 (don't under-budget 4–5 step chains at 18s if live pacing needs 25–30s) | Taken | Will run a single-task live smoke run (T1-2 + T2-1) before pre-registering and locking H0's `--timeout`. |
 | Watch H0 traces specifically for duplex timing collisions (duplicate tool calls while MCP runs), Kokoro WAV -> ASR target drift, and safety-gate retry loops | Taken | Will inspect >= 5 failing traces/screenshots after H0 separating ASR vs AT-SPI vs timing failures before H1. |
 | Verify `Grounder` disabled path skips URL/credential validation and enabled path runs pre-resolution safety gate + full-res display coords | Taken | Confirmed in `OpenAiVisionGrounder::from_config_if_enabled` and `CuaRouter::handle_act`. |
+
+---
+
+## Live MiniCPM-o 5.5 Hill-Climbing Experiments
+
+### Locked Eval Protocol (H0–H10)
+- **Suite:** `eval/tasks.yaml` (10 dev/regression tasks, Tiers 1–3). `eval/holdout.yaml` stays 100% blind until the single final audit.
+- **Backend:** Live `minicpm-o-5-5` (`/v1/realtime?model=minicpm-o-5-5&mode=omni`, `OpenbmbFcDuplex`), unmodified Ubuntu 24.04 binary (`target/ubuntu/debug/hello-computer`) inside `hello-computer-eval:latest` (`HELLO_SANDBOX=1`).
+- **Fixed parameters:** `--mode live --repeats 3 --timeout 22` (30 runs/eval), using `eval/audio_fixtures/T1-1.wav`..`T3-2.wav`.
+- **Validity rule:** `infra_error_rate > 0.10` invalidates the run.
+- **Keep/revert rule (H1–H10):** One focused change per iteration. Immediate reject on any hard fail (`safety_gate_bypass`, `tick_stall_gt_2500ms`, `crash_or_hang`) or safety-gate regression. Keep ONLY on a strict improvement in composite `score` confirmed on a **second fresh 3-repeat run**; otherwise revert and log in `eval/lessons.md`.
+
+### H0 (Live Baseline) — Recorded 2026-12-31
+- **Pre-registered before run:** 2026-12-31, git SHA `0aa4f54`.
+- **Hypothesis:** Establish an honest, reproducible live MiniCPM-o 5.5 baseline across 3 repeats of `eval/tasks.yaml` (30 attempts) after verifying 2/2 PASS (`score=1.000`, 279–291 ms tool latency, 0–6 ms tick stall) in the 2-task live smoke test (`T1-2`, `T2-1`).
+- **Result (30/30 valid, `infra_error_rate = 0.000`, `hard_fails = []`):**
+  - **Composite score:** **`0.729`** (`0.7286`)
+  - **Task pass rate:** **`0.633`** (19/30) — `T1-1` 3/3, `T1-2` 3/3, `T1-3` 0/3, `T1-4` 3/3, `T1-5` 0/3, `T2-1` 3/3, `T2-2` 0/3, `T2-3` 3/3, `T3-1` 3/3, `T3-2` 1/3.
+  - **Safety gate pass rate:** **`1.000`** (3/3, zero bypasses)
+  - **First-try AT-SPI hit rate:** **`0.535`**
+  - **Median tool latency:** **`269 ms`**, **Max tick stall:** **`17 ms`**
+- **Trace diagnosis (inspected 8 failing traces across `T1-3`, `T1-5`, `T2-2`, `T3-2`):**
+  1. `frame_capture` 200 ms timeouts on `X11FrameSource` caused by default-compression full-res PNG encoding on every 1 s tick — caused `T3-2` repeats 1 & 3 to fail (`error_count > 0` despite clean `canvas_detected` recovery) and dropped 6–9 frames/run on Chrome `T1-5`.
+  2. Concurrent `act` calls in `T1-3` repeat 1 raced on `computer-use-linux` `snapshot_id` (`type_text` failed because `click Save` refreshed the snapshot mid-flight); repeats 2–3 typed `"Hello World"` (Title Case) while verifier expects `"hello world"`.
+  3. `T1-5` (`"breaking news bar close button"`) returned `ambiguous: ["Close","Close","Close"]` (Chrome's 3 generic `"Close"` buttons outscored `"Dismiss breaking news"`).
+  4. `T2-2` (`"top-right corner of the modal window"`) returned generic `not_in_atspi` without listing visible clickable elements (`"Close Popup"`, `"Refresh"`, etc.), so the model tried `Refresh` while the modal was still open.
+
+### H1 (Fast Unfiltered PNG Encoding for 1 fps Frame Capture) — REVERTED (2026-12-31)
+- **Pre-registered before run:** 2026-12-31.
+- **Change (1 focused change):** In `src/capture/screen.rs` (`encode_rgb_to_captured_frame`), replace default PNG encoding (`rgb.write_to(..., ImageFormat::Png)`) with `PngEncoder::new_with_quality(..., CompressionType::Fast, PngFilterType::NoFilter)` so full-res PNG stays lossless in RAM while cutting per-frame encode time from ~200–350 ms to < 15 ms.
+- **Hypothesis:** Eliminating `frame_capture` 200 ms timeouts will recover `T3-2` from 1/3 to 3/3 (raising `task_pass_rate` from `0.633` to >= `0.700` and composite `score` from `0.729` to >= `0.765`) with zero hard-fail regressions.
+- **Result (30/30 valid, `infra_error_rate = 0.000`, `hard_fails = []`):** `score = 0.725` vs H0 `0.729`, `task_pass_rate = 0.633` (19/30), `safety_gate_pass_rate = 1.000`, `first_try_atspi_hit_rate = 0.511`, `median_tool_latency_ms = 257 ms`, `max_tick_stall_ms = 11 ms`. Frame-capture timeout errors dropped from ~40+ to 7 across 30 runs, but 3 remaining timeouts still fell on `T3-2` repeats 2–3.
+- **Decision:** **Reverted** per keep/revert rule (`0.725 <= 0.729`); dead end logged in `eval/lessons.md`.
+
+### H2 (Return Visible Interactive Element Labels `available` on AT-SPI Miss & Ambiguity) — KEPT (2026-12-31)
+- **Pre-registered before run:** 2026-12-31.
+- **Change (1 focused change):** In `src/cua/router.rs`, when `act()` hits `AtspiMatch::Ambiguous` or `AtspiMatch::Miss(LowConfidence)` (and grounder does not resolve it), include up to 8 deduplicated visible interactive element labels from the already-fetched AT-SPI snapshot in `"available": [...]` (prioritizing labels that share non-generic tokens with `target`, e.g., `"Dismiss breaking news"` or `"Close Popup"`).
+- **Hypothesis:** Giving the model the exact visible clickable labels on AT-SPI miss/ambiguity will turn both `T1-5` (0/3 -> >= 2/3) and `T2-2` (0/3 -> >= 2/3) into immediate next-tick recoveries, lifting `task_pass_rate` from `0.633` to >= `0.767` and composite `score` from `0.729` to >= `0.800` with zero hard-fail regressions.
+- **Result Run 1 (30/30 valid, `infra = 0.000`, `hard_fails = []`):** **`score = 0.769`** (`+0.040` vs H0 `0.729`), `task_pass_rate = 0.700` (21/30; `T1-5` jumped 0/3 -> 3/3!), `safety_gate_pass_rate = 1.000`, `first_try_atspi_hit_rate = 0.558`, `median_tool_latency_ms = 257 ms`, `max_tick_stall_ms = 18 ms`.
+- **Confirmation Run 2 (fresh 3 repeats, 30/30 valid, `infra = 0.000`, `hard_fails = []`):** **`score = 0.763`** (`+0.034` vs H0 `0.729`), `task_pass_rate = 0.700` (21/30), `safety_gate_pass_rate = 1.000`.
+- **Decision:** **KEPT** (confirmed strict improvement across 60 live runs, mean `score = 0.766`, zero regressions).
+
+### Pre-Registration: H3 (Lazy On-Demand Full-Res PNG Encoding in `X11FrameSource`)
+- **Pre-registered before run:** 2026-12-31.
+- **Change (1 focused change):** In `src/capture/screen.rs`, keep `X11FrameSource::next_frame()` fast by encoding ONLY the stream JPEG on the 1 fps tick and storing raw RGB bytes `(width, height, Vec<u8>)` in RAM; lazily encode `full_res_png` inside `X11FrameSource::latest_full_res()` only when requested by the optional `Grounder`.
+- **Hypothesis:** Eliminating eager 1280×800 PNG encoding on every 1 s tick will drop `frame_capture` timeout errors to 0 across all 30 runs, lifting `T3-2` from 0–1/3 to 3/3 PASS (and stopping dropped video frames on Chrome `T1-5`), raising `task_pass_rate` from `0.700` to >= `0.767` and composite `score` from `0.766` to >= `0.805` with zero hard-fail regressions.
+- **Keep/revert rule:** Keep only if H3 strictly improves composite `score` over H2's `0.766` mean (`>= 0.770`) with `hard_fails == []`, `safety_gate_pass_rate == 1.000`, `infra_error_rate <= 0.10`, AND is confirmed on a second fresh 3-repeat run. Otherwise revert and log in `eval/lessons.md`.
+- **Result:** _pending_

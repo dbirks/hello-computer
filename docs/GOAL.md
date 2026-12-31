@@ -22,7 +22,10 @@ Each experiment gets its hypothesis and keep/revert rule written in `DECISIONS.m
 
 | ID | Change | Hypothesis | Result (Score, Pass Rate, Safety, AT-SPI Hit, Latency) | Status |
 | --- | --- | --- | --- | --- |
-| H0 | Baseline (end of M4) | Establish baseline score across 3 repeats of `eval/tasks.yaml` | — | not started |
+| H0 | Baseline (end of M6, live `minicpm-o-5-5`) | Establish live baseline across 3 repeats of `eval/tasks.yaml` (30 runs, `--timeout 22`) | `score=0.729`, pass `19/30` (0.633), safety `1.000`, AT-SPI `0.535`, latency `269 ms`, stall `17 ms`, infra `0.000` | baseline |
+| H1 | Fast PNG encoding (`CompressionType::Fast`, `NoFilter`) in `src/capture/screen.rs` | Eliminate 200 ms `frame_capture` timeouts on `X11FrameSource` (`T3-2` + Chrome frame drops) | `score=0.725`, pass `19/30` (0.633), safety `1.000`, AT-SPI `0.511`, latency `257 ms`, stall `11 ms`, infra `0.000` (7 timeouts left) | not kept (reverted) |
+| H2 | Return `available` interactive labels on AT-SPI miss/ambiguity in `src/cua/router.rs` | Turn blind AT-SPI misses (`T2-2`) and generic Chrome ambiguity (`T1-5`) into 1-step recoveries | Run 1 `score=0.769` (21/30, `T1-5` 3/3), Confirm `score=0.763` (21/30); mean `0.766` (+0.037 vs H0), safety `1.000`, infra `0.000` | kept (confirmed) |
+| H3 | Lazy on-demand full-res PNG encoding in `X11FrameSource` (`src/capture/screen.rs`) | Eliminate `frame_capture` 200 ms timeouts on 1 fps X11 ticks (`T3-2` + Chrome frame drops) | — | running |
 
 ## Finish Line
 

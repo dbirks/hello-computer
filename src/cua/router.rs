@@ -412,7 +412,9 @@ impl CuaRouter {
             return ToolOutcome::aborted();
         }
 
-        let mut matched = match_atspi_nodes(&nodes, &target, self.cfg.atspi_match_threshold);
+        let mut snapshot_nodes = nodes;
+        let mut matched =
+            match_atspi_nodes(&snapshot_nodes, &target, self.cfg.atspi_match_threshold);
         if matches!(matched, AtspiMatch::Miss(MissReason::LowConfidence))
             && !self.kill_switch.is_triggered()
         {
@@ -427,6 +429,7 @@ impl CuaRouter {
             {
                 let retry_match =
                     match_atspi_nodes(&retry_nodes, &target, self.cfg.atspi_match_threshold);
+                snapshot_nodes = retry_nodes;
                 if !matches!(retry_match, AtspiMatch::Miss(_)) {
                     snapshot_id = retry_snap;
                     window_title = retry_title.or(window_title);
@@ -588,15 +591,22 @@ impl CuaRouter {
                     .take(4)
                     .map(node_display_label)
                     .collect::<Vec<_>>();
-                ToolOutcome::new(
-                    false,
-                    false,
-                    false,
-                    json!({"ok": false, "reason": "ambiguous", "candidates": labels}),
-                )
+                let available = visible_interactive_labels(&snapshot_nodes, &target, 8);
+                let mut payload = json!({
+                    "ok": false,
+                    "reason": "ambiguous",
+                    "candidates": labels
+                });
+                if !available.is_empty() {
+                    payload["available"] = json!(available);
+                    payload["hint"] = json!(
+                        "Retry act() with an exact label from available, or call read_screen"
+                    );
+                }
+                ToolOutcome::new(false, false, false, payload)
             }
             AtspiMatch::Miss(miss_reason) => {
-                self.handle_miss(miss_reason, &target, &action, &scope)
+                self.handle_miss(miss_reason, &target, &action, &scope, &snapshot_nodes)
                     .await
             }
         }
@@ -608,6 +618,7 @@ impl CuaRouter {
         target: &str,
         action: &str,
         scope: &WindowScope,
+        nodes: &[AtspiNode],
     ) -> ToolOutcome {
         if let (Some(grounder), Some(frames)) = (self.grounder.as_ref(), self.frames.as_ref()) {
             if let Some(frame) = frames.latest_full_res().await {
@@ -650,17 +661,21 @@ impl CuaRouter {
             }
         }
 
-        ToolOutcome::new(
-            false,
-            false,
-            false,
-            json!({
-                "ok": false,
-                "reason": "not_in_atspi",
-                "miss_detail": miss_reason,
-                "hint": "Try a hotkey, scroll, or exact visible button label"
-            }),
-        )
+        let mut payload = json!({
+            "ok": false,
+            "reason": "not_in_atspi",
+            "miss_detail": miss_reason,
+            "hint": "Try a hotkey, scroll, or exact visible button label"
+        });
+        if miss_reason != MissReason::CanvasDetected {
+            let available = visible_interactive_labels(nodes, target, 8);
+            if !available.is_empty() {
+                payload["available"] = json!(available);
+                payload["hint"] =
+                    json!("Retry act() with an exact label from available, or use a hotkey/scroll");
+            }
+        }
+        ToolOutcome::new(false, false, false, payload)
     }
 
     async fn handle_hotkey(&self, args: Value) -> ToolOutcome {
@@ -993,6 +1008,92 @@ fn app_state_args(scope: &WindowScope, interactive_only: Option<bool>) -> Value 
         args["interactive_only"] = json!(interactive_only);
     }
     args
+}
+
+fn informative_tokens(text: &str) -> Vec<String> {
+    const STOPWORDS: &[&str] = &[
+        "the", "and", "for", "with", "from", "into", "button", "icon", "link", "bar", "box",
+        "field", "window", "modal", "dialog", "panel", "top", "bottom", "left", "right", "corner",
+        "center", "click", "press", "type", "open",
+    ];
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|part| part.len() >= 3)
+        .map(|part| part.to_ascii_lowercase())
+        .filter(|token| !STOPWORDS.contains(&token.as_str()))
+        .collect()
+}
+
+fn is_browser_chrome_label(label: &str) -> bool {
+    matches!(
+        label.to_ascii_lowercase().as_str(),
+        "back"
+            | "forward"
+            | "reload"
+            | "new tab"
+            | "minimize"
+            | "maximize"
+            | "restore"
+            | "close"
+            | "chrome"
+            | "customize and control google chrome"
+            | "view site information"
+            | "bookmark this tab"
+            | "address and search bar"
+            | "search tabs"
+            | "you"
+    )
+}
+
+fn visible_interactive_labels(nodes: &[AtspiNode], target: &str, max_items: usize) -> Vec<String> {
+    let target_tokens = informative_tokens(target);
+    let mut seen = std::collections::HashSet::new();
+    let mut ranked: Vec<(usize, bool, usize, String)> = Vec::new();
+
+    for (order, node) in nodes.iter().enumerate() {
+        if node
+            .states
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("hidden") || s.eq_ignore_ascii_case("defunct"))
+        {
+            continue;
+        }
+        if let Some(bounds) = &node.bounds {
+            if bounds.width <= 0 || bounds.height <= 0 {
+                continue;
+            }
+        }
+        let label = node_display_label(node);
+        let trimmed = label.trim();
+        if trimmed.is_empty() || trimmed.len() > 80 {
+            continue;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        let label_tokens = informative_tokens(trimmed);
+        let overlap = target_tokens
+            .iter()
+            .filter(|tok| {
+                label_tokens
+                    .iter()
+                    .any(|lt| lt == *tok || lt.contains(tok.as_str()))
+            })
+            .count();
+        let is_chrome = is_browser_chrome_label(trimmed);
+        ranked.push((overlap, !is_chrome, order, trimmed.to_owned()));
+    }
+
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    ranked
+        .into_iter()
+        .take(max_items)
+        .map(|(_, _, _, label)| label)
+        .collect()
 }
 
 #[cfg(test)]
