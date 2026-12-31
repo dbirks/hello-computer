@@ -402,17 +402,40 @@ impl CuaRouter {
             ActKind::Click | ActKind::DoubleClick | ActKind::RightClick | ActKind::Type
         )
         .then_some(true);
-        let (snapshot_id, state_window_title, nodes) =
+        let (mut snapshot_id, state_window_title, nodes) =
             match self.query_app_state(&scope, interactive_only).await {
                 Ok(state) => state,
                 Err(outcome) => return outcome,
             };
-        let window_title = state_window_title.or_else(|| scope.title.clone());
+        let mut window_title = state_window_title.or_else(|| scope.title.clone());
         if self.kill_switch.is_triggered() {
             return ToolOutcome::aborted();
         }
 
-        match match_atspi_nodes(&nodes, &target, self.cfg.atspi_match_threshold) {
+        let mut matched = match_atspi_nodes(&nodes, &target, self.cfg.atspi_match_threshold);
+        if matches!(matched, AtspiMatch::Miss(MissReason::LowConfidence))
+            && !self.kill_switch.is_triggered()
+        {
+            // Give brief UI transitions (e.g. Gtk.Stack, SPA modals) one settle retry.
+            let cancel = self.kill_switch.token();
+            tokio::select! {
+                _ = cancel.cancelled() => return ToolOutcome::aborted(),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => {}
+            }
+            if let Ok((retry_snap, retry_title, retry_nodes)) =
+                self.query_app_state(&scope, interactive_only).await
+            {
+                let retry_match =
+                    match_atspi_nodes(&retry_nodes, &target, self.cfg.atspi_match_threshold);
+                if !matches!(retry_match, AtspiMatch::Miss(_)) {
+                    snapshot_id = retry_snap;
+                    window_title = retry_title.or(window_title);
+                    matched = retry_match;
+                }
+            }
+        }
+
+        match matched {
             AtspiMatch::Unique { node, .. } => {
                 let resolved_label = resolved_safety_label(&node);
                 let verdict = self

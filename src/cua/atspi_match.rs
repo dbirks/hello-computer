@@ -103,6 +103,7 @@ pub fn parse_nodes_from_app_state(
     let node_values = value
         .pointer("/accessibility_tree/nodes")
         .and_then(Value::as_array)
+        .or_else(|| value.get("accessibility_tree").and_then(Value::as_array))
         .or_else(|| value.get("nodes").and_then(Value::as_array));
     let nodes = match node_values {
         Some(values) => values

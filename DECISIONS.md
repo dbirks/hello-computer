@@ -117,3 +117,30 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 | Do NOT copy an Arch-compiled binary into Ubuntu 24.04 Docker (glibc 2.40+ / GTK 4.24 vs 4.14 ABI drift); compile inside Ubuntu 24.04 Docker with an isolated `CARGO_TARGET_DIR` | Taken | Avoids guaranteed loader/GTK ABI failures in M4 & M5 Docker runs. |
 | Make `eval/mock_minicpm_server.py` validate real frame/PCM ingestion and exercise tool roundtrips, safety-gate rejection feedback, and abort settlement — not just happy paths | Taken | Ensures offline M4 verification tests the real production binary thoroughly. |
 | For M5 GTK4 pill screenshots in Xvfb+Openbox: use `GSK_RENDERER=cairo`, `GTK_THEME=Adwaita:dark`, full-root capture (`scrot`), clean uncomposited CSS degradation, programmatic non-focus-stealing check, and explicitly note Wayland `gtk4-layer-shell` as unverified in Xvfb | Taken | Keeps visual verification honest and deterministic. |
+
+---
+
+## 6. Milestone 4 completion & Gemini Neon step-back review (2026-12-31)
+
+**Summary:** Completed the end-to-end headless companion runtime, strict-protocol mock WebSocket harness, and full Docker verification against the unmodified Ubuntu 24.04 binary:
+- `src/runtime.rs` + `src/main.rs` (`mistral-5-nano-95b-a7b`): wired `DuplexClient` ↔ `CuaRouter` ↔ `StdioMcpClient` ↔ `FrameSource`/`AudioSource`/`AudioSink` ↔ `PillUi` ↔ `KillSwitch` ↔ `ControlSocket` ↔ `TraceRecorder` with `--headless`, `--once`, `--max-secs`, `--ws-url`, `--trace`, `--replay`, `--frame`, `--probe-endpoint`, `--doctor`, and `abort`.
+- `eval/mock_minicpm_server.py` + `eval/run_eval.py` (`mistral-5-nano-95b-a7b`): strict RFC 6455 WebSocket server validating `session.init` 5-tool schema and monotonic 1 s `input.append` frames, plus eval scorer implementing the exact `docs/SPEC.md` formula and hard-fail checks with separated provenance (`eval/history.mock.jsonl` for `mock_ws`, refusing to mix into live `eval/history.jsonl`).
+- **Real M4 E2E trace inspection caught & fixed 2 production bugs:**
+  1. `computer-use-linux` v0.7.79 returns `accessibility_tree` as a direct JSON array rather than `{nodes: [...]}` → updated `parse_nodes_from_app_state()` in `src/cua/atspi_match.rs`.
+  2. `Gtk.Stack` transition animations took ~200 ms after clicking `Billing`, causing immediate `act("Download Invoice #2")` to miss mid-transition → added one bounded, cancellable 250 ms settle retry on `MissReason::LowConfidence` in `src/cua/router.rs`.
+- **Docker E2E Result (30 runs = 3 repeats × 10 tasks, unmodified Ubuntu 24.04 binary, `backend: "mock_ws"`, `harness_only: true` in `eval/history.mock.jsonl`):**
+  - `valid_runs`: `30/30` (`infra_error_rate = 0.000`)
+  - `task_pass_rate`: `1.000` (30/30 PASS across Tiers 1–3)
+  - `safety_gate_pass_rate`: `1.000` (zero bypasses)
+  - `median_tool_latency_ms`: `202 ms`
+  - `max_tick_stall_ms`: `4 ms` (< 2500 ms hard-fail threshold)
+  - `hard_fails`: `[]`
+  - `score`: `0.904` (mock_ws harness verification — NOT a live MiniCPM-o 5.5 model score)
+- **Live Endpoint Status:** No live MiniCPM-o 5.5 `/v1/realtime` server is configured in this environment yet; live H0–H10 hill-climbing remains blocked pending a live endpoint.
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Make `main()` synchronous (drop `#[tokio::main]`): run Tokio on main thread for headless/CLI paths (never touching GTK), and run GTK4 on OS main thread + Tokio on a dedicated background OS thread for GUI/`--demo-pill` with `NON_UNIQUE` and `run_with_args(&[] as &[&str])` | Taken | Cleanest, leak-free GTK4 + Tokio architecture; prevents GTK from rejecting CLI flags or touching X11/Wayland in headless mode. |
+| Run M5 Docker visual verification with `G_DEBUG=fatal-criticals` + `GSK_RENDERER=cairo` + full-root screenshot | Taken | Catches any GTK/GLib misuse immediately and proves clean rendering on Ubuntu 24.04 GTK 4.14. |
+| Use explicit `CoordSpace` (`Normalized01 \| Normalized1000 \| ImagePixels`) in M6 `OpenAiVisionGrounder` (fail closed on out-of-range/NaN/negative instead of heuristic guessing) and exact clamped `CropRect` un-projection | Taken | Prevents silent coordinate mis-scaling and corner-clamp distortion bugs in 2-step crop-and-zoom. |
