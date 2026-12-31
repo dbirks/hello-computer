@@ -313,7 +313,10 @@ pub async fn probe_endpoint(
         let append = ClientFrame::InputAppend {
             input_id: "unit_000000".to_string(),
             audio_base64: encode_pcm_f32_le_base64(&vec![0.0_f32; CHUNK_SAMPLES_16K]),
-            video_frames: vec![STANDARD.encode([0xFF, 0xD8, 0xFF, 0xD9])],
+            // Minimal valid 1x1 baseline JPEG so live SGLang-Omni image decoders accept the probe.
+            video_frames: vec![
+                "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=".to_string(),
+            ],
         };
         let raw = encode_client_frame(&append, dialect)?;
         wire_lines.push(raw.clone());
@@ -1261,7 +1264,7 @@ mod tests {
             .iter()
             .find(|line| line["type"] == "input.append")
             .unwrap();
-        assert!(append["input"]["audio_base64"]
+        assert!(append["input"]["audio"]
             .as_str()
             .unwrap()
             .starts_with("<redacted:"));

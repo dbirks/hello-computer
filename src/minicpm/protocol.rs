@@ -213,14 +213,24 @@ pub fn encode_client_frame(
             input_id,
             audio_base64,
             video_frames,
-        } => json!({
-            "type": "input.append",
-            "input": {
-                "input_id": input_id,
-                "audio_base64": audio_base64,
-                "video_frames": video_frames
-            }
-        }),
+        } => match dialect {
+            WireDialect::OpenbmbFcDuplex => json!({
+                "type": "input.append",
+                "input": {
+                    "input_id": input_id,
+                    "audio": audio_base64,
+                    "video_frames": video_frames
+                }
+            }),
+            WireDialect::OpenaiCompat => json!({
+                "type": "input.append",
+                "input": {
+                    "input_id": input_id,
+                    "audio_base64": audio_base64,
+                    "video_frames": video_frames
+                }
+            }),
+        },
         ClientFrame::ToolResult {
             tool_call_id,
             content,
@@ -289,6 +299,7 @@ fn field<'a>(root: &'a Value, name: &str) -> Option<&'a Value> {
         "function",
         "function_call",
         "tool_call",
+        "call",
         "output",
     ] {
         if let Some(value) = root.get(container) {
@@ -361,6 +372,15 @@ pub fn decode_server_event(raw: &str, _dialect: WireDialect) -> Result<ServerEve
         "response.unit.committed" => Ok(ServerEvent::UnitCommitted {
             input_id: string_field(&root, &["input_id", "unit_id"]),
         }),
+        "response.done" => {
+            if root.get("is_listen").and_then(Value::as_bool) == Some(true) {
+                Ok(ServerEvent::UnitCommitted {
+                    input_id: root.get("unit_index").map(|value| format!("unit_{value}")),
+                })
+            } else {
+                Ok(ServerEvent::TextDone)
+            }
+        }
         "response.think.delta" => Ok(ServerEvent::ThinkDelta(required_delta(&root)?)),
         "response.spoken.delta" | "response.text.delta" => {
             Ok(ServerEvent::TextDelta(required_delta(&root)?))
@@ -371,6 +391,9 @@ pub fn decode_server_event(raw: &str, _dialect: WireDialect) -> Result<ServerEve
             Some("listen") => Ok(ServerEvent::Listen),
             Some("text") => Ok(ServerEvent::TextDelta(required_delta(&root)?)),
             Some("audio") => Ok(ServerEvent::AudioDeltaPcm24k(required_audio(&root)?)),
+            Some("tool_call") => Ok(ServerEvent::Ignored {
+                event_type: format!("{event_type}:tool_call"),
+            }),
             _ => Ok(ServerEvent::Ignored {
                 event_type: event_type.clone(),
             }),
@@ -410,9 +433,11 @@ pub fn decode_server_event(raw: &str, _dialect: WireDialect) -> Result<ServerEve
                 .ok_or(ProtocolError::MissingField("message"))?;
             Ok(ServerEvent::Error { code, message })
         }
-        "response.think.begin" | "response.think.end" => Ok(ServerEvent::Ignored {
-            event_type: event_type.clone(),
-        }),
+        "response.think.begin" | "response.think.end" | "session.closed" => {
+            Ok(ServerEvent::Ignored {
+                event_type: event_type.clone(),
+            })
+        }
         _ => Ok(ServerEvent::Ignored {
             event_type: event_type.clone(),
         }),
@@ -626,17 +651,25 @@ mod tests {
             };
             let encoded: Value =
                 serde_json::from_str(&encode_client_frame(&input, dialect).unwrap()).unwrap();
-            assert_eq!(
-                encoded,
-                json!({
+            let expected = match dialect {
+                WireDialect::OpenbmbFcDuplex => json!({
+                    "type": "input.append",
+                    "input": {
+                        "input_id": "unit_000001",
+                        "audio": "AAAAAA==",
+                        "video_frames": ["AAEC"]
+                    }
+                }),
+                WireDialect::OpenaiCompat => json!({
                     "type": "input.append",
                     "input": {
                         "input_id": "unit_000001",
                         "audio_base64": "AAAAAA==",
                         "video_frames": ["AAEC"]
                     }
-                })
-            );
+                }),
+            };
+            assert_eq!(encoded, expected);
 
             let result = ClientFrame::ToolResult {
                 tool_call_id: "call_1".to_string(),
@@ -709,6 +742,20 @@ mod tests {
             ServerEvent::UnitCommitted {
                 input_id: Some("u-1".to_string())
             }
+        );
+        assert_eq!(
+            decode(r#"{"type":"response.done","unit_index":0,"is_listen":true}"#),
+            ServerEvent::UnitCommitted {
+                input_id: Some("unit_0".to_string())
+            }
+        );
+        assert_eq!(
+            decode(r#"{"type":"response.done","unit_index":3,"is_listen":false}"#),
+            ServerEvent::TextDone
+        );
+        assert_eq!(
+            decode(r#"{"type":"response.done","unit_index":4}"#),
+            ServerEvent::TextDone
         );
         assert_eq!(
             decode(r#"{"type":"response.think.delta","delta":"thinking"}"#),
@@ -850,6 +897,20 @@ mod tests {
                 event_type: "response.think.begin".to_string()
             }
         );
+        assert_eq!(
+            decode(
+                r#"{"type":"response.output.delta","kind":"tool_call","call_id":"c-1","name":"act","arguments":"{}"}"#
+            ),
+            ServerEvent::Ignored {
+                event_type: "response.output.delta:tool_call".to_string()
+            }
+        );
+        assert_eq!(
+            decode(r#"{"type":"session.closed","session_id":"s-1"}"#),
+            ServerEvent::Ignored {
+                event_type: "session.closed".to_string()
+            }
+        );
         assert!(matches!(
             decode_server_event(
                 r#"{"type":"response.tool_call.begin"}"#,
@@ -888,6 +949,82 @@ mod tests {
         let raw = r#"{"type":"response.output.delta","kind":"text","delta":"hello"}"#;
         let value: Value = serde_json::from_str(&sanitize_for_wire_sample(raw)).unwrap();
         assert_eq!(value["delta"], "hello");
+    }
+
+    #[test]
+    fn decodes_live_wire_sample_events() {
+        let sample = include_str!("../../docs/wire_sample.jsonl");
+        let mut session_ready = 0;
+        let mut found_reply = false;
+        let mut listens = 0;
+        let mut units_committed = 0;
+        let mut text_done = 0;
+        let mut tool_call_deltas_ignored = 0;
+        let mut begins = Vec::new();
+        let mut dones = Vec::new();
+
+        for line in sample.lines().map(str::trim) {
+            if line.is_empty() {
+                continue;
+            }
+            let capture: Value = serde_json::from_str(line).unwrap();
+            if capture["dir"].as_str() != Some("s2c") {
+                continue;
+            }
+            let mut event = capture["ev"].clone();
+            if event["audio"]
+                .as_str()
+                .is_some_and(|audio| audio.starts_with("<redacted:"))
+            {
+                event["audio"] = Value::String("AAAAAAAAAAA=".to_string());
+            }
+            let decoded =
+                decode_server_event(&event.to_string(), WireDialect::OpenbmbFcDuplex).unwrap();
+            match decoded {
+                ServerEvent::SessionReady { .. } => session_ready += 1,
+                ServerEvent::TextDelta(text)
+                    if text.contains("Let me open your mail and reply") =>
+                {
+                    found_reply = true;
+                }
+                ServerEvent::Listen => listens += 1,
+                ServerEvent::UnitCommitted { .. } => units_committed += 1,
+                ServerEvent::TextDone => text_done += 1,
+                ServerEvent::ToolCallBegin { tool_call_id, name } => {
+                    assert_eq!(name, "act");
+                    begins.push(tool_call_id);
+                }
+                ServerEvent::ToolCallDone {
+                    tool_call_id,
+                    name,
+                    arguments,
+                } => {
+                    assert_eq!(name, "act");
+                    assert!(arguments.is_object());
+                    dones.push(tool_call_id);
+                }
+                ServerEvent::Ignored { event_type }
+                    if event_type == "response.output.delta:tool_call" =>
+                {
+                    tool_call_deltas_ignored += 1;
+                }
+                _ => {}
+            }
+        }
+
+        assert_eq!(session_ready, 1);
+        assert!(found_reply);
+        assert_eq!(begins.len(), 5);
+        assert_eq!(dones.len(), 5);
+        assert_eq!(tool_call_deltas_ignored, 5);
+        assert!(listens >= 1);
+        assert!(units_committed >= 1);
+        assert!(text_done >= 1);
+        for index in 0..5 {
+            let suffix = format!("-fc-call-{index}");
+            assert!(begins.iter().any(|id| id.ends_with(&suffix)));
+            assert!(dones.iter().any(|id| id.ends_with(&suffix)));
+        }
     }
 
     #[test]

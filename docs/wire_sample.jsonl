@@ -1,0 +1,56 @@
+{"dir": "c2s", "ev": {"type": "session.init", "payload": {"fc_duplex": true, "generate_audio": false, "system": {"segments": [{"kind": "text", "text": "You are a concise Linux desktop companion. Answer in 1 short sentence or call act."}]}, "tools": [{"type": "function", "function": {"name": "act", "description": "Act on a desktop UI target.", "parameters": {"type": "object", "properties": {"target": {"type": "string"}, "action": {"type": "string", "enum": ["click", "double_click", "right_click", "type", "scroll_up", "scroll_down"]}, "text": {"type": "string"}, "app": {"type": "string"}}, "required": ["target", "action"]}}}]}}}
+{"dir": "s2c", "ev": {"type": "session.created", "session_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0", "mode": "full_duplex", "input_mode": "omni"}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000000", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "listen", "unit_index": 0, "speak_probability": 4.05865202557365e-10, "end_of_turn": false, "server_send_ts": 1798753161.4862034}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 0, "text": "", "is_listen": true, "server_send_ts": 1798753161.4863453}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000001", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "listen", "unit_index": 1, "speak_probability": 6.691586174056852e-10, "end_of_turn": false, "server_send_ts": 1798753162.3759298}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 1, "text": "", "is_listen": true, "server_send_ts": 1798753162.3760662}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000002", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "listen", "unit_index": 2, "speak_probability": 1.7087563586315468e-09, "end_of_turn": false, "server_send_ts": 1798753163.4004014}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 2, "text": "", "is_listen": true, "server_send_ts": 1798753163.400552}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000003", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "text", "delta": "Let me open your mail and reply", "text": "Let me open your mail and reply", "unit_index": 3, "server_send_ts": 1798753164.7686374}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "audio", "audio": "<redacted:128000 b64>", "unit_index": 3, "server_send_ts": 1798753164.7690332}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 3, "text": "Let me open your mail and reply", "is_listen": false, "server_send_ts": 1798753164.7694128, "audio": "<redacted:128000 b64>"}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000004", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "text", "delta": " to Alex.", "text": " to Alex.", "unit_index": 4, "server_send_ts": 1798753165.6651454}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "audio", "audio": "<redacted:128000 b64>", "unit_index": 4, "server_send_ts": 1798753165.665569}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.begin", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-0", "unit_index": 4, "call": {"name": "act"}, "server_send_ts": 1798753165.6659997}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.done", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-0", "unit_index": 4, "call": {"name": "act", "arguments": {"target": "mail", "action": "click"}}, "server_send_ts": 1798753165.6659997}}
+{"dir": "c2s", "ev": {"type": "input.tool_result", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-0", "content": "{\"ok\": true, \"summary\": \"Opened Mail inbox; unread message from Alex: 'Does noon work for lunch?'\"}"}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "tool_call", "call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-0", "name": "act", "arguments": "{\"target\": \"mail\", \"action\": \"click\"}", "unit_index": 4, "server_send_ts": 1798753165.6659997}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 4, "text": " to Alex.", "is_listen": false, "server_send_ts": 1798753165.6660786, "audio": "<redacted:128000 b64>"}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000005", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "audio", "audio": "<redacted:87040 b64>", "unit_index": 5, "server_send_ts": 1798753166.7516236}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 5, "text": "", "is_listen": false, "server_send_ts": 1798753166.7522051, "audio": "<redacted:87040 b64>"}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000006", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.begin", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-1", "unit_index": 6, "call": {"name": "act"}, "server_send_ts": 1798753167.4899702}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.done", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-1", "unit_index": 6, "call": {"name": "act", "arguments": {"target": "message from Alex", "action": "click"}}, "server_send_ts": 1798753167.4899702}}
+{"dir": "c2s", "ev": {"type": "input.tool_result", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-1", "content": "{\"ok\": true, \"summary\": \"Opened Mail inbox; unread message from Alex: 'Does noon work for lunch?'\"}"}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "tool_call", "call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-1", "name": "act", "arguments": "{\"target\": \"message from Alex\", \"action\": \"click\"}", "unit_index": 6, "server_send_ts": 1798753167.4899702}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "listen", "unit_index": 6, "speak_probability": 1.0677028967620572e-06, "end_of_turn": false, "server_send_ts": 1798753167.4901824}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 6, "text": "", "is_listen": true, "server_send_ts": 1798753167.4902728}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000007", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.begin", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-2", "unit_index": 7, "call": {"name": "act"}, "server_send_ts": 1798753168.6312668}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.done", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-2", "unit_index": 7, "call": {"name": "act", "arguments": {"target": "reply button", "action": "click"}}, "server_send_ts": 1798753168.6312668}}
+{"dir": "c2s", "ev": {"type": "input.tool_result", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-2", "content": "{\"ok\": true, \"summary\": \"Opened Mail inbox; unread message from Alex: 'Does noon work for lunch?'\"}"}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "tool_call", "call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-2", "name": "act", "arguments": "{\"target\": \"reply button\", \"action\": \"click\"}", "unit_index": 7, "server_send_ts": 1798753168.6312668}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "listen", "unit_index": 7, "speak_probability": 0.007577240467071533, "end_of_turn": false, "server_send_ts": 1798753168.6314778}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 7, "text": "", "is_listen": true, "server_send_ts": 1798753168.6315277}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000008", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.begin", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-3", "unit_index": 8, "call": {"name": "act"}, "server_send_ts": 1798753169.7146974}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.done", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-3", "unit_index": 8, "call": {"name": "act", "arguments": {"target": "reply text area", "action": "type", "text": "Noon works for lunch."}}, "server_send_ts": 1798753169.7146974}}
+{"dir": "c2s", "ev": {"type": "input.tool_result", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-3", "content": "{\"ok\": true, \"summary\": \"Opened Mail inbox; unread message from Alex: 'Does noon work for lunch?'\"}"}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "tool_call", "call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-3", "name": "act", "arguments": "{\"target\": \"reply text area\", \"action\": \"type\", \"text\": \"Noon works for lunch.\"}", "unit_index": 8, "server_send_ts": 1798753169.7146974}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "listen", "unit_index": 8, "speak_probability": 9.422445828022319e-07, "end_of_turn": false, "server_send_ts": 1798753169.714949}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 8, "text": "", "is_listen": true, "server_send_ts": 1798753169.7150087}}
+{"dir": "c2s", "ev": {"type": "input.append", "input": {"input_id": "unit_000009", "audio": "<redacted:85336 b64>", "video_frames": ["<redacted:180 b64>"]}}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.begin", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-4", "unit_index": 9, "call": {"name": "act"}, "server_send_ts": 1798753170.7028403}}
+{"dir": "s2c", "ev": {"type": "response.tool_call.done", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-4", "unit_index": 9, "call": {"name": "act", "arguments": {"target": "send button", "action": "click"}}, "server_send_ts": 1798753170.7028403}}
+{"dir": "c2s", "ev": {"type": "input.tool_result", "tool_call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-4", "content": "{\"ok\": true, \"summary\": \"Opened Mail inbox; unread message from Alex: 'Does noon work for lunch?'\"}"}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "tool_call", "call_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0-fc-call-4", "name": "act", "arguments": "{\"target\": \"send button\", \"action\": \"click\"}", "unit_index": 9, "server_send_ts": 1798753170.7028403}}
+{"dir": "s2c", "ev": {"type": "response.output.delta", "kind": "listen", "unit_index": 9, "speak_probability": 7.338210252783028e-07, "end_of_turn": false, "server_send_ts": 1798753170.7030392}}
+{"dir": "s2c", "ev": {"type": "response.done", "unit_index": 9, "text": "", "is_listen": true, "server_send_ts": 1798753170.7030885}}
+{"dir": "c2s", "ev": {"type": "session.close"}}
+{"dir": "s2c", "ev": {"type": "session.closed", "session_id": "sess_efb2df3597b14b868062f4f1ff3fe4f0", "reason": "client_closed"}}

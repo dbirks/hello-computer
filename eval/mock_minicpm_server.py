@@ -361,8 +361,10 @@ class MockSession:
         expected_id = f"unit_{self.next_input:06d}"
         if input_value.get("input_id") != expected_id:
             self.fail(f"input_id must be {expected_id}")
-        audio = input_value.get("audio_base64")
-        strict_base64(audio, "audio_base64")
+        audio = input_value.get("audio")
+        if audio is None:
+            audio = input_value.get("audio_base64")
+        strict_base64(audio, "audio")
         frames = input_value.get("video_frames")
         if not isinstance(frames, list):
             self.fail("video_frames must be a list")
