@@ -325,7 +325,7 @@ fn devtools_hotkey_verdict() -> SafetyVerdict {
     }
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct KillSwitch {
     token: Arc<RwLock<CancellationToken>>,
 }

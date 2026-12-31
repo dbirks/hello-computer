@@ -15,6 +15,7 @@ use crate::{
     capture::{AudioSink, AudioSource, CapturedFrame, FrameSource},
     config::AppConfig,
     cua::{
+        grounder::OpenAiVisionGrounder,
         mcp_client::StdioMcpClient,
         router::CuaRouter,
         safety::{serve_control_socket, ControlCommand, KillSwitch, SafetyGate},
@@ -31,6 +32,8 @@ pub struct RuntimeOptions {
     pub frame_path: Option<std::path::PathBuf>,
     pub max_duration_secs: Option<u64>,
     pub single_session: bool,
+    pub kill_switch: Option<KillSwitch>,
+    pub shutdown: Option<CancellationToken>,
 }
 
 /// Decode a static image into the two representations used by the runtime.
@@ -139,21 +142,20 @@ pub async fn run_companion(
             .with_context(|| format!("failed to open trace output {}", cfg.trace.output_path))?
     };
     let safety = SafetyGate::new(cfg.safety.clone()).context("invalid safety configuration")?;
-    let kill_switch = KillSwitch::new();
+    let kill_switch = opts.kill_switch.clone().unwrap_or_default();
     let mcp = Arc::new(
         StdioMcpClient::spawn(&cfg.cua.mcp_binary, cfg.cua.tool_timeout_ms)
             .await
             .with_context(|| format!("failed to spawn MCP binary {}", cfg.cua.mcp_binary))?,
     );
 
-    if cfg.grounder.enabled {
-        tracing::warn!("grounder is enabled but OpenAiVisionGrounder is not wired in M4");
-    }
+    let grounder = OpenAiVisionGrounder::from_config_if_enabled(&cfg.grounder)
+        .context("failed to initialize optional vision grounder")?;
     let router = Arc::new(CuaRouter::new(
         mcp,
         safety,
         Arc::clone(&ui),
-        None,
+        grounder,
         Some(Arc::clone(&frames)),
         kill_switch.clone(),
         trace.clone(),
@@ -171,7 +173,7 @@ pub async fn run_companion(
         trace,
     ));
 
-    let shutdown = CancellationToken::new();
+    let shutdown = opts.shutdown.clone().unwrap_or_default();
     let socket_path = cfg.resolved_control_socket();
     if let Some(parent) = socket_path
         .parent()

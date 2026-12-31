@@ -314,26 +314,10 @@ fn build_widgets(window: &gtk4::ApplicationWindow, display: &gdk::Display) -> Pi
 
     let surface = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     surface.add_css_class("pill-surface");
-    // GTK's CSS parser has no `max-width` property. ConstraintLayout gives
-    // the same hard 360..520 px bounds without emitting theme warnings.
-    let layout = gtk4::ConstraintLayout::new();
-    surface.set_layout_manager(Some(layout.clone()));
-    use glib::translate::IntoGlib as _;
-    for (relation, width) in [
-        (gtk4::ConstraintRelation::Ge, 360.0),
-        (gtk4::ConstraintRelation::Le, 520.0),
-    ] {
-        let constraint = gtk4::Constraint::new_constant(
-            Some(&surface),
-            gtk4::ConstraintAttribute::Width,
-            relation,
-            width,
-            gtk4::ConstraintStrength::Required.into_glib(),
-        );
-        layout.add_constraint(constraint);
-    }
+    surface.set_width_request(380);
 
     let top_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    top_row.set_valign(gtk4::Align::Center);
     let status_dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     status_dot.set_width_request(10);
     status_dot.set_height_request(10);
@@ -343,6 +327,7 @@ fn build_widgets(window: &gtk4::ApplicationWindow, display: &gdk::Display) -> Pi
 
     let reply_label = make_wrapping_label(status_text(PillStatus::Idle), 3);
     reply_label.set_hexpand(true);
+    reply_label.set_max_width_chars(34);
     reply_label.add_css_class("pill-reply");
 
     let mic_button = make_button("Mic", "");
@@ -359,8 +344,10 @@ fn build_widgets(window: &gtk4::ApplicationWindow, display: &gdk::Display) -> Pi
     confirm_banner.add_css_class("pill-confirm-banner");
     confirm_banner.set_visible(false);
     let confirm_action = make_wrapping_label("", 3);
+    confirm_action.set_max_width_chars(46);
     confirm_action.add_css_class("pill-confirm-action");
     let confirm_reason = make_wrapping_label("", 3);
+    confirm_reason.set_max_width_chars(46);
     confirm_reason.add_css_class("pill-confirm-reason");
     let confirm_countdown = gtk4::Label::new(Some("60s"));
     confirm_countdown.add_css_class("pill-confirm-countdown");
@@ -957,9 +944,16 @@ fn build_controller(
         }
     });
 
-    window.present();
     if !layer_shell_active && display.backend().is_x11() {
+        // Realize the X11 window before mapping so we can apply EWMH no-focus,
+        // notification-type, always-on-top, and top-center hints BEFORE the WM
+        // maps it (preventing focus stealing on Openbox/EWMH WMs).
+        gtk4::prelude::WidgetExt::realize(&window);
+        let _ = position_x11_window(&controller.widgets.window, &controller.window_title);
+        window.set_visible(true);
         schedule_x11_position(&controller);
+    } else {
+        window.present();
     }
     Ok(controller)
 }
@@ -1085,7 +1079,8 @@ fn find_x11_window(
 fn position_x11_window(window: &gtk4::ApplicationWindow, title: &str) -> bool {
     use x11rb::{
         connection::Connection as _,
-        protocol::xproto::{ConfigureWindowAux, ConnectionExt as _},
+        protocol::xproto::{AtomEnum, ConfigureWindowAux, ConnectionExt as _, PropMode},
+        wrapper::ConnectionExt as _,
     };
 
     let display = gtk4::prelude::WidgetExt::display(window);
@@ -1108,12 +1103,78 @@ fn position_x11_window(window: &gtk4::ApplicationWindow, title: &str) -> bool {
     let Some(candidate) = find_x11_window(&connection, screen.root, title, 0) else {
         return false;
     };
+
+    // Set ICCCM WM_HINTS with InputHint=1 and input=0 (never take keyboard focus).
+    let wm_hints: [u32; 9] = [1, 0, 0, 0, 0, 0, 0, 0, 0];
+    let _ = connection.change_property32(
+        PropMode::REPLACE,
+        candidate,
+        AtomEnum::WM_HINTS,
+        AtomEnum::WM_HINTS,
+        &wm_hints,
+    );
+
+    let intern = |name: &[u8]| -> Option<u32> {
+        connection
+            .intern_atom(false, name)
+            .ok()?
+            .reply()
+            .ok()
+            .map(|r| r.atom)
+    };
+
+    // Set EWMH _NET_WM_USER_TIME = 0 (explicitly instruct EWMH WMs such as
+    // Openbox/Mutter/KWin not to focus the window when initially mapped).
+    if let Some(user_time) = intern(b"_NET_WM_USER_TIME") {
+        let _ = connection.change_property32(
+            PropMode::REPLACE,
+            candidate,
+            user_time,
+            AtomEnum::CARDINAL,
+            &[0],
+        );
+    }
+
+    // Set EWMH window type = NOTIFICATION and state = ABOVE + SKIP_TASKBAR + SKIP_PAGER + STICKY.
+    if let (Some(wm_type), Some(notif_type)) = (
+        intern(b"_NET_WM_WINDOW_TYPE"),
+        intern(b"_NET_WM_WINDOW_TYPE_NOTIFICATION"),
+    ) {
+        let _ = connection.change_property32(
+            PropMode::REPLACE,
+            candidate,
+            wm_type,
+            AtomEnum::ATOM,
+            &[notif_type],
+        );
+    }
+    if let Some(wm_state) = intern(b"_NET_WM_STATE") {
+        let states: Vec<u32> = [
+            b"_NET_WM_STATE_ABOVE".as_slice(),
+            b"_NET_WM_STATE_SKIP_TASKBAR".as_slice(),
+            b"_NET_WM_STATE_SKIP_PAGER".as_slice(),
+            b"_NET_WM_STATE_STICKY".as_slice(),
+        ]
+        .into_iter()
+        .filter_map(intern)
+        .collect();
+        if !states.is_empty() {
+            let _ = connection.change_property32(
+                PropMode::REPLACE,
+                candidate,
+                wm_state,
+                AtomEnum::ATOM,
+                &states,
+            );
+        }
+    }
+
     let width = match connection.get_geometry(candidate) {
         Ok(cookie) => cookie
             .reply()
             .map(|reply| i32::from(reply.width))
-            .unwrap_or(380),
-        Err(_) => 380,
+            .unwrap_or(420),
+        Err(_) => 420,
     };
     let x =
         (monitor_geometry.x() + (monitor_geometry.width() - width) / 2).max(monitor_geometry.x());

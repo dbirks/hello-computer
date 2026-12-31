@@ -144,3 +144,37 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 | Make `main()` synchronous (drop `#[tokio::main]`): run Tokio on main thread for headless/CLI paths (never touching GTK), and run GTK4 on OS main thread + Tokio on a dedicated background OS thread for GUI/`--demo-pill` with `NON_UNIQUE` and `run_with_args(&[] as &[&str])` | Taken | Cleanest, leak-free GTK4 + Tokio architecture; prevents GTK from rejecting CLI flags or touching X11/Wayland in headless mode. |
 | Run M5 Docker visual verification with `G_DEBUG=fatal-criticals` + `GSK_RENDERER=cairo` + full-root screenshot | Taken | Catches any GTK/GLib misuse immediately and proves clean rendering on Ubuntu 24.04 GTK 4.14. |
 | Use explicit `CoordSpace` (`Normalized01 \| Normalized1000 \| ImagePixels`) in M6 `OpenAiVisionGrounder` (fail closed on out-of-range/NaN/negative instead of heuristic guessing) and exact clamped `CropRect` un-projection | Taken | Prevents silent coordinate mis-scaling and corner-clamp distortion bugs in 2-step crop-and-zoom. |
+
+---
+
+## Milestone 5 Step-Back Review (2026-12-31)
+
+**What landed:**
+- `src/capture/screen.rs` (`ScreenBackend::{Auto, X11, Grim, Mcp, Mock}`, `X11FrameSource`, `GrimFrameSource`, `McpScreenshotFrameSource` with `tokio::sync::watch` cache + `Busy` fallback; 7 unit tests).
+- `src/ui/gtk_pill.rs` (GTK4 top-center floating pill, status dot, Mute/TTS/Stop buttons, 60s countdown amber Confirm/Deny banner, idle fade, optional `layer-shell` feature, X11 EWMH non-focus-stealing hints `WM_HINTS InputHint=0`, `_NET_WM_USER_TIME=0`, `_NET_WM_WINDOW_TYPE_NOTIFICATION`, `_NET_WM_STATE_ABOVE`; 4 unit tests).
+- `src/main.rs` + `src/runtime.rs` (sync `main()`, GTK4 on OS main thread + Tokio on dedicated background thread, shared in-process `KillSwitch`, bounded 2s `shutdown_timeout`, `--demo-pill` / `--demo-confirm` / `--demo-exit-secs`).
+- **Docker visual verification** (Ubuntu 24.04 Xvfb + Openbox, `G_DEBUG=fatal-criticals`, `GSK_RENDERER=cairo`, `GTK_THEME=Adwaita:dark`): visual inspection caught and fixed two real bugs (ConstraintLayout vertical collapse + X11 focus stealing). Re-verified both Listening and Confirm Banner states render cleanly with zero GTK criticals and `xdotool getactivewindow` unchanged (`4194308 == 4194308 == 4194308`).
+- **Live MiniCPM-o 5.5 wire trace breakthrough (`docs/wire_sample.jsonl`):** Connected to live `minicpm-o-5-5` `/v1/realtime?model=minicpm-o-5-5&mode=omni`, streamed `eval/audio_fixtures/request-01-af_heart.wav` + 1 fps JPEG, and recorded a 56-event 5-step tool-calling full-duplex trace (including `input.tool_result` roundtrips). Key live dialect findings: `input.append` uses `input.audio` (float32 16 kHz base64, not `audio_base64`), `response.tool_call.{begin,done}` nest `name`/`arguments` under `call: {}`, duplicate `response.output.delta` (`kind: "tool_call"`) must be ignored, and `response.done` closes each 1s unit.
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Share in-process `KillSwitch` directly between GTK Stop button and runtime (do not depend on UNIX socket I/O for emergency Stop) and cap Tokio teardown with `shutdown_timeout(2s)` | Taken | Wired `RuntimeOptions::{kill_switch, shutdown}` directly into `run_gtk_companion` and replaced `drop(runtime)` with `runtime.shutdown_timeout(Duration::from_secs(2))`. |
+| Prove one live MiniCPM-o 5.5 end-to-end Docker task (voice -> tool call -> tool result -> post-action frame) immediately after aligning `protocol.rs`, before trusting full H0 eval | Taken | Prevents wasting full 3-repeat eval time on continuous-duplex vs in-flight-tool pacing mismatches. |
+| Record GNOME Wayland (no `wlr-layer-shell` in Mutter) and KWin `InputHint=0` pointer clickability as unverified on real desktops | Taken | Logged honestly in `STATUS.md`; Docker Xvfb+Openbox proves X11 layout and non-focus-stealing, not Mutter/KWin. |
+
+---
+
+## Milestone 6 Step-Back Review (2026-12-31)
+
+**What landed:**
+- `src/cua/grounder.rs`: `OpenAiVisionGrounder` behind `grounder.enabled = false` (`from_config_if_enabled` returns `Ok(None)` with zero network/credential checks when disabled). Explicit fail-closed `CoordSpace::{ImagePixels, Normalized01, Normalized1000}` (rejects NaN/inf/negative/out-of-range; floors+clamps to `[0, dim - 1]`), edge/corner-clamped `compute_crop_region`, `unproject_crop_point`, `crop_png_region`, and 2-step `512x512` crop-and-zoom refinement over `/v1/chat/completions` verified against an in-process mock HTTP server (7 unit tests). Wired into `src/runtime.rs`, eliminating the last unused-dependency warning (`reqwest`).
+- Live MiniCPM-o 5.5 wire alignment (`src/minicpm/protocol.rs`, `src/minicpm/client.rs`, `eval/mock_minicpm_server.py`, `docs/wire_sample.jsonl`): `OpenbmbFcDuplex` sends `input.audio` (16 kHz float32 LE), extracts nested `call:{name, arguments}`, ignores duplicate `response.output.delta` (`kind: "tool_call"`), and decodes `response.done`. Golden unit test replays all 56 events in `docs/wire_sample.jsonl`.
+- Task audio fixtures: synthesized 16 kHz mono PCM16 WAV clips via `kokoro-82m` for all 10 dev tasks (`eval/audio_fixtures/T1-1.wav`..`T3-2.wav`) and 5 blind holdout tasks (`target/scratch/holdout_audio/`, kept blind and untracked).
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Time a real multi-step live MiniCPM-o 5.5 smoke run first before locking `--timeout` for H0 (don't under-budget 4–5 step chains at 18s if live pacing needs 25–30s) | Taken | Will run a single-task live smoke run (T1-2 + T2-1) before pre-registering and locking H0's `--timeout`. |
+| Watch H0 traces specifically for duplex timing collisions (duplicate tool calls while MCP runs), Kokoro WAV -> ASR target drift, and safety-gate retry loops | Taken | Will inspect >= 5 failing traces/screenshots after H0 separating ASR vs AT-SPI vs timing failures before H1. |
+| Verify `Grounder` disabled path skips URL/credential validation and enabled path runs pre-resolution safety gate + full-res display coords | Taken | Confirmed in `OpenAiVisionGrounder::from_config_if_enabled` and `CuaRouter::handle_act`. |
