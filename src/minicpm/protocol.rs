@@ -431,6 +431,16 @@ pub fn decode_server_event(raw: &str, _dialect: WireDialect) -> Result<ServerEve
                     _ => None,
                 })
                 .ok_or(ProtocolError::MissingField("message"))?;
+            if root.pointer("/sglang/fatal").and_then(Value::as_bool) == Some(false) {
+                tracing::warn!(
+                    code = code.as_deref().unwrap_or("non_fatal"),
+                    message = %message,
+                    "ignoring non-fatal server error"
+                );
+                return Ok(ServerEvent::Ignored {
+                    event_type: format!("non_fatal_error:{}", code.as_deref().unwrap_or("unknown")),
+                });
+            }
             Ok(ServerEvent::Error { code, message })
         }
         "response.think.begin" | "response.think.end" | "session.closed" => {
@@ -909,6 +919,14 @@ mod tests {
             decode(r#"{"type":"session.closed","session_id":"s-1"}"#),
             ServerEvent::Ignored {
                 event_type: "session.closed".to_string()
+            }
+        );
+        assert_eq!(
+            decode(
+                r#"{"type":"error","sglang":{"fatal":false},"error":{"code":"invalid_state","message":"frame unit already cut"}}"#
+            ),
+            ServerEvent::Ignored {
+                event_type: "non_fatal_error:invalid_state".to_string()
             }
         );
         assert!(matches!(

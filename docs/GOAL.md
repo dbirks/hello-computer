@@ -26,7 +26,8 @@ Each experiment gets its hypothesis and keep/revert rule written in `DECISIONS.m
 | H1 | Fast PNG encoding (`CompressionType::Fast`, `NoFilter`) in `src/capture/screen.rs` | Eliminate 200 ms `frame_capture` timeouts on `X11FrameSource` (`T3-2` + Chrome frame drops) | `score=0.725`, pass `19/30` (0.633), safety `1.000`, AT-SPI `0.511`, latency `257 ms`, stall `11 ms`, infra `0.000` (7 timeouts left) | not kept (reverted) |
 | H2 | Return `available` interactive labels on AT-SPI miss/ambiguity in `src/cua/router.rs` | Turn blind AT-SPI misses (`T2-2`) and generic Chrome ambiguity (`T1-5`) into 1-step recoveries | Run 1 `score=0.769` (21/30, `T1-5` 3/3), Confirm `score=0.763` (21/30); mean `0.766` (+0.037 vs H0), safety `1.000`, infra `0.000` | kept (confirmed) |
 | H3 | Lazy on-demand full-res PNG encoding + fast BGRX in `X11FrameSource` (`src/capture/screen.rs`) | Eliminate `frame_capture` 200 ms timeouts on 1 fps X11 ticks (`T3-2` + Chrome frame drops) | Run 1 `score=0.818` (21/27, 0 timeouts, 5 ms stall), Confirm `score=0.822` (22/28); mean `0.820` (+0.054 vs H2), safety `1.000` | kept (confirmed) |
-| H4 | Ignore non-fatal `"sglang": {"fatal": false}` errors in `src/minicpm/protocol.rs` | Stop harmless `"frame unit already cut"` notices from killing healthy sessions (`infra -> 0.000`, `T3-2` 3/3) | — | running |
+| H4 | Ignore non-fatal `"sglang": {"fatal": false}` errors in `src/minicpm/protocol.rs` | Stop harmless `"frame unit already cut"` notices from killing healthy sessions (`infra -> 0.000`, `T3-2` 3/3) | Run 1 `score=0.864` (26/30, `infra=0.000`, `T3-2` 3/3), Confirm `score=0.852` (23/27); mean `0.858` (+0.038 vs H3), safety `1.000` | kept (confirmed) |
+| H5 | Content-token overlap, hyphen normalization & 1-word containment penalty in `src/cua/atspi_match.rs` | Match natural spoken targets (`T1-5`, `T2-2`) on first try (raise AT-SPI hit rate & `T2-2` 3/3) | — | running |
 
 ## Finish Line
 
