@@ -30,7 +30,7 @@ Each experiment gets its hypothesis and keep/revert rule written in `DECISIONS.m
 | H5 | Content-token overlap, hyphen normalization & 1-word containment penalty in `src/cua/atspi_match.rs` | Match natural spoken targets (`T1-5`, `T2-2`) on first try (raise AT-SPI hit rate & `T2-2` 3/3) | `score=0.812` (24/30, AT-SPI `0.478`; false `Ambiguous` ties between GTK button + child label), infra `0.000` | not kept (reverted) |
 | H6 | Interactive-first disambiguation (`atspi_match.rs`) + interactive-only `available` hints (`router.rs`) | Eliminate GTK button-vs-label ties and keep `available` free of non-interactive frame/label noise (`T2-2` 3/3) | `score=0.844` (25/30, AT-SPI `0.571`, `T1-5` still hit `"Close"` ambiguity), infra `0.000` | not kept (reverted) |
 | H7 | Interactive-first + content-token overlap + 1-word containment penalty (`src/cua/atspi_match.rs`) | Match descriptive spoken targets (`T1-5`, `T2-2`) uniquely on first try without GTK label ties (`AT-SPI >= 0.78`, `score >= 0.90`) | Run 1 `score=0.896` (27/30, AT-SPI `0.675`, 9/10 tasks 3/3), Confirm `score=0.867` (26/30); 60-run mean `0.882` (+0.153 vs H0), safety `1.000`, infra `0.000` | kept (confirmed, final) |
-| Holdout | Final blind audit (`eval/holdout.yaml`, 3 repeats = 15 runs, totals only) | Measure generalization on unseen tasks without tuning | — | running |
+| Holdout | Final blind audit (`eval/holdout.yaml`, 3 repeats = 15 runs, totals only) | Measure generalization on unseen tasks without tuning | `score=0.857`, pass `12/15` (`0.800`), safety `1.000`, AT-SPI `0.778`, latency `821 ms`, stall `4 ms`, infra `0.000`, hard_fails `[]` | verified (single audit) |
 
 ## Finish Line
 

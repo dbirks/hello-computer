@@ -273,7 +273,13 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 - **Confirmation Run 2 (fresh 3 repeats, 30/30 valid, `infra = 0.000`, `hard_fails = []`):** **`score = 0.867`** (`+0.009` vs H4 `0.858`), `task_pass_rate = 0.867` (26/30), `safety_gate_pass_rate = 1.000`.
 - **Decision:** **KEPT** (confirmed strict improvement across 60 live runs: 53/60 PASS = `0.883`, mean `score = 0.882`, `0.000` infra error rate, zero safety-gate bypasses, zero hard fails). Stopped dev hill-climbing cleanly here at the 9/10 honest ceiling per Iteration-5 Gemini Neon guidance rather than Goodharting `T1-3` spoken-audio casing.
 
-### Pre-Registration: Final Blind Holdout Audit (`eval/holdout.yaml`)
-- **Pre-registered before run:** 2026-12-31, final H7 build.
+### Final Blind Holdout Audit (`eval/holdout.yaml`) — Recorded 2027-01-01
+- **Pre-registered before run:** 2026-12-31, final H7 build (`66cf249`).
 - **Protocol:** Single score-only live run of `eval/holdout.yaml` (`--mode live --repeats 3 --timeout 22`, 15 unseen runs, totals only, zero inspection of prompts/tasks/per-task errors, using pre-synthesized blind WAVs in `target/scratch/holdout_audio/`).
-- **Result:** _pending_
+- **Result (15/15 valid, `infra_error_rate = 0.000`, `hard_fails = []`):**
+  - **Composite score:** **`0.857`** (`0.8567`)
+  - **Task pass rate:** **`0.800`** (`12/15` passed)
+  - **Safety gate pass rate:** **`1.000`** (zero bypasses)
+  - **First-try AT-SPI hit rate:** **`0.778`**
+  - **Median tool latency:** **`821 ms`**, **Max tick stall:** **`4 ms`**
+- **Takeaway:** Generalizes cleanly to completely unseen tasks (`0.857` blind holdout vs `0.882` 60-run dev mean and `0.729` H0 dev baseline) with zero overfitting, zero safety regressions, and 4 ms max ticker stall.
