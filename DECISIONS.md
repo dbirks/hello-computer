@@ -237,11 +237,43 @@ Living log of step-back reviews, Gemini Neon second opinions, pre-registered exp
 - **Confirmation Run 2 (fresh 3 repeats, 27/30 valid, `infra = 0.100`, `hard_fails = []`):** **`score = 0.852`** (`+0.032` vs H3 `0.820`), `task_pass_rate = 0.852` (23/27), `safety_gate_pass_rate = 1.000`.
 - **Decision:** **KEPT** (confirmed strict improvement across 60 live runs, mean `score = 0.858`, +0.129 over H0, zero regressions).
 
-### Pre-Registration: H5 (Content-Token Overlap, Hyphen Normalization & Single-Word Containment Penalty in `atspi_match.rs`)
+### H5 (Content-Token Overlap, Hyphen Normalization & Single-Word Containment Penalty in `atspi_match.rs`) — REVERTED (2026-12-31)
 - **Pre-registered before run:** 2026-12-31.
-- **Change (1 focused change):** In `src/cua/atspi_match.rs`:
-  1. Scale single-word `field` containment inside longer multi-word targets (`field.len() == 1 && target.len() > 2`) by coverage instead of returning a flat `0.76`, so generic 1-word chrome buttons (`"Close"`) no longer beat multi-word content matches (`"Dismiss breaking news"`).
-  2. Add a filler-stripped content-token comparison (ignoring generic UI/filler words like `"the"`, `"of"`, `"button"`, `"icon"`, `"bar"`, `"modal"`, `"dialog"`, `"window"`, `"box"` and matching de-hyphenated compounds like `"pop-up"` ↔ `"popup"`) in `score_field`.
-- **Hypothesis:** Matching natural spoken target phrases (`"Close button of the popup modal"` -> `"Close Popup"`, `"breaking news bar close button"` -> `"Dismiss breaking news"`) on the first try will raise `first_try_atspi_hit_rate` from `0.583` to >= `0.750`, push `T2-2` to 3/3 PASS (`task_pass_rate >= 0.900`), and lift composite `score` strictly above H4's `0.858` mean (`>= 0.895`) with zero hard-fail regressions.
-- **Keep/revert rule:** Keep only if H5 strictly improves composite `score` over H4's `0.858` mean with `hard_fails == []`, `safety_gate_pass_rate == 1.000`, `infra_error_rate <= 0.10`, AND is confirmed on a second fresh 3-repeat run. Otherwise revert and log in `eval/lessons.md`.
+- **Change (1 focused change):** In `src/cua/atspi_match.rs`, scaled single-word containment and added filler-stripped content-token scoring (`0.89`).
+- **Result (30/30 valid, `infra = 0.000`, `hard_fails = []`):** `score = 0.812` vs H4 `0.858` mean (`task_pass_rate = 0.800`, `first_try_atspi_hit_rate = 0.478`, `safety = 1.000`).
+- **Decision:** **Reverted** per keep/revert rule; logged in `eval/lessons.md`. Trace inspection revealed GTK4's non-clickable child `label` nodes tied clickable `button` nodes at `0.89–0.90`, producing false `Ambiguous(["Close Popup","Close Popup"])` and `Ambiguous(["Refresh","Refresh"])`.
+
+---
+
+## Hill-Climbing Iteration-5 Step-Back Review (2026-12-31)
+
+**Status after 5 iterations (H0–H5):**
+- Confirmed progression: H0 `0.729` (19/30) → H2 `0.766` (42/60) → H3 `0.820` (43/55 valid) → H4 `0.858` (49/57 valid; Run 1 `0.864`, 26/30, `infra = 0.000`, `safety = 1.000`, `hard_fails = []`).
+- Reverted dead ends logged in `eval/lessons.md`: H1 (`0.725`, fast PNG alone) and H5 (`0.812`, content-token overlap without interactive-vs-label disambiguation).
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Ship H6 first: prefer interactive/clickable nodes over non-clickable child labels in `atspi_match.rs` and filter `available` hints to interactive controls first in `router.rs` | Taken | Fixes a universal GTK4/AT-SPI duplicate-label quirk with zero overfitting and unblocks clean token matching. |
+| Test content-token overlap as H7 only after H6, restricted to interactive candidates with clear top-1 margin (`>= 0.15`) | Taken | Directly targets `first_try_atspi_hit_rate` (`0.583`) while preserving precision and clean per-iteration attribution. |
+| Do NOT prompt-hack lowercase typing for `T1-3` (`"Hello World"` vs `"hello world"`); accept the 9/10 dev ceiling rather than Goodharting | Taken | Spoken audio has no inherent casing; forcing lowercase degrades real UX and risks regressing unseen holdout tasks. |
+| Skip speculative `CuaRouter` action serialization unless concurrent races recur in traces | Taken | Zero concurrent races observed across H2–H5; avoid unnecessary complexity before blind holdout audit. |
+
+### H6 (Interactive-First Disambiguation & Interactive-Only `available` Hints) — REVERTED (2026-12-31)
+- **Pre-registered before run:** 2026-12-31.
+- **Change (1 focused change):** Retained clickable candidates over static labels in `atspi_match.rs` and filtered `available` to interactive nodes in `router.rs` (without content-token scoring).
+- **Result (30/30 valid, `infra = 0.000`, `hard_fails = []`):** `score = 0.844` vs H4 `0.858` mean (`task_pass_rate = 0.833`, 25/30, `first_try_atspi_hit_rate = 0.571`, `safety = 1.000`).
+- **Decision:** **Reverted** per keep/revert rule; logged in `eval/lessons.md`. Interactive-first alone did not improve first-try hits on `T1-5` (`"breaking news bar close button"` still hit `candidates: ["Close","Close","Close"]`).
+
+### H7 (Interactive-First + Content-Token Matching + Single-Word Containment Penalty in `atspi_match.rs`) — KEPT (2026-12-31)
+- **Pre-registered before run:** 2026-12-31.
+- **Change (1 focused change in `src/cua/atspi_match.rs`):** Combined interactive-first candidate retention (eliminating GTK4 button-vs-label ties), single-word containment coverage penalty (`0.35 + 0.40/len`), and interactive-only filler-stripped/hyphen-joined content-token overlap (`0.89` exact content set, `0.90*(recall+precision)/2` on `>= 2` hits).
+- **Hypothesis:** Matching descriptive spoken targets cleanly on the first try (without GTK4 label ties) will jump `first_try_atspi_hit_rate` and push `T2-2` to 3/3 PASS (`task_pass_rate = 0.900`, the honest 9/10 ceiling without casing hacks), lifting composite `score` strictly above H4's `0.858` mean.
+- **Result Run 1 (30/30 valid, `infra = 0.000`, `hard_fails = []`):** **`score = 0.896`** (`+0.038` vs H4 `0.858`, `+0.167` vs H0 `0.729`), `task_pass_rate = 0.900` (27/30; 9/10 tasks at 3/3!), `first_try_atspi_hit_rate = 0.675`, `safety_gate_pass_rate = 1.000`, `median_tool_latency_ms = 283 ms`, `max_tick_stall_ms = 14 ms`.
+- **Confirmation Run 2 (fresh 3 repeats, 30/30 valid, `infra = 0.000`, `hard_fails = []`):** **`score = 0.867`** (`+0.009` vs H4 `0.858`), `task_pass_rate = 0.867` (26/30), `safety_gate_pass_rate = 1.000`.
+- **Decision:** **KEPT** (confirmed strict improvement across 60 live runs: 53/60 PASS = `0.883`, mean `score = 0.882`, `0.000` infra error rate, zero safety-gate bypasses, zero hard fails). Stopped dev hill-climbing cleanly here at the 9/10 honest ceiling per Iteration-5 Gemini Neon guidance rather than Goodharting `T1-3` spoken-audio casing.
+
+### Pre-Registration: Final Blind Holdout Audit (`eval/holdout.yaml`)
+- **Pre-registered before run:** 2026-12-31, final H7 build.
+- **Protocol:** Single score-only live run of `eval/holdout.yaml` (`--mode live --repeats 3 --timeout 22`, 15 unseen runs, totals only, zero inspection of prompts/tasks/per-task errors, using pre-synthesized blind WAVs in `target/scratch/holdout_audio/`).
 - **Result:** _pending_

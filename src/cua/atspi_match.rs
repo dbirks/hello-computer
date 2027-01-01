@@ -255,6 +255,32 @@ fn normalized_tokens(value: &str) -> Vec<String> {
         .collect()
 }
 
+fn content_tokens(value: &str) -> Vec<String> {
+    const FILLER: &[&str] = &[
+        "the", "of", "on", "in", "a", "an", "to", "for", "button", "icon", "bar", "modal",
+        "dialog", "window", "box", "field", "link", "tab", "toggle", "text", "area",
+    ];
+    // Join hyphenated compounds ("pop-up" -> "popup", "sign-in" -> "signin")
+    // before splitting on non-alphanumeric separators.
+    let mut joined = String::with_capacity(value.len());
+    let chars: Vec<char> = value.chars().collect();
+    for (idx, &ch) in chars.iter().enumerate() {
+        if ch == '-'
+            && idx > 0
+            && idx + 1 < chars.len()
+            && chars[idx - 1].is_ascii_alphanumeric()
+            && chars[idx + 1].is_ascii_alphanumeric()
+        {
+            continue;
+        }
+        joined.push(ch);
+    }
+    normalized_tokens(&joined)
+        .into_iter()
+        .filter(|tok| !FILLER.contains(&tok.as_str()))
+        .collect()
+}
+
 fn role_cues(role: CanonicalRole) -> &'static [&'static str] {
     match role {
         CanonicalRole::Button => &[
@@ -339,6 +365,12 @@ fn containment_score(target: &[String], field: &[String]) -> f32 {
         return 0.84;
     }
     if field.len() < target.len() && contains_token_sequence(target, field) {
+        // Avoid letting a single generic word (e.g. "Close") dominate a much
+        // longer descriptive target phrase ("breaking news bar close button").
+        if field.len() == 1 && target.len() > 2 {
+            let coverage = 1.0 / target.len() as f32;
+            return (0.35 + 0.40 * coverage).min(0.75);
+        }
         if target[..field.len()].eq(field) {
             return 0.80;
         }
@@ -380,7 +412,9 @@ fn overlap_score(target: &[String], field: &[String], role: CanonicalRole) -> f3
 fn score_field(
     field: Option<&str>,
     target: &[String],
+    content_target: &[String],
     role: CanonicalRole,
+    interactive: bool,
     exact_score: f32,
 ) -> f32 {
     let Some(field) = field else {
@@ -402,18 +436,61 @@ fn score_field(
         return 0.90;
     }
 
-    let containment = containment_score(target, &field_tokens);
-    if containment > 0.0 {
-        return containment;
+    let mut best = containment_score(target, &field_tokens);
+    if best == 0.0 {
+        best = overlap_score(target, &field_tokens, role);
     }
-    overlap_score(target, &field_tokens, role)
+
+    if interactive && !content_target.is_empty() {
+        let content_field = content_tokens(field);
+        if !content_field.is_empty() {
+            let content_score = if same_token_set(content_target, &content_field) {
+                0.89
+            } else {
+                let t_set: HashSet<&str> = content_target.iter().map(String::as_str).collect();
+                let f_set: HashSet<&str> = content_field.iter().map(String::as_str).collect();
+                let hits = t_set.intersection(&f_set).count();
+                if hits >= 2 {
+                    let recall = hits as f32 / t_set.len() as f32;
+                    let precision = hits as f32 / f_set.len() as f32;
+                    (0.90 * (recall + precision) / 2.0).min(0.84)
+                } else {
+                    0.0
+                }
+            };
+            best = best.max(content_score);
+        }
+    }
+    best
 }
 
-fn score_node(node: &AtspiNode, target: &[String]) -> f32 {
+fn score_node(node: &AtspiNode, target: &[String], content_target: &[String]) -> f32 {
     let role = canonical_role(&node.role);
-    let name_score = score_field(node.name.as_deref(), target, role, 1.0);
-    let text_score = score_field(node.text.as_deref(), target, role, 0.95);
-    let description_score = score_field(node.description.as_deref(), target, role, 0.92);
+    let interactive = is_clickable(node);
+    let name_score = score_field(
+        node.name.as_deref(),
+        target,
+        content_target,
+        role,
+        interactive,
+        1.0,
+    );
+    let text_score = score_field(
+        node.text.as_deref(),
+        target,
+        content_target,
+        role,
+        interactive,
+        0.95,
+    );
+    let description_score = score_field(
+        node.description.as_deref(),
+        target,
+        content_target,
+        role,
+        interactive,
+        0.92,
+    );
     name_score.max(text_score).max(description_score)
 }
 
@@ -430,10 +507,11 @@ pub fn match_atspi_nodes(nodes: &[AtspiNode], target: &str, threshold: f32) -> A
         .cloned()
         .collect();
     let target_tokens = normalized_tokens(target);
+    let target_content = content_tokens(target);
     let mut deduplicated: HashMap<usize, (AtspiNode, f32)> = HashMap::new();
 
     for node in &visible_nodes {
-        let score = score_node(node, &target_tokens);
+        let score = score_node(node, &target_tokens, &target_content);
         let matched = hoist_clickable_ancestor(&visible_nodes, node);
         let entry = deduplicated
             .entry(matched.index)
@@ -457,6 +535,12 @@ pub fn match_atspi_nodes(nodes: &[AtspiNode], target: &str, threshold: f32) -> A
             MissReason::LowConfidence
         };
         return AtspiMatch::Miss(reason);
+    }
+
+    // Prefer interactive/clickable candidates over non-clickable static labels
+    // when both match above threshold (GTK4 exposes child labels alongside buttons).
+    if candidates.iter().any(|(node, _)| is_clickable(node)) {
+        candidates.retain(|(node, _)| is_clickable(node));
     }
 
     candidates.sort_by(|(left_node, left_score), (right_node, right_score)| {
@@ -710,5 +794,34 @@ mod tests {
 
         let truncated = format_screen_summary(&nodes, false, None, 400);
         assert!(truncated.chars().count() <= 400);
+    }
+
+    #[test]
+    fn interactive_content_matching_prefers_specific_buttons_over_labels_and_generic_chrome() {
+        // GTK4 exposes a clickable button alongside a non-clickable child label with the same name.
+        let modal_nodes = vec![
+            node(1, "button", Some("Close Popup")),
+            node(2, "label", Some("Close Popup")),
+            node(3, "button", Some("Refresh")),
+        ];
+        let (matched, _) = unique(match_atspi_nodes(
+            &modal_nodes,
+            "Close button of the pop-up modal",
+            0.55,
+        ));
+        assert_eq!(matched.index, 1);
+
+        // Multi-word descriptive target should beat generic 1-word chrome buttons ("Close").
+        let chrome_nodes = vec![
+            node(10, "push button", Some("Close")),
+            node(11, "push button", Some("Close")),
+            node(12, "push button", Some("Dismiss breaking news")),
+        ];
+        let (matched, _) = unique(match_atspi_nodes(
+            &chrome_nodes,
+            "breaking news bar close button",
+            0.55,
+        ));
+        assert_eq!(matched.index, 12);
     }
 }
