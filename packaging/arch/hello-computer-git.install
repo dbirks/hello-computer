@@ -1,0 +1,26 @@
+post_install() {
+  cat <<'EOF'
+==> hello-computer quickstart (Arch Linux + GNOME):
+  1. Install desktop actuation backend from the AUR (if not already installed):
+       yay -S computer-use-linux-bin gnome-shell-extension-computer-use-linux
+  2. Enable GNOME accessibility & check desktop readiness:
+       computer-use-linux setup
+       hello-computer --doctor
+  3. Copy the example config and point it at your MiniCPM-o 5.5 endpoint:
+       mkdir -p ~/.config/hello-computer
+       cp /usr/share/doc/hello-computer-git/config.example.toml ~/.config/hello-computer/config.toml
+     Or export:
+       export HELLO_COMPUTER_WS_URL="wss://<your-host>/v1/realtime?model=minicpm-o-5-5&mode=omni"
+       export MINICPM_API_KEY="<your-key>"
+  4. Bind a GNOME global shortcut (e.g. Super+Escape) to:
+       hello-computer abort
+  5. Test & run:
+       hello-computer --probe-endpoint
+       hello-computer --demo-pill
+       hello-computer --config ~/.config/hello-computer/config.toml
+EOF
+}
+
+post_upgrade() {
+  post_install
+}

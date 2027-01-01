@@ -1,0 +1,80 @@
+# Maintainer: David Birks <david@birks.dev>
+
+pkgname=hello-computer-git
+pkgver=0.2.0.r0.g0000000
+pkgrel=1
+pkgdesc="Lightweight Linux desktop companion over MiniCPM-o 5.5 full-duplex WebSocket and computer-use-linux MCP"
+arch=('x86_64' 'aarch64')
+url="https://github.com/dbirks/hello-computer"
+license=('Apache-2.0')
+depends=(
+  'alsa-lib'
+  'at-spi2-core'
+  'gcc-libs'
+  'glib2'
+  'glibc'
+  'gtk4'
+)
+makedepends=(
+  'cargo'
+  'git'
+  'pkgconf'
+)
+optdepends=(
+  'computer-use-linux: MCP server for AT-SPI, portals, and desktop actuation (AUR; or computer-use-linux-bin)'
+  'gnome-shell-extension-computer-use-linux: GNOME Shell window targeting extension (AUR)'
+  'pipewire-alsa: PipeWire audio backend for ALSA/cpal mic and TTS playback'
+  'grim: fast native screen capture on wlroots Wayland compositors'
+  'gtk4-layer-shell: Wayland overlay support when built with --features layer-shell'
+)
+provides=('hello-computer')
+conflicts=('hello-computer')
+# Disable GCC LTO from /etc/makepkg.conf because ring's C/asm objects fail to
+# link cleanly when CFLAGS includes -flto=auto (ArchWiki Rust guidelines).
+options=('!lto')
+install="${pkgname}.install"
+source=("${pkgname}::git+https://github.com/dbirks/hello-computer.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  if git describe --long --tags --abbrev=7 --match 'v*' >/dev/null 2>&1; then
+    git describe --long --tags --abbrev=7 --match 'v*' \
+      | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  else
+    local base_ver
+    base_ver="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+    printf '%s.r%s.g%s' \
+      "${base_ver:-0.2.0}" \
+      "$(git rev-list --count HEAD)" \
+      "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+prepare() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --release
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm0755 -t "$pkgdir/usr/bin/" "target/release/hello-computer"
+  install -Dm0644 config.example.toml "$pkgdir/usr/share/doc/${pkgname}/config.example.toml"
+  install -Dm0644 README.md "$pkgdir/usr/share/doc/${pkgname}/README.md"
+  install -Dm0644 LICENSE "$pkgdir/usr/share/licenses/${pkgname}/LICENSE"
+}
