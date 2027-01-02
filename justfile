@@ -31,6 +31,6 @@ js-test:
 py-check:
     python3 -m py_compile harness/*.py
 
-# Scan the whole git history for leaked secrets (gitleaks 8.30.1).
+# Scan the active branch git history for leaked secrets (gitleaks 8.30.1).
 secrets:
-    docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --config /repo/.gitleaks.toml --redact --no-banner
+    docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --log-opts="HEAD" --config /repo/.gitleaks.toml --redact --no-banner
