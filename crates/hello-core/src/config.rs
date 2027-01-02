@@ -9,6 +9,19 @@ use thiserror::Error;
 use crate::core::skycua::{SkyCuaDomain, SkyCuaMode};
 use crate::core::voice::MiniCpmDialect;
 
+/// Resolve a secret from the environment without logging its value.
+///
+/// Empty variable names and empty values are treated as absent. In particular,
+/// this helper never includes a secret in an error message.
+pub fn resolve_env_secret(env_var_name: &str) -> Option<String> {
+    if env_var_name.is_empty() {
+        return None;
+    }
+    std::env::var(env_var_name)
+        .ok()
+        .filter(|value| !value.is_empty())
+}
+
 #[derive(Debug, Error)]
 pub enum ConfigError {
     #[error("failed to read config file {path}: {source}")]
@@ -159,11 +172,210 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    pub fn load_from_path(_path: &Path) -> Result<Self, ConfigError> {
-        Ok(Self::default())
+    /// Load and validate a TOML configuration file, then apply environment overrides.
+    pub fn load_from_path(path: &Path) -> Result<Self, ConfigError> {
+        let source = std::fs::read_to_string(path).map_err(|source| ConfigError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let mut config: Self = toml::from_str(&source)?;
+        config.apply_env_overrides();
+        config.validate()?;
+        Ok(config)
     }
 
+    /// Load the explicit config path, the per-user config, or the built-in defaults.
     pub fn load_default() -> Result<Self, ConfigError> {
-        Ok(Self::default())
+        if let Some(path) =
+            std::env::var_os("HELLO_COMPUTER_CONFIG").filter(|value| !value.is_empty())
+        {
+            return Self::load_from_path(Path::new(&path));
+        }
+
+        let user_config = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .map(|home| {
+                home.join(".config")
+                    .join("hello-computer")
+                    .join("config.toml")
+            })
+            .filter(|path| path.exists());
+
+        if let Some(path) = user_config {
+            return Self::load_from_path(&path);
+        }
+
+        let mut config = Self::default();
+        config.apply_env_overrides();
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Apply the two supported endpoint overrides. Empty environment values are
+    /// ignored so an accidentally empty variable cannot erase a configured URL.
+    pub fn apply_env_overrides(&mut self) {
+        if let Some(url) = std::env::var("SKYCUA_URL")
+            .ok()
+            .filter(|value| !value.is_empty())
+        {
+            self.skycua.base_url = url;
+        }
+        if let Some(url) = std::env::var("MINICPM_WS_URL")
+            .ok()
+            .filter(|value| !value.is_empty())
+        {
+            self.voice.minicpm_ws_url = url;
+        }
+    }
+
+    /// Validate values which would make an episode or its safety controls unsafe.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.skycua.max_steps == 0 {
+            return Err(ConfigError::Validation(
+                "skycua.max_steps must be greater than 0".to_string(),
+            ));
+        }
+        if !(self.skycua.frame_diff_threshold > 0.0 && self.skycua.frame_diff_threshold < 1.0) {
+            return Err(ConfigError::Validation(
+                "skycua.frame_diff_threshold must be in (0.0, 1.0)".to_string(),
+            ));
+        }
+        if !(self.skycua.repeat_coord_epsilon > 0.0 && self.skycua.repeat_coord_epsilon < 1.0) {
+            return Err(ConfigError::Validation(
+                "skycua.repeat_coord_epsilon must be in (0.0, 1.0)".to_string(),
+            ));
+        }
+        if self.safety.takeover_mouse_px == 0 {
+            return Err(ConfigError::Validation(
+                "safety.takeover_mouse_px must be greater than 0".to_string(),
+            ));
+        }
+        if self.safety.confirm_timeout_secs == 0 {
+            return Err(ConfigError::Validation(
+                "safety.confirm_timeout_secs must be greater than 0".to_string(),
+            ));
+        }
+        if self.skycua.base_url.trim().is_empty() {
+            return Err(ConfigError::Validation(
+                "skycua.base_url must not be empty".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::sync::Mutex;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<OsString>)>,
+    }
+
+    impl EnvGuard {
+        fn new(names: &[&'static str]) -> Self {
+            Self {
+                saved: names
+                    .iter()
+                    .map(|name| (*name, std::env::var_os(name)))
+                    .collect(),
+            }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (name, value) in &self.saved {
+                match value {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn repo_example_parses_with_expected_defaults() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let _guard = EnvGuard::new(&["SKYCUA_URL", "MINICPM_WS_URL"]);
+        std::env::remove_var("SKYCUA_URL");
+        std::env::remove_var("MINICPM_WS_URL");
+
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config.example.toml");
+        let config = AppConfig::load_from_path(&path).unwrap();
+
+        assert_eq!(config.skycua.base_url, "http://127.0.0.1:18000");
+        assert_eq!(config.skycua.max_steps, 40);
+        assert_eq!(config.skycua.max_escalations, 12);
+        assert_eq!(config.skycua.frame_diff_threshold, 0.002);
+        assert_eq!(config.skycua.repeat_coord_epsilon, 0.025);
+        assert_eq!(config.voice.backend, VoiceBackend::Disabled);
+        assert_eq!(
+            config.voice.minicpm_dialect,
+            crate::core::voice::MiniCpmDialect::OpenbmbFcDuplex
+        );
+        assert!(config.safety.confirm_gate_enabled);
+        assert_eq!(config.safety.confirm_timeout_secs, 60);
+        assert!(config.ui.show_reticles);
+        assert!(!config.recorder.save_thumbnails);
+    }
+
+    #[test]
+    fn env_overrides_and_secret_resolution_work() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let _guard = EnvGuard::new(&["SKYCUA_URL", "MINICPM_WS_URL", "HELLO_COMPUTER_TEST_SECRET"]);
+        std::env::set_var("SKYCUA_URL", "http://override.example:19000");
+        std::env::set_var("MINICPM_WS_URL", "ws://override.example:19001/v1/realtime");
+        std::env::set_var("HELLO_COMPUTER_TEST_SECRET", "test-only-value");
+
+        let mut config = AppConfig::default();
+        config.apply_env_overrides();
+        assert_eq!(config.skycua.base_url, "http://override.example:19000");
+        assert_eq!(
+            config.voice.minicpm_ws_url,
+            "ws://override.example:19001/v1/realtime"
+        );
+        assert_eq!(
+            resolve_env_secret("HELLO_COMPUTER_TEST_SECRET").as_deref(),
+            Some("test-only-value")
+        );
+
+        std::env::set_var("HELLO_COMPUTER_TEST_SECRET", "");
+        assert_eq!(resolve_env_secret("HELLO_COMPUTER_TEST_SECRET"), None);
+        assert_eq!(resolve_env_secret(""), None);
+    }
+
+    #[test]
+    fn validation_rejects_invalid_values() {
+        let mut config = AppConfig::default();
+        config.skycua.max_steps = 0;
+        assert!(matches!(config.validate(), Err(ConfigError::Validation(_))));
+
+        for threshold in [0.0, 1.0, -0.1, f32::NAN] {
+            let mut config = AppConfig::default();
+            config.skycua.frame_diff_threshold = threshold;
+            assert!(matches!(config.validate(), Err(ConfigError::Validation(_))));
+        }
+        for epsilon in [0.0, 1.0, -0.1, f32::NAN] {
+            let mut config = AppConfig::default();
+            config.skycua.repeat_coord_epsilon = epsilon;
+            assert!(matches!(config.validate(), Err(ConfigError::Validation(_))));
+        }
+
+        let mut config = AppConfig::default();
+        config.safety.takeover_mouse_px = 0;
+        assert!(matches!(config.validate(), Err(ConfigError::Validation(_))));
+        let mut config = AppConfig::default();
+        config.safety.confirm_timeout_secs = 0;
+        assert!(matches!(config.validate(), Err(ConfigError::Validation(_))));
+        let mut config = AppConfig::default();
+        config.skycua.base_url = "  ".to_string();
+        assert!(matches!(config.validate(), Err(ConfigError::Validation(_))));
     }
 }
