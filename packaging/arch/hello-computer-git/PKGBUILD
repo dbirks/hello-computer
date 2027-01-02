@@ -37,8 +37,9 @@ build() {
     cargo build --release --locked -p hello-core --bin hello_cli
 
     # Tauri v2 desktop shell. src-tauri is excluded from the workspace, so
-    # it gets its own target directory (src-tauri/target).
-    cargo build --release --manifest-path src-tauri/Cargo.toml
+    # it gets its own target directory (src-tauri/target). Enable
+    # custom-protocol so the binary serves the embedded ../ui/dist bundle.
+    cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol
 }
 
 package() {

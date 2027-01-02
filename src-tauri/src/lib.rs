@@ -371,6 +371,24 @@ async fn run_episode(
         FlightRecorder::open(config.recorder.output_path.as_str())?
     };
 
+    // Record TakeoverDetected directly from the event bus so the flight
+    // recorder captures the exact millisecond the watcher detects physical
+    // input, independent of any in-flight HTTP step.
+    let mut takeover_events = bus.subscribe();
+    let takeover_recorder = recorder.clone();
+    let _takeover_log_task = tauri::async_runtime::spawn(async move {
+        loop {
+            match takeover_events.recv().await {
+                Ok(event @ AppEvent::TakeoverDetected { .. }) => {
+                    let _ = takeover_recorder.record_event(&event);
+                }
+                Ok(_) => {}
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
     // Each backend owns its own X11 connection; the watcher and actuator share
     // only the synthetic-pointer filter and takeover latch.
     let capture = X11ScreenCapture::new()?;
@@ -623,7 +641,12 @@ fn resize_pill(app: AppHandle, expanded: bool) -> std::result::Result<(), String
 
 #[tauri::command]
 fn get_runtime_flags(state: State<'_, AppState>) -> Value {
-    json!({ "sentinel": state.inner().sentinel_mode })
+    json!({
+        "sentinel": state.inner().sentinel_mode,
+        "watch_only": false,
+        "voice_live": false,
+        "mode": "skycua_dual",
+    })
 }
 
 /// Build and run the three-window Tauri application.

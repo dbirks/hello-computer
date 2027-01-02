@@ -9,6 +9,9 @@ build = "build.rs"
 [lib]
 name = "hello_computer_desktop_lib"
 
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 hello-core = { path = "../crates/hello-core" }
 tauri = { version = "2", features = [] }

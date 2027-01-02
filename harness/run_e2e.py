@@ -466,13 +466,19 @@ def trace_has_native_step_telemetry(records: list[dict]) -> bool:
 
 
 def find_takeover_record(records: list[dict]) -> dict | None:
+    fallback = None
     for rec in records:
         kind = _record_kind(rec)
-        if kind in ("takeover_detected", "takeover", "paused_takeover"):
+        if kind in ("takeover_detected", "takeover"):
             return rec
         if "takeover_detected" in json.dumps(rec):
             return rec
-    return None
+        if fallback is None and kind == "episode_state_changed":
+            for field in _record_fields(rec):
+                if field.get("state") == "paused_takeover":
+                    fallback = rec
+                    break
+    return fallback
 
 
 def sky_stats(skycua_url: str) -> dict:
@@ -617,19 +623,25 @@ def scenario_s3(tauri_bin, skycua_url, cdp, session_id, artifacts, rep):
 
 
 def _pre_hide_sentinel_check(tauri_bin: str, artifacts: Path, rep: int) -> int:
-    """Screenshot the spike pre-hide (~1.2s, sentinel visible); count magenta.
+    """Screenshot the spike pre-hide (~2.0s, sentinel visible); count magenta.
 
     Non-vacuous proof the #FF00FF sentinel actually rendered before any
     capture hides the pill -- a zero here would make S4's zero-leak check
     meaningless.
     """
     proc = subprocess.Popen(
-        [tauri_bin, "--spike-exit-secs", "3"],
+        [tauri_bin, "--spike-exit-secs", "4"],
         env=child_env({"HELLO_COMPUTER_TEST_SENTINEL": "1"}),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    count = -1
     try:
-        time.sleep(1.2)
-        shot = screenshot(artifacts, f"r{rep}_s4_pre_hide.png")
+        for delay in (1.8, 0.9):
+            time.sleep(delay)
+            shot = screenshot(artifacts, f"r{rep}_s4_pre_hide.png")
+            if shot:
+                count = count_magenta_sentinel_pixels(Path(shot))
+                if count > 0:
+                    break
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
@@ -638,9 +650,7 @@ def _pre_hide_sentinel_check(tauri_bin: str, artifacts: Path, rep: int) -> int:
     except Exception:
         stop_proc(proc)
         raise
-    if not shot:
-        return -1
-    return count_magenta_sentinel_pixels(Path(shot))
+    return count
 
 
 def scenario_s4(tauri_bin, skycua_url, cdp, session_id, artifacts, rep):

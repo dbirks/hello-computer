@@ -61,7 +61,7 @@ jobs:
         run: cargo build --release -p hello-core --bin hello_cli --locked
 
       - name: Build Tauri v2 desktop shell
-        run: cargo build --release --manifest-path src-tauri/Cargo.toml
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
       - name: Package release tarball
         id: package
