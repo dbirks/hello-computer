@@ -28,6 +28,7 @@ pub const LUMA_THUMB_WIDTH: u32 = 160;
 pub const LUMA_THUMB_HEIGHT: u32 = 90;
 pub const SYNTHETIC_POINTER_TTL: Duration = Duration::from_millis(400);
 pub const SYNTHETIC_POINTER_TOLERANCE_PX: f32 = 6.0;
+pub const SYNTHETIC_DRAG_TOLERANCE_PX: f32 = 12.0;
 pub const DOUBLE_ESCAPE_WINDOW: Duration = Duration::from_millis(450);
 
 const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(15);
@@ -106,6 +107,7 @@ fn nearest_source(thumb: u32, thumb_size: u32, source_size: u32) -> u32 {
 #[derive(Debug, Default)]
 pub struct SyntheticPointerFilter {
     synthetic: VecDeque<(i32, i32, Instant)>,
+    synthetic_segments: VecDeque<(i32, i32, i32, i32, Instant)>,
     last_observed: Option<(i32, i32)>,
     last_escape: Option<Instant>,
 }
@@ -121,6 +123,20 @@ impl SyntheticPointerFilter {
         self.synthetic.push_back((x, y, now));
     }
 
+    /// Record one interpolated drag step before the actuator sends it.
+    pub fn record_synthetic_segment(
+        &mut self,
+        from_x: i32,
+        from_y: i32,
+        to_x: i32,
+        to_y: i32,
+        now: Instant,
+    ) {
+        self.prune_synthetic(now);
+        self.synthetic_segments
+            .push_back((from_x, from_y, to_x, to_y, now));
+    }
+
     /// Observe a pointer position and return a takeover delta when appropriate.
     pub fn observe_pointer(
         &mut self,
@@ -130,17 +146,31 @@ impl SyntheticPointerFilter {
         threshold_px: u32,
     ) -> Option<f32> {
         self.prune_synthetic(now);
+        let nearest_segment_distance = self
+            .synthetic_segments
+            .iter()
+            .map(|(from_x, from_y, to_x, to_y, _)| {
+                point_to_segment_distance(x, y, *from_x, *from_y, *to_x, *to_y)
+            })
+            .fold(f32::INFINITY, f32::min);
         let explained_by_synthetic = self.synthetic.iter().any(|(sx, sy, recorded)| {
             now.saturating_duration_since(*recorded) <= SYNTHETIC_POINTER_TTL
                 && pointer_distance(x, y, *sx, *sy) <= SYNTHETIC_POINTER_TOLERANCE_PX
-        });
+        }) || nearest_segment_distance <= SYNTHETIC_DRAG_TOLERANCE_PX;
 
         let previous = self.last_observed.replace((x, y));
         let delta = previous.map(|(px, py)| pointer_distance(x, y, px, py));
-        match (explained_by_synthetic, delta) {
-            (false, Some(delta)) if delta > threshold_px as f32 => Some(delta),
-            _ => None,
+        if explained_by_synthetic {
+            return None;
         }
+        if let Some(delta) = delta {
+            if delta > threshold_px as f32 {
+                return Some(delta);
+            }
+        }
+        let off_corridor =
+            nearest_segment_distance.is_finite() && nearest_segment_distance > threshold_px as f32;
+        off_corridor.then_some(nearest_segment_distance)
     }
 
     /// Return true for the second Escape press in the double-tap window.
@@ -157,6 +187,9 @@ impl SyntheticPointerFilter {
         self.synthetic.retain(|(_, _, recorded)| {
             now.saturating_duration_since(*recorded) <= SYNTHETIC_POINTER_TTL
         });
+        self.synthetic_segments.retain(|(_, _, _, _, recorded)| {
+            now.saturating_duration_since(*recorded) <= SYNTHETIC_POINTER_TTL
+        });
     }
 }
 
@@ -164,6 +197,35 @@ fn pointer_distance(x: i32, y: i32, other_x: i32, other_y: i32) -> f32 {
     let dx = f64::from(x) - f64::from(other_x);
     let dy = f64::from(y) - f64::from(other_y);
     (dx * dx + dy * dy).sqrt() as f32
+}
+
+/// Distance from a point to the closest point on a finite line segment.
+fn point_to_segment_distance(
+    x: i32,
+    y: i32,
+    from_x: i32,
+    from_y: i32,
+    to_x: i32,
+    to_y: i32,
+) -> f32 {
+    let px = f64::from(x);
+    let py = f64::from(y);
+    let ax = f64::from(from_x);
+    let ay = f64::from(from_y);
+    let bx = f64::from(to_x);
+    let by = f64::from(to_y);
+    let dx = bx - ax;
+    let dy = by - ay;
+    let length_squared = dx * dx + dy * dy;
+    if length_squared == 0.0 {
+        return pointer_distance(x, y, from_x, from_y);
+    }
+    let t = (((px - ax) * dx + (py - ay) * dy) / length_squared).clamp(0.0, 1.0);
+    let closest_x = ax + t * dx;
+    let closest_y = ay + t * dy;
+    let distance_x = px - closest_x;
+    let distance_y = py - closest_y;
+    (distance_x * distance_x + distance_y * distance_y).sqrt() as f32
 }
 
 /// Root-window X11 screen capture using core `GetImage`.
@@ -306,6 +368,16 @@ impl X11TakeoverWatcher {
 
     pub fn record_synthetic(&self, x: i32, y: i32) {
         lock_filter(&self.filter).record_synthetic(x, y, Instant::now());
+    }
+
+    pub fn record_synthetic_segment(&self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) {
+        lock_filter(&self.filter).record_synthetic_segment(
+            from_x,
+            from_y,
+            to_x,
+            to_y,
+            Instant::now(),
+        );
     }
 
     /// Start the polling thread. A connection is made before spawning so a bad
@@ -526,11 +598,61 @@ fn connect_x11() -> Result<(RustConnection, xproto::Window)> {
     Ok((connection, root))
 }
 
+/// Releases button 1 if a drag exits before its normal release completes.
+struct DragButtonGuard<'a> {
+    connection: &'a RustConnection,
+    armed: bool,
+}
+
+impl<'a> DragButtonGuard<'a> {
+    fn new(connection: &'a RustConnection) -> Self {
+        Self {
+            connection,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for DragButtonGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let release = xtest::fake_input(
+            self.connection,
+            xproto::BUTTON_RELEASE_EVENT,
+            1,
+            x11rb::CURRENT_TIME,
+            x11rb::NONE,
+            0,
+            0,
+            0,
+        );
+        match release {
+            Ok(cookie) => {
+                if let Err(error) = cookie.check() {
+                    tracing::warn!(%error, "X11 drag button release failed during cleanup");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "failed to queue X11 drag button release during cleanup");
+            }
+        }
+        if let Err(error) = self.connection.flush() {
+            tracing::warn!(%error, "failed to flush X11 drag button release during cleanup");
+        }
+    }
+}
+
 /// XTest-backed implementation of the platform input trait.
 pub struct X11InputActuator {
     connection: RustConnection,
     root: xproto::Window,
-    watcher: Option<Arc<dyn TakeoverWatcher>>,
+    watcher: Option<Arc<X11TakeoverWatcher>>,
 }
 
 impl std::fmt::Debug for X11InputActuator {
@@ -544,7 +666,7 @@ impl std::fmt::Debug for X11InputActuator {
 }
 
 impl X11InputActuator {
-    pub fn new(watcher: Option<Arc<dyn TakeoverWatcher>>) -> Result<Self> {
+    pub fn new(watcher: Option<Arc<X11TakeoverWatcher>>) -> Result<Self> {
         let (connection, root) = connect_x11()?;
         Ok(Self {
             connection,
@@ -557,7 +679,7 @@ impl X11InputActuator {
     pub fn from_connection(
         connection: RustConnection,
         root: xproto::Window,
-        watcher: Option<Arc<dyn TakeoverWatcher>>,
+        watcher: Option<Arc<X11TakeoverWatcher>>,
     ) -> Self {
         Self {
             connection,
@@ -568,7 +690,13 @@ impl X11InputActuator {
 
     fn record(&self, x: i32, y: i32) {
         if let Some(watcher) = &self.watcher {
-            watcher.record_synthetic_pointer(x, y);
+            watcher.record_synthetic(x, y);
+        }
+    }
+
+    fn record_synthetic_segment(&self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) {
+        if let Some(watcher) = &self.watcher {
+            watcher.record_synthetic_segment(from_x, from_y, to_x, to_y);
         }
     }
 
@@ -675,27 +803,29 @@ impl X11InputActuator {
         let (start_x, start_y) = required_point(action.point, geom, "drag start")?;
         let (end_x, end_y) = required_point(action.end_point, geom, "drag end")?;
         self.move_to(start_x, start_y)?;
+        let mut button_guard = DragButtonGuard::new(&self.connection);
         self.record(start_x, start_y);
         self.fake_button(1, true)?;
 
-        let mut drag_result = Ok(());
+        let (mut from_x, mut from_y) = (start_x, start_y);
         for step in 1..=8_u32 {
             let fraction = f64::from(step) / 8.0;
             let x = (f64::from(start_x) + (f64::from(end_x) - f64::from(start_x)) * fraction)
                 .round() as i32;
             let y = (f64::from(start_y) + (f64::from(end_y) - f64::from(start_y)) * fraction)
                 .round() as i32;
-            if let Err(error) = self.move_to(x, y) {
-                drag_result = Err(error);
-                break;
-            }
+            self.record_synthetic_segment(from_x, from_y, x, y);
+            self.move_to(x, y)?;
+            self.connection.flush()?;
+            from_x = x;
+            from_y = y;
             std::thread::sleep(DRAG_STEP_DELAY);
         }
 
-        // Always try to release the button, even if an intermediate motion failed.
         self.record(end_x, end_y);
-        let release_result = self.fake_button(1, false);
-        drag_result.and(release_result)
+        self.fake_button(1, false)?;
+        button_guard.disarm();
+        Ok(())
     }
 
     fn scroll(&self, action: &AtomicAction, geom: MonitorGeometry) -> Result<()> {
@@ -951,6 +1081,42 @@ mod tests {
         );
         let delta = filter.observe_pointer(580, 0, start + Duration::from_millis(3), 40);
         assert_eq!(delta, Some(80.0));
+    }
+
+    #[test]
+    fn synthetic_drag_segment_suppresses_midpoint_motion() {
+        let start = Instant::now();
+        let mut filter = SyntheticPointerFilter::new();
+        assert_eq!(filter.observe_pointer(0, 0, start, 40), None);
+        filter.record_synthetic_segment(0, 0, 100, 0, start + Duration::from_millis(1));
+        assert_eq!(
+            filter.observe_pointer(50, 0, start + Duration::from_millis(2), 40),
+            None
+        );
+    }
+
+    #[test]
+    fn physical_jump_perpendicular_to_drag_segment_is_a_takeover() {
+        let start = Instant::now();
+        let mut filter = SyntheticPointerFilter::new();
+        assert_eq!(filter.observe_pointer(50, 0, start, 40), None);
+        filter.record_synthetic_segment(0, 0, 100, 0, start + Duration::from_millis(1));
+        assert_eq!(
+            filter.observe_pointer(50, 60, start + Duration::from_millis(2), 40),
+            Some(60.0)
+        );
+    }
+
+    #[test]
+    fn expired_drag_segment_does_not_suppress_takeover() {
+        let start = Instant::now();
+        let mut filter = SyntheticPointerFilter::new();
+        assert_eq!(filter.observe_pointer(0, 0, start, 40), None);
+        filter.record_synthetic_segment(0, 0, 100, 0, start);
+        assert_eq!(
+            filter.observe_pointer(50, 0, start + Duration::from_millis(401), 40),
+            Some(50.0)
+        );
     }
 
     #[test]
