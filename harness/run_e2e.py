@@ -1001,7 +1001,7 @@ def run_full(args, artifacts: Path, tauri_bin: str, cli_bin: str) -> list[dict]:
         user_data = tempfile.mkdtemp(prefix="hello-chrome-")
         chrome_err_file = (artifacts / "chrome_stderr.log").open("w")
         chrome = subprocess.Popen(
-            [chrome_bin, "--no-sandbox", "--disable-gpu",
+            [chrome_bin, "--no-sandbox", "--test-type", "--disable-gpu",
              "--disable-dev-shm-usage", "--no-first-run",
              "--no-default-browser-check", f"--app={arena_url}",
              f"--remote-debugging-port={debug_port}",
@@ -1015,6 +1015,15 @@ def run_full(args, artifacts: Path, tauri_bin: str, cli_bin: str) -> list[dict]:
         try:
             session_id = cdp.attach_existing_or_create(arena_url)
             poll_arena_state(cdp, session_id)
+            try:
+                geom = cdp.evaluate(session_id, (
+                    "({sx: window.screenX, sy: window.screenY, "
+                    "chrome_h: window.outerHeight - window.innerHeight, "
+                    "iw: window.innerWidth, ih: window.innerHeight})"))
+                log(f"arena viewport geometry: {geom}")
+                (artifacts / "arena_geometry.json").write_text(json.dumps(geom))
+            except Exception as exc:  # noqa: BLE001 - diagnostic only
+                log(f"arena geometry probe failed: {exc}")
             for rep in range(1, args.repeats + 1):
                 log(f"repeat {rep}/{args.repeats}")
                 suite = [
