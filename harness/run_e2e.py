@@ -306,6 +306,16 @@ class CdpClient:
                 raise E2EError(f"CDP {method} failed: {message['error']}")
             return message.get("result", {})
 
+    def attach_existing_or_create(self, url: str) -> str:
+        targets = self.call("Target.getTargets").get("targetInfos", [])
+        for info in targets:
+            if info.get("type") == "page":
+                attached = self.call("Target.attachToTarget",
+                                     {"targetId": info["targetId"],
+                                      "flatten": True})
+                return attached["sessionId"]
+        return self.create_session(url)
+
     def create_session(self, url: str) -> str:
         target = self.call("Target.createTarget", {"url": url})
         attached = self.call("Target.attachToTarget",
@@ -513,14 +523,29 @@ def poll_arena_state(cdp: CdpClient, session_id: str,
 
 
 def reload_arena(cdp: CdpClient, session_id: str, arena_url: str) -> str:
-    """Reload target_arena.html via CDP; fall back to a fresh target."""
+    """Navigate back to target_arena.html cleanly via CDP."""
     try:
         cdp.call("Page.enable", session_id=session_id)
-        cdp.call("Page.reload", session_id=session_id)
-        poll_arena_state(cdp, session_id, timeout=10)
+        # Navigate with a cache-busting query if already on arena_url so the
+        # page always resets window.__ARENA_STATE__ even after S7 (/mail/).
+        sep = "&" if "?" in arena_url else "?"
+        cdp.call("Page.navigate",
+                 {"url": f"{arena_url}{sep}t={time.monotonic_ns()}"},
+                 session_id=session_id)
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            try:
+                st = arena_state(cdp, session_id)
+                if not st.get("hits") and not st.get("dragCompleted") \
+                        and not st.get("unlockClicked"):
+                    return session_id
+            except Exception:
+                pass
+            time.sleep(0.15)
+        poll_arena_state(cdp, session_id, timeout=5)
         return session_id
-    except Exception as exc:  # noqa: BLE001 - reload failed; fresh target
-        log(f"Page.reload failed ({exc}); opening fresh arena target")
+    except Exception as exc:  # noqa: BLE001 - navigate failed; fresh target
+        log(f"Page.navigate failed ({exc}); opening fresh arena target")
         fresh = cdp.create_session(arena_url)
         poll_arena_state(cdp, fresh, timeout=10)
         return fresh
@@ -859,12 +884,49 @@ def _daemon_running(name: str) -> bool:
                           capture_output=True).returncode == 0
 
 
+def _write_openbox_rc() -> str | None:
+    """Build an Openbox rc.xml that removes Chrome titlebars without --kiosk.
+
+    Using --kiosk sets _NET_WM_STATE_FULLSCREEN, which EWMH stacks ABOVE
+    _NET_WM_STATE_ABOVE (hiding our alwaysOnTop pill). Chromeless --app mode
+    with <decor>no</decor> keeps the exact 1280x720 (0,0) viewport while
+    letting the pill float on top like a real desktop.
+    """
+    rule = (
+        '  <application class="*chrom*"><decor>no</decor>'
+        '<position force="yes"><x>0</x><y>0</y></position></application>\n'
+        '  <application class="*Chrom*"><decor>no</decor>'
+        '<position force="yes"><x>0</x><y>0</y></position></application>\n'
+    )
+    base_rc = Path("/etc/xdg/openbox/rc.xml")
+    if base_rc.is_file():
+        text = base_rc.read_text(errors="replace")
+        if "</applications>" in text:
+            text = text.replace("</applications>", rule + "</applications>", 1)
+        elif "</openbox_config>" in text:
+            text = text.replace(
+                "</openbox_config>",
+                f"<applications>\n{rule}</applications>\n</openbox_config>", 1)
+    else:
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<openbox_config xmlns="http://openbox.org/3.4/rc">\n'
+            f'<applications>\n{rule}</applications>\n'
+            '</openbox_config>\n'
+        )
+    rc_path = Path(tempfile.gettempdir()) / "hello-e2e-openbox-rc.xml"
+    rc_path.write_text(text)
+    return str(rc_path)
+
+
 def ensure_openbox() -> subprocess.Popen | None:
     if not os.environ.get("DISPLAY") or not shutil.which("openbox"):
         return None
     if _daemon_running("openbox"):
         return None  # already running
-    proc = start_proc(["openbox"])
+    rc_file = _write_openbox_rc()
+    cmd = ["openbox", "--config-file", rc_file] if rc_file else ["openbox"]
+    proc = start_proc(cmd)
     time.sleep(1)
     return proc
 
@@ -941,17 +1003,17 @@ def run_full(args, artifacts: Path, tauri_bin: str, cli_bin: str) -> list[dict]:
         chrome = subprocess.Popen(
             [chrome_bin, "--no-sandbox", "--disable-gpu",
              "--disable-dev-shm-usage", "--no-first-run",
-             "--no-default-browser-check", "--kiosk",
+             "--no-default-browser-check", f"--app={arena_url}",
              f"--remote-debugging-port={debug_port}",
              "--remote-debugging-address=127.0.0.1",
              "--window-size=1280,720", "--window-position=0,0",
-             f"--user-data-dir={user_data}", arena_url],
+             f"--user-data-dir={user_data}"],
             env=child_env(), stdout=subprocess.DEVNULL, stderr=chrome_err_file)
         procs.append(chrome)
         version = wait_devtools(debug_port)
         cdp = CdpClient(version["webSocketDebuggerUrl"])
         try:
-            session_id = cdp.create_session(arena_url)
+            session_id = cdp.attach_existing_or_create(arena_url)
             poll_arena_state(cdp, session_id)
             for rep in range(1, args.repeats + 1):
                 log(f"repeat {rep}/{args.repeats}")
