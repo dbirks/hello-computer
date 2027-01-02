@@ -64,13 +64,13 @@ export function setMode(mode: SkyCuaMode): Promise<void> {
   return invokeCommand<void>("set_mode", { mode });
 }
 export function pauseTask(): Promise<void> {
-  return invokeCommand<void>("pause");
+  return invokeCommand<void>("pause_task");
 }
 export function resumeTask(): Promise<void> {
-  return invokeCommand<void>("resume");
+  return invokeCommand<void>("resume_task");
 }
 export function stopTask(): Promise<void> {
-  return invokeCommand<void>("stop");
+  return invokeCommand<void>("stop_task");
 }
 export function confirmDecision(approved: boolean): Promise<void> {
   return invokeCommand<void>("confirm_decision", { approved });
