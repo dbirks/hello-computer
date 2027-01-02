@@ -75,3 +75,22 @@ Living log of architectural choices, Phase-gate step-back reviews, Gemini Neon s
 | Wait >= 50 ms after `hide_for_capture()` for `xcompmgr` unmap-to-composite repaint, verify pre-hide sentinel is actually rendered (no vacuous S4 pass), and use ±2 RGB tolerance (`r>=253, g<=2, b>=253`) on `#FF00FF` detection | Taken | Eliminates intermittent sentinel pixel bleed across 3/3 runs and prevents alpha premultiplication from hiding a real leak. |
 | Preempt post-action settle sleep with `takeover_flag` via `tokio::select!` alongside in-flight HTTP cancellation | Taken | Preserves `< 100 ms` takeover abort SLA during every phase of an episode. |
 | Keep `EpisodeRunner` strictly single-flight behind `cmds_rx`, never await an episode inside `MiniCpmVoiceClient`'s WS loop, and forbid voice from ever emitting `SafetyGate` approval | Taken | Already true by design in `EventBus` + `MiniCpmVoiceClient`; enforced in Wave 2 wiring. |
+
+---
+
+## 4. Phase 5 3/3 E2E Pass, Layer 4 Live Tailscale Results & Gemini Neon Review (2027-01-02)
+
+**Summary:** Completed Phase 5 end-to-end verification and Arch Linux packaging on `main` (`e632ec6`, GHA run `53272464474`):
+- **Layer 3 (GHA Xvfb E2E, real binaries):** Passed **3/3 consecutive runs (21/21 scenarios, 0 flakes)**: S1 `12/12` hits @ `0.0 px` mean/max error; S2 drag+type pass; S3 `4` stalls + native escalation; S4 non-vacuous capture exclusion `3,622` pre-hide magenta px → `0` sentinel px across 39 captures; S5 physical takeover abort `3.48–13.19 ms` (`< 100 ms`); S6 MiniCPM-o voice delegation `0.48–0.51 ms` reply + `12/12` arena hits; S7 `mocks/mail` + `SafetyGate` pass.
+- **3 real bugs caught by E2E and fixed:** (1) `src-tauri` required `--features custom-protocol` in CI, `release.yml`, and Arch `PKGBUILD` to embed `ui/dist/` instead of querying `devUrl`; (2) `FlightRecorder` needed direct `EventBus` subscription for `AppEvent::TakeoverDetected`; (3) WebKit2GTK clamped the `468×56` pill to `468×200` inside Openbox's reparenting frame (`0x200310`), creating a 144 px click-swallowing zone — fixed via XShape `SK::INPUT` rectangles applied to the entire reparenting WM frame subtree + 30 ms post-map refresh (`e632ec6`).
+- **Layer 4 (Live Tailscale in sandboxed Docker Xvfb `HELLO_SANDBOX=1 --network host`):**
+  - **Live SkyCUA-27B (`<tailscale:skycua>`, `vllm_unified`, `skycua_dual`):** S1 **`12/12` hits** (`5.99 px` mean / `10.05 px` max, 15 steps: 3 fast @ `1540 ms` p50, 12 native @ `8107 ms` p50); S2 **`dragCompleted: true`, `typedText: "hello skycua"`** (5 steps); M1 (`mocks/mail`) **`state_ok: true`** (3 steps, fast `358 ms`); **M2 honest finding:** SkyCUA's fast head clicked Send via unlabeled `[x, y]` (`short_plan: null`), exposing that `SafetyGate` currently only gates labeled clicks/hotkeys/typed commands (`mail_sent_count: 1`, `safety_confirm_events: 0`).
+  - **Live MiniCPM-o 5.5 (`<tailscale:minicpm-o>`, `openbmb_fc_duplex`):** 2/2 WAV probes pass (`tool_calls: 1`, `units_sent: 7`, `max_tick_stall_ms: 1000–1004`); live **`run-voice-e2e` → live SkyCUA-27B** completed 1 full episode on `mocks/mail` in **6/6 fast steps @ `646 ms` p50** (`837 ms` p95).
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Document XShape/Openbox 30 ms refresh fragility, Wayland non-coverage, and HiDPI/multi-monitor limitations bluntly | Taken | Recorded in `OVERNIGHT_REPORT.md` §5 and `STATUS.md` §3. |
+| Pin `DISPLAY=:99` and unset `WAYLAND_DISPLAY`/`XAUTHORITY` in Layer 4 `--network host` Docker runs; verify non-vacuous M2 safety behavior honestly | Taken | Enforced in Layer 4 run; M2 honestly surfaced the unlabeled fast-click safety gap instead of hiding it. |
+| Add `libx11`, `libxext`, and `options=('!lto')` to Arch PKGBUILDs and document the Ubuntu-built `-bin` ABI caveat on rolling Arch | Taken | Updated `packaging/arch/hello-computer-{git,bin}/PKGBUILD` and `packaging/arch/README.md`. |
+| Build Arch-native `-bin` artifacts inside `archlinux:base-devel` and add pre-click AT-SPI / OCR label lookup for unlabeled fast-head clicks | Deferred to v3.2 | Clean, scoped follow-ups documented in `STATUS.md` and `OVERNIGHT_REPORT.md`. |

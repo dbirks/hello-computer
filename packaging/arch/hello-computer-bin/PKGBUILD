@@ -14,7 +14,7 @@ url='https://github.com/dbirks/hello-computer'
 license=('Apache-2.0')
 provides=('hello-computer')
 conflicts=('hello-computer' 'hello-computer-git')
-depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'xdotool')
+depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'xdotool' 'libx11' 'libxext')
 # Prebuilt binaries only: no build toolchain is needed.
 makedepends=()
 source=("https://github.com/dbirks/hello-computer/releases/download/v${pkgver}/hello-computer-${pkgver}-x86_64-linux-gnu.tar.gz")

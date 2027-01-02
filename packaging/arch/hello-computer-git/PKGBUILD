@@ -12,10 +12,12 @@ url='https://github.com/dbirks/hello-computer'
 license=('Apache-2.0')
 provides=('hello-computer')
 conflicts=('hello-computer' 'hello-computer-bin')
-depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'xdotool')
+depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'xdotool' 'libx11' 'libxext')
 # Build-time headers for the Tauri/WebKit2GTK desktop shell; on Arch these
 # ship in the main packages, so they are listed as makedepends as well.
-makedepends=('git' 'cargo' 'nodejs' 'pnpm' 'webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib')
+makedepends=('git' 'cargo' 'nodejs' 'pnpm' 'webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'libx11' 'libxext')
+# Arch's default C/C++ LTO makepkg flags can break Rust *-sys crates.
+options=('!lto')
 source=("git+${url}.git")
 sha256sums=('SKIP')
 

@@ -19,7 +19,7 @@ Both install the same files and conflict with each other (install only one):
 ## Runtime dependencies
 
 ```sh
-sudo pacman -S webkit2gtk-4.1 gtk3 librsvg alsa-lib xdotool
+sudo pacman -S webkit2gtk-4.1 gtk3 librsvg alsa-lib xdotool libx11 libxext
 ```
 
 ## Build & install: `hello-computer-git` (from source)
@@ -47,6 +47,13 @@ Downloads the prebuilt tarball for `pkgver` from the matching GitHub Release
 tag is published, bump `pkgver` in the `PKGBUILD` and replace
 `sha256sums=('SKIP')` with the `.sha256` shipped alongside the tarball in
 that Release.
+
+> **Arch ABI caveat:** `.github/workflows/release.yml` currently builds the
+> release tarball on `ubuntu-latest`. On rolling Arch Linux, dynamic sonames
+> (`libwebkit2gtk-4.1`, `libicu`, OpenSSL) may drift from Ubuntu LTS; prefer
+> `hello-computer-git` on Arch until `release.yml` builds an Arch-native
+> artifact in `archlinux:base-devel`. Neither PKGBUILD has been executed with
+> `makepkg -si` on a physical Arch desktop yet (syntax-checked with `bash -n`).
 
 ## X11 vs Wayland
 
