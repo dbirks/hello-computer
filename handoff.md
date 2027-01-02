@@ -2,6 +2,8 @@
 
 Prepared 2026-12-30. The repo has just made a clean break onto a fresh orphan `main` branch. The v1 prototype is preserved on branch `v1-archive` — do **not** pull its architecture (`core-engine`, `os-backend`, `agent-types`, `gnome-extension`) onto `main`.
 
+> **Next up (2027-01-01):** a cross-platform pill for Windows, Mac and Linux, with SkyCUA choosing the actions. Start with [docs/pill-handoff.md](docs/pill-handoff.md). The rest of this file describes the Linux-only v2 build.
+
 ## 1. Read These First
 
 1. [AGENTS.md](AGENTS.md) — operating rules, `pi-orch` workflow, Rust house rules, fair-eval & safety hard limits
