@@ -589,6 +589,17 @@ def _load_mocks_eval():
 
 def scenario_s1(tauri_bin, skycua_url, cdp, session_id, artifacts, rep):
     trace = artifacts / f"r{rep}_s1.jsonl"
+    def _dump_xwininfo():
+        time.sleep(1.5)
+        if shutil.which("xwininfo"):
+            try:
+                p = subprocess.run(["xwininfo", "-root", "-tree"],
+                                   env=child_env(), capture_output=True,
+                                   text=True, timeout=5)
+                (artifacts / f"r{rep}_s1_xwininfo.txt").write_text(p.stdout)
+            except Exception:
+                pass
+    threading.Thread(target=_dump_xwininfo, daemon=True).start()
     result = run_tauri_goal(tauri_bin, "arena_click_grid", skycua_url, trace,
                             40, artifacts, rep, "1")
     state = poll_arena_state(cdp, session_id)
@@ -901,6 +912,8 @@ def _write_openbox_rc() -> str | None:
     base_rc = Path("/etc/xdg/openbox/rc.xml")
     if base_rc.is_file():
         text = base_rc.read_text(errors="replace")
+        text = text.replace("<keepBorder>yes</keepBorder>",
+                            "<keepBorder>no</keepBorder>")
         if "</applications>" in text:
             text = text.replace("</applications>", rule + "</applications>", 1)
         elif "</openbox_config>" in text:
@@ -911,6 +924,7 @@ def _write_openbox_rc() -> str | None:
         text = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<openbox_config xmlns="http://openbox.org/3.4/rc">\n'
+            '<theme><keepBorder>no</keepBorder></theme>\n'
             f'<applications>\n{rule}</applications>\n'
             '</openbox_config>\n'
         )

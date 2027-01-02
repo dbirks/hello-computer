@@ -23,6 +23,7 @@
       },
       {
         "label": "overlay",
+        "title": "hello-computer-overlay",
         "url": "overlay.html",
         "width": 1280,
         "height": 720,

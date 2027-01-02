@@ -11,7 +11,9 @@ use hello_core::{
         loop_runner::EpisodeRunner, recorder::FlightRecorder, routing::RoutingTracker,
         safety::SafetyGate, skycua::SkyCuaClient,
     },
-    platform::linux::{X11InputActuator, X11ScreenCapture, X11TakeoverWatcher},
+    platform::linux::{
+        set_overlay_tree_click_through, X11InputActuator, X11ScreenCapture, X11TakeoverWatcher,
+    },
 };
 use hello_core::{
     core::{
@@ -71,15 +73,18 @@ impl CommandReceiverState {
     }
 }
 
+const OVERLAY_WINDOW_TITLES: &[&str] = &["hello-computer-overlay", "hello-computer overlay"];
+
 /// Tauri-backed capture exclusion for the core episode runner.
 #[derive(Clone)]
 pub struct TauriWindowControl {
     app: AppHandle,
+    pill_position: LogicalPosition<f64>,
 }
 
 impl TauriWindowControl {
-    pub fn new(app: AppHandle) -> Self {
-        Self { app }
+    pub fn new(app: AppHandle, pill_position: LogicalPosition<f64>) -> Self {
+        Self { app, pill_position }
     }
 
     fn window(&self, label: &str) -> Result<WebviewWindow> {
@@ -104,9 +109,11 @@ impl WindowControl for TauriWindowControl {
     fn restore_after_capture(&self) -> Result<()> {
         let pill = self.window("pill")?;
         let overlay = self.window("overlay")?;
-        // Showing the pill must not take focus away from the target app.
+        // Showing the pill must not take focus away from the target app, and
+        // re-asserting its position prevents Openbox from re-placing it.
         pill.show()
             .map_err(|error| anyhow!("failed to restore pill: {error}"))?;
+        let _ = pill.set_position(self.pill_position);
         // The overlay must be mapped before Linux click-through is changed.
         overlay
             .show()
@@ -114,6 +121,10 @@ impl WindowControl for TauriWindowControl {
         overlay
             .set_ignore_cursor_events(true)
             .map_err(|error| anyhow!("failed to restore overlay click-through: {error}"))?;
+        #[cfg(target_os = "linux")]
+        if let Err(error) = set_overlay_tree_click_through(OVERLAY_WINDOW_TITLES) {
+            tracing::debug!(%error, "XShape overlay click-through refresh skipped");
+        }
         Ok(())
     }
 }
@@ -143,11 +154,10 @@ fn setup(app: &mut App, options: CliOptions) -> std::result::Result<(), Box<dyn 
     let origin_y = (f64::from(monitor_position.y) / scale_factor).round() as i32;
     let pill_x = origin_x + (monitor_width - PILL_WIDTH as i32) / 2;
 
+    let pill_position = LogicalPosition::new(f64::from(pill_x), f64::from(origin_y) + 14.0);
+
     // Do not call set_focus here: the pill must never take keyboard focus.
-    pill.set_position(LogicalPosition::new(
-        f64::from(pill_x),
-        f64::from(origin_y) + 14.0,
-    ))?;
+    pill.set_position(pill_position)?;
 
     overlay.set_size(PhysicalSize::new(monitor_size.width, monitor_size.height))?;
     overlay.set_position(PhysicalPosition::new(
@@ -158,6 +168,10 @@ fn setup(app: &mut App, options: CliOptions) -> std::result::Result<(), Box<dyn 
     // order in both initial setup and capture restoration.
     overlay.show()?;
     overlay.set_ignore_cursor_events(true)?;
+    #[cfg(target_os = "linux")]
+    if let Err(error) = set_overlay_tree_click_through(OVERLAY_WINDOW_TITLES) {
+        tracing::debug!(%error, "initial XShape overlay click-through skipped");
+    }
 
     // The debug window stays hidden during normal use, but the spike must
     // instantiate and map all three windows for the Xvfb smoke test.
@@ -207,8 +221,16 @@ fn setup(app: &mut App, options: CliOptions) -> std::result::Result<(), Box<dyn 
             let error_mode = config.skycua.default_mode;
             let episode_app = app_handle.clone();
             let _episode_task = tauri::async_runtime::spawn(async move {
-                if let Err(error) =
-                    run_episode(config, run_goal, mode, bus, command_rx, episode_app).await
+                if let Err(error) = run_episode(
+                    config,
+                    run_goal,
+                    mode,
+                    bus,
+                    command_rx,
+                    episode_app,
+                    pill_position,
+                )
+                .await
                 {
                     let detail = episode_error_detail(&error);
                     tracing::warn!(%detail, "episode runner failed");
@@ -354,6 +376,7 @@ async fn run_episode(
     bus: EventBus,
     command_rx: mpsc::Receiver<AppCommand>,
     app: AppHandle,
+    pill_position: LogicalPosition<f64>,
 ) -> Result<()> {
     let client = SkyCuaClient::new(
         config.skycua.base_url.clone(),
@@ -411,7 +434,7 @@ async fn run_episode(
         bus.clone(),
         Box::new(capture),
         Box::new(actuator),
-        Box::new(TauriWindowControl::new(app)),
+        Box::new(TauriWindowControl::new(app, pill_position)),
         takeover_flag,
     )
     .with_post_action_settle(Duration::from_millis(120));

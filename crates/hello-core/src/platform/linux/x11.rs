@@ -14,6 +14,7 @@ use anyhow::{anyhow, bail, Result};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder};
 use x11rb::connection::Connection;
+use x11rb::protocol::shape;
 use x11rb::protocol::xproto;
 use x11rb::protocol::xtest;
 use x11rb::rust_connection::RustConnection;
@@ -596,6 +597,87 @@ fn connect_x11() -> Result<(RustConnection, xproto::Window)> {
         .map(|screen| screen.root)
         .ok_or_else(|| anyhow!("X11 screen index {screen_index} is unavailable"))?;
     Ok((connection, root))
+}
+
+/// Apply an empty XShape `INPUT` region to every X11 window matching one of
+/// `titles` (via `WM_NAME` or `_NET_WM_NAME`) and to all of its descendant
+/// windows. This guarantees WebKit2GTK child X11 subwindows cannot intercept
+/// synthetic or physical pointer events over a transparent click-through overlay.
+pub fn set_overlay_tree_click_through(titles: &[&str]) -> Result<usize> {
+    if titles.is_empty() {
+        return Ok(0);
+    }
+    let (connection, root) = connect_x11()?;
+    let net_wm_name = xproto::intern_atom(&connection, false, b"_NET_WM_NAME")?
+        .reply()?
+        .atom;
+    let utf8_string = xproto::intern_atom(&connection, false, b"UTF8_STRING")?
+        .reply()?
+        .atom;
+
+    let mut stack = vec![(root, false)];
+    let mut shaped = 0usize;
+    while let Some((window, ancestor_matched)) = stack.pop() {
+        let matched = ancestor_matched
+            || (window != root
+                && window_title(&connection, window, net_wm_name, utf8_string)
+                    .is_some_and(|name| titles.iter().any(|target| *target == name)));
+        if matched && window != root {
+            shape::rectangles(
+                &connection,
+                shape::SO::SET,
+                shape::SK::INPUT,
+                xproto::ClipOrdering::UNSORTED,
+                window,
+                0,
+                0,
+                &[],
+            )?
+            .check()?;
+            shaped += 1;
+        }
+        if let Ok(cookie) = xproto::query_tree(&connection, window) {
+            if let Ok(tree) = cookie.reply() {
+                for child in tree.children {
+                    stack.push((child, matched));
+                }
+            }
+        }
+    }
+    connection.flush()?;
+    Ok(shaped)
+}
+
+fn window_title(
+    connection: &RustConnection,
+    window: xproto::Window,
+    net_wm_name: xproto::Atom,
+    utf8_string: xproto::Atom,
+) -> Option<String> {
+    for (atom, prop_type) in [
+        (net_wm_name, utf8_string),
+        (
+            xproto::AtomEnum::WM_NAME.into(),
+            xproto::AtomEnum::STRING.into(),
+        ),
+    ] {
+        let Ok(cookie) = xproto::get_property(connection, false, window, atom, prop_type, 0, 256)
+        else {
+            continue;
+        };
+        let Ok(reply) = cookie.reply() else {
+            continue;
+        };
+        if !reply.value.is_empty() {
+            if let Ok(text) = String::from_utf8(reply.value) {
+                let trimmed = text.trim_end_matches('\0');
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Releases button 1 if a drag exits before its normal release completes.
