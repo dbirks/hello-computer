@@ -1,5 +1,8 @@
 //! VoiceController trait + MiniCPM-o 5.5 dual-dialect 4-tool foreground contract.
 
+pub mod minicpm;
+pub mod ptt_stt;
+
 use anyhow::Result;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};

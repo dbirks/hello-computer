@@ -3,6 +3,10 @@
 //! Linux is implemented first (`linux/`). Windows (`windows/`) and macOS (`macos/`)
 //! plug directly into these traits with zero changes to `core/`.
 
+pub mod linux;
+pub mod macos;
+pub mod windows;
+
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 

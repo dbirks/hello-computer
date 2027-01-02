@@ -6,16 +6,37 @@ rust-version.workspace = true
 license.workspace = true
 description = "Core engine for hello-computer v3 (SkyCUA-27B dual-speed CUA + MiniCPM-o 5.5 full-duplex voice)"
 
+[features]
+default = []
+audio = ["dep:cpal"]
+
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
+base64 = "0.23"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+hound = "3.5"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+regex = "1.13"
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+tokio-util = "0.7"
+toml = "1.2"
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4"] }
+x11rb = { version = "0.14", features = ["xtest", "shm", "randr"] }
+
+cpal = { version = "0.18", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true
