@@ -10,6 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DISPLAY=:99 \
     GDK_BACKEND=x11 \
     LIBGL_ALWAYS_SOFTWARE=1 \
+    WEBKIT_DISABLE_DMABUF_RENDERER=1 \
     WEBKIT_DISABLE_COMPOSITING_MODE=1 \
     CHROME_BIN=/usr/bin/google-chrome-stable
 
@@ -20,6 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libasound2-dev \
         xvfb \
         openbox \
+        xcompmgr \
         xdotool \
         scrot \
         x11-utils \
@@ -44,4 +46,4 @@ COPY harness/ ./harness/
 COPY mocks/ ./mocks/
 
 CMD ["bash", "-c", "Xvfb :99 -screen 0 1280x720x24 & sleep 1; \
-        openbox & sleep 1; exec python3 harness/run_e2e.py --artifacts test-artifacts"]
+        openbox & xcompmgr & sleep 1; exec python3 harness/run_e2e.py --artifacts test-artifacts"]

@@ -1,6 +1,18 @@
 use std::{error::Error, io::Write as _, time::Duration};
 
+#[cfg(target_os = "linux")]
+use std::sync::Arc;
+
 use anyhow::{anyhow, Result};
+#[cfg(target_os = "linux")]
+use hello_core::{
+    config::{resolve_env_secret, AppConfig},
+    core::{
+        loop_runner::EpisodeRunner, recorder::FlightRecorder, routing::RoutingTracker,
+        safety::SafetyGate, skycua::SkyCuaClient,
+    },
+    platform::linux::{X11InputActuator, X11ScreenCapture, X11TakeoverWatcher},
+};
 use hello_core::{
     core::{
         bus::{AppCommand, AppEvent, EventBus},
@@ -18,6 +30,19 @@ use tokio::sync::{broadcast, mpsc};
 const PILL_WIDTH: u32 = 468;
 const PILL_COLLAPSED_HEIGHT: u32 = 56;
 const PILL_EXPANDED_HEIGHT: u32 = 96;
+
+/// Command-line overrides for the desktop binary.
+#[derive(Debug, Clone, Default)]
+pub struct CliOptions {
+    pub spike_exit_secs: Option<u64>,
+    pub run_goal: Option<String>,
+    pub skycua_url: Option<String>,
+    pub mode: Option<SkyCuaMode>,
+    pub trace: Option<String>,
+    pub watch_only: bool,
+    pub exit_on_complete: bool,
+    pub max_secs: Option<u64>,
+}
 
 /// State shared with the frontend IPC commands.
 #[derive(Clone)]
@@ -79,6 +104,7 @@ impl WindowControl for TauriWindowControl {
     fn restore_after_capture(&self) -> Result<()> {
         let pill = self.window("pill")?;
         let overlay = self.window("overlay")?;
+        // Showing the pill must not take focus away from the target app.
         pill.show()
             .map_err(|error| anyhow!("failed to restore pill: {error}"))?;
         // The overlay must be mapped before Linux click-through is changed.
@@ -92,7 +118,7 @@ impl WindowControl for TauriWindowControl {
     }
 }
 
-fn setup(app: &mut App, spike_exit_secs: Option<u64>) -> std::result::Result<(), Box<dyn Error>> {
+fn setup(app: &mut App, options: CliOptions) -> std::result::Result<(), Box<dyn Error>> {
     let pill = app
         .get_webview_window("pill")
         .ok_or("pill window not found")?;
@@ -135,7 +161,7 @@ fn setup(app: &mut App, spike_exit_secs: Option<u64>) -> std::result::Result<(),
 
     // The debug window stays hidden during normal use, but the spike must
     // instantiate and map all three windows for the Xvfb smoke test.
-    if spike_exit_secs.is_some() {
+    if options.spike_exit_secs.is_some() {
         debug.show()?;
     }
 
@@ -155,7 +181,49 @@ fn setup(app: &mut App, spike_exit_secs: Option<u64>) -> std::result::Result<(),
         forward_app_events(events, event_app).await;
     });
 
-    if let Some(seconds) = spike_exit_secs {
+    if options.exit_on_complete && options.spike_exit_secs.is_none() {
+        let exit_events = bus.subscribe();
+        let exit_app = app_handle.clone();
+        let _exit_watcher = tauri::async_runtime::spawn(async move {
+            watch_episode_exit(exit_events, exit_app).await;
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if options.spike_exit_secs.is_none() {
+            let mut config = load_app_config(&options)?;
+            // Give the compositor time to finish unmapping both capture-excluded
+            // windows before the X11 root-window grab.
+            config.safety.capture_hide_ui_ms = config.safety.capture_hide_ui_ms.max(50);
+            let command_rx = app
+                .state::<CommandReceiverState>()
+                .inner()
+                .take()
+                .ok_or("episode command receiver is unavailable")?;
+            let run_goal = options.run_goal.clone();
+            let mode = options.mode;
+            let error_bus = bus.clone();
+            let error_mode = config.skycua.default_mode;
+            let episode_app = app_handle.clone();
+            let _episode_task = tauri::async_runtime::spawn(async move {
+                if let Err(error) =
+                    run_episode(config, run_goal, mode, bus, command_rx, episode_app).await
+                {
+                    let detail = episode_error_detail(&error);
+                    tracing::warn!(%detail, "episode runner failed");
+                    error_bus.emit(AppEvent::EpisodeStateChanged {
+                        episode_id: None,
+                        state: "error".to_string(),
+                        mode: error_mode,
+                        detail: Some(detail),
+                    });
+                }
+            });
+        }
+    }
+
+    if let Some(seconds) = options.spike_exit_secs {
         let spike_app = app_handle.clone();
         let _spike_timer = tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
@@ -172,6 +240,14 @@ fn setup(app: &mut App, spike_exit_secs: Option<u64>) -> std::result::Result<(),
                     spike_app.exit(1);
                 }
             }
+        });
+    }
+
+    if let Some(seconds) = options.max_secs {
+        let timeout_app = app_handle.clone();
+        let _timeout_task = tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            exit_with_marker(&timeout_app, "EPISODE_TIMEOUT", 1);
         });
     }
 
@@ -193,6 +269,173 @@ async fn forward_app_events(mut events: broadcast::Receiver<AppEvent>, app: AppH
             }
             Err(broadcast::error::RecvError::Closed) => break,
         }
+    }
+}
+
+async fn watch_episode_exit(mut events: broadcast::Receiver<AppEvent>, app: AppHandle) {
+    let mut episode_started = false;
+    loop {
+        let event = match events.recv().await {
+            Ok(event) => event,
+            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                tracing::warn!(skipped, "episode exit receiver lagged");
+                continue;
+            }
+            Err(broadcast::error::RecvError::Closed) => break,
+        };
+        if let AppEvent::EpisodeStateChanged {
+            episode_id,
+            state,
+            detail,
+            ..
+        } = event
+        {
+            // An episode id is assigned only when StartTask begins an episode.
+            if episode_id.is_some() {
+                episode_started = true;
+            }
+            // Initialization errors must also fail a CI run, but completed and
+            // takeover events before StartTask must not exit the application.
+            if state != "error" && !episode_started {
+                continue;
+            }
+            match state.as_str() {
+                "completed" | "paused_takeover" => {
+                    // Let the recorder flush the terminal event before exiting.
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    exit_with_marker(&app, &format!("EPISODE_DONE:{state}"), 0);
+                    return;
+                }
+                "error" => {
+                    let detail = detail.map_or_else(
+                        || "unknown episode error".to_string(),
+                        std::convert::identity,
+                    );
+                    exit_with_marker(&app, &format!("EPISODE_ERROR:{detail}"), 1);
+                    return;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn exit_with_marker(app: &AppHandle, marker: &str, code: i32) {
+    println!("{marker}");
+    if let Err(error) = std::io::stdout().flush() {
+        eprintln!("failed to flush episode output: {error}");
+        app.exit(1);
+        return;
+    }
+    app.exit(code);
+}
+
+#[cfg(target_os = "linux")]
+fn load_app_config(options: &CliOptions) -> Result<AppConfig> {
+    let mut config = AppConfig::load_default()?;
+    if let Some(url) = &options.skycua_url {
+        config.skycua.base_url = url.clone();
+    }
+    if let Some(mode) = options.mode {
+        config.skycua.default_mode = mode;
+    }
+    if let Some(trace) = &options.trace {
+        config.recorder.output_path = trace.clone();
+    }
+    if options.watch_only {
+        config.safety.watch_only = true;
+    }
+    config.validate()?;
+    Ok(config)
+}
+
+#[cfg(target_os = "linux")]
+async fn run_episode(
+    config: AppConfig,
+    run_goal: Option<String>,
+    mode: Option<SkyCuaMode>,
+    bus: EventBus,
+    command_rx: mpsc::Receiver<AppCommand>,
+    app: AppHandle,
+) -> Result<()> {
+    let client = SkyCuaClient::new(
+        config.skycua.base_url.clone(),
+        resolve_env_secret(&config.skycua.api_key_env),
+    )?;
+    let tracker = RoutingTracker::new(config.skycua.verify_before_finish).with_thresholds(
+        config.skycua.frame_diff_threshold,
+        config.skycua.repeat_coord_epsilon,
+        config.skycua.max_escalations,
+    );
+    let safety = SafetyGate::from_config(&config.safety)?;
+    let recorder = if config.recorder.output_path.is_empty() {
+        FlightRecorder::noop()
+    } else {
+        FlightRecorder::open(config.recorder.output_path.as_str())?
+    };
+
+    // Each backend owns its own X11 connection; the watcher and actuator share
+    // only the synthetic-pointer filter and takeover latch.
+    let capture = X11ScreenCapture::new()?;
+    let mut watcher = X11TakeoverWatcher::new(
+        bus.clone(),
+        config.safety.takeover_mouse_px,
+        config.safety.double_esc_abort,
+    );
+    watcher.start()?;
+    let takeover_flag = watcher.takeover_flag();
+    let watcher = Arc::new(watcher);
+    let actuator = X11InputActuator::new(Some(Arc::clone(&watcher)))?;
+
+    let mut runner = EpisodeRunner::new(
+        config,
+        client,
+        tracker,
+        safety,
+        recorder,
+        bus.clone(),
+        Box::new(capture),
+        Box::new(actuator),
+        Box::new(TauriWindowControl::new(app)),
+        takeover_flag,
+    )
+    .with_post_action_settle(Duration::from_millis(120));
+
+    if let Some(goal) = run_goal {
+        // Allow all three WebViews to map and render before the first grab.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        bus.cmds_tx
+            .send(AppCommand::StartTask { goal, mode })
+            .await
+            .map_err(|_| anyhow!("failed to queue initial episode"))?;
+    }
+    runner.run_command_loop(command_rx).await;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn episode_error_detail(error: &anyhow::Error) -> String {
+    let message = format!("{error:#}");
+    let lowercase = message.to_ascii_lowercase();
+    let sensitive = lowercase.contains("://")
+        || lowercase.contains("localhost")
+        || lowercase.contains(".ts.net")
+        || lowercase.contains(".internal")
+        || lowercase.contains(".local")
+        || lowercase.contains("api_key")
+        || lowercase.contains("apikey")
+        || lowercase.contains("api-key")
+        || lowercase.contains("authorization")
+        || lowercase.contains("bearer ")
+        || lowercase.contains("password")
+        || lowercase.contains("passwd")
+        || lowercase.contains("secret")
+        || lowercase.contains("token")
+        || lowercase.contains("cookie");
+    if sensitive {
+        "Episode runner failed (sensitive diagnostic suppressed)".to_string()
+    } else {
+        message
     }
 }
 
@@ -218,20 +461,69 @@ fn verify_spike(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-fn parse_spike_exit_secs() -> Result<Option<u64>> {
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--spike-exit-secs" {
-            let value = args
-                .next()
-                .ok_or_else(|| anyhow!("--spike-exit-secs requires a value"))?;
-            let seconds = value
-                .parse::<u64>()
-                .map_err(|error| anyhow!("invalid --spike-exit-secs value `{value}`: {error}"))?;
-            return Ok(Some(seconds));
+impl CliOptions {
+    fn parse<I>(args: I) -> Result<Self>
+    where
+        I: IntoIterator<Item = String>,
+    {
+        let mut options = Self::default();
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--spike-exit-secs" => {
+                    let value = next_cli_value(&mut args, "--spike-exit-secs")?;
+                    options.spike_exit_secs = Some(parse_cli_u64(&value, "--spike-exit-secs")?);
+                }
+                "--run-goal" => {
+                    options.run_goal = Some(next_cli_value(&mut args, "--run-goal")?);
+                }
+                "--skycua-url" => {
+                    options.skycua_url = Some(next_cli_value(&mut args, "--skycua-url")?);
+                }
+                "--mode" => {
+                    let value = next_cli_value(&mut args, "--mode")?;
+                    options.mode = Some(parse_cli_mode(&value)?);
+                }
+                "--trace" => {
+                    options.trace = Some(next_cli_value(&mut args, "--trace")?);
+                }
+                "--watch-only" => options.watch_only = true,
+                "--exit-on-complete" => options.exit_on_complete = true,
+                "--max-secs" => {
+                    let value = next_cli_value(&mut args, "--max-secs")?;
+                    options.max_secs = Some(parse_cli_u64(&value, "--max-secs")?);
+                }
+                _ => return Err(anyhow!("unrecognized argument `{arg}`")),
+            }
         }
+        Ok(options)
     }
-    Ok(None)
+}
+
+fn next_cli_value<I>(args: &mut I, flag: &str) -> Result<String>
+where
+    I: Iterator<Item = String>,
+{
+    args.next()
+        .ok_or_else(|| anyhow!("{flag} requires a value"))
+}
+
+fn parse_cli_u64(value: &str, flag: &str) -> Result<u64> {
+    value
+        .parse::<u64>()
+        .map_err(|error| anyhow!("invalid {flag} value `{value}`: {error}"))
+}
+
+fn parse_cli_mode(value: &str) -> Result<SkyCuaMode> {
+    match value {
+        "dual" => Ok(SkyCuaMode::SkycuaDual),
+        "fast" => Ok(SkyCuaMode::SkycuaFast),
+        "think" => Ok(SkyCuaMode::NativeThink),
+        "no_think" => Ok(SkyCuaMode::NativeNoThink),
+        _ => Err(anyhow!(
+            "invalid --mode value `{value}`; expected dual, fast, think, or no_think"
+        )),
+    }
 }
 
 fn init_tracing() {
@@ -340,10 +632,10 @@ fn get_runtime_flags(state: State<'_, AppState>) -> Value {
 /// Build and run the three-window Tauri application.
 pub fn run() -> Result<()> {
     init_tracing();
-    let spike_exit_secs = parse_spike_exit_secs()?;
+    let options = CliOptions::parse(std::env::args().skip(1))?;
 
     tauri::Builder::default()
-        .setup(move |app| setup(app, spike_exit_secs))
+        .setup(move |app| setup(app, options))
         .invoke_handler(tauri::generate_handler![
             start_task,
             update_goal,

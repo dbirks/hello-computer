@@ -367,6 +367,9 @@ pub struct EpisodeRunner {
     pub actuator: Box<dyn InputActuator>,
     pub window_control: Box<dyn WindowControl>,
     pub takeover_flag: Arc<AtomicBool>,
+    /// Paint settle window applied after every executed, recorded,
+    /// non-watch-only turn. Preemptible; see `wait_post_action_settle`.
+    pub post_action_settle: Duration,
     pub status: SharedEpisodeStatus,
 }
 
@@ -433,8 +436,16 @@ impl EpisodeRunner {
             actuator,
             window_control,
             takeover_flag,
+            post_action_settle: Duration::from_millis(0),
             status,
         }
+    }
+
+    /// Configures the post-action paint settle window applied after every
+    /// executed, recorded, non-watch-only turn before the next capture.
+    pub fn with_post_action_settle(mut self, settle: Duration) -> Self {
+        self.post_action_settle = settle;
+        self
     }
 
     pub fn status_handle(&self) -> SharedEpisodeStatus {
@@ -1134,6 +1145,57 @@ impl EpisodeRunner {
         }
     }
 
+    /// Waits out the post-action paint settle window so the target UI can
+    /// repaint before the next capture. The wait is deliberately preemptible:
+    /// a physical takeover (checked every 10 ms) or an incoming Stop/Pause
+    /// command still aborts within the < 100 ms SLA. Returns `None` when the
+    /// full window elapsed cleanly, otherwise the preemption's `StepExit`.
+    async fn wait_post_action_settle(
+        &mut self,
+        cmds_rx: &mut mpsc::Receiver<AppCommand>,
+    ) -> Option<StepExit> {
+        if self.post_action_settle.is_zero() {
+            return None;
+        }
+        let settle = tokio::time::sleep(self.post_action_settle);
+        tokio::pin!(settle);
+        let mut takeover_ticker = tokio::time::interval(Duration::from_millis(10));
+        loop {
+            tokio::select! {
+                biased;
+                _ = takeover_ticker.tick() => {
+                    if self.takeover_flag.load(Ordering::SeqCst) {
+                        self.transition(
+                            EpisodeState::PausedTakeover,
+                            Some("Human takeover".to_string()),
+                        );
+                        return Some(StepExit::Pause);
+                    }
+                }
+                result = cmds_rx.recv() => match result {
+                    Some(command) => match self.apply_command(command, true) {
+                        CommandEffect::None | CommandEffect::Resume => {}
+                        CommandEffect::Stop => {
+                            return Some(StepExit::Done(EpisodeOutcome::Stopped));
+                        }
+                        CommandEffect::Pause => return Some(StepExit::Pause),
+                        CommandEffect::Restart { goal, mode } => {
+                            return Some(StepExit::Restart { goal, mode });
+                        }
+                    },
+                    None => {
+                        self.transition(
+                            EpisodeState::Idle,
+                            Some("Command channel closed".to_string()),
+                        );
+                        return Some(StepExit::Done(EpisodeOutcome::Stopped));
+                    }
+                },
+                _ = &mut settle => return None,
+            }
+        }
+    }
+
     /// Executes a turn, preserving its exact position if a human pauses it.
     /// This prevents duplicate OS input when Resume continues a multi-action plan.
     async fn execute_turn(
@@ -1252,7 +1314,8 @@ impl EpisodeRunner {
             update_status(&self.status, |current| current.step = next_step);
             return Ok(TurnExit::Next);
         }
-        if !turn.turn_watch_only {
+        let recorded = !turn.turn_watch_only;
+        if recorded {
             self.tracker.record_executed_turn(
                 turn.step,
                 turn.frame.geometry.width,
@@ -1266,6 +1329,19 @@ impl EpisodeRunner {
         }
         let next_step = turn.step.saturating_add(1);
         update_status(&self.status, |current| current.step = next_step);
+        if recorded {
+            // Paint settle before the next capture (stale-frame protection),
+            // preempted by takeover/Stop/Pause so the < 100 ms SLA holds.
+            if let Some(exit) = self.wait_post_action_settle(cmds_rx).await {
+                // The turn is fully recorded; on Pause it must NOT be re-queued
+                // as pending, or Resume would re-actuate executed actions.
+                return Ok(match exit {
+                    StepExit::Done(outcome) => TurnExit::Done(outcome),
+                    StepExit::Pause => TurnExit::Pause,
+                    StepExit::Restart { goal, mode } => TurnExit::Restart { goal, mode },
+                });
+            }
+        }
         Ok(TurnExit::Next)
     }
 
@@ -2015,5 +2091,167 @@ mod tests {
         assert_eq!(last.metadata.history.len(), 2);
         assert_eq!(last.metadata.history_frames.len(), 2);
         assert_eq!(runner.tracker.len(), 2);
+    }
+
+    #[derive(Clone)]
+    struct TimedCapture {
+        capture_times: Arc<Mutex<Vec<StdInstant>>>,
+        luma: Vec<u8>,
+    }
+
+    impl ScreenCapture for TimedCapture {
+        fn capture_active_monitor(&mut self) -> anyhow::Result<CapturedFrame> {
+            self.capture_times.lock().unwrap().push(StdInstant::now());
+            Ok(CapturedFrame {
+                png_bytes: test_png(),
+                luma_thumb: self.luma.clone(),
+                geometry: MonitorGeometry {
+                    origin_x: 0,
+                    origin_y: 0,
+                    width: 1,
+                    height: 1,
+                    scale_factor: 1.0,
+                },
+            })
+        }
+    }
+
+    #[derive(Clone)]
+    struct TimedActuator {
+        execute_times: Arc<Mutex<Vec<StdInstant>>>,
+    }
+
+    impl InputActuator for TimedActuator {
+        fn execute(
+            &mut self,
+            _action: &AtomicAction,
+            _geom: MonitorGeometry,
+        ) -> anyhow::Result<()> {
+            self.execute_times.lock().unwrap().push(StdInstant::now());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn post_action_settle_waits_between_steps() {
+        let replies = vec![
+            Reply::new(vec![click(0.2, 0.2)], None, RouteName::Fast),
+            Reply::terminal(RouteName::Fast),
+        ];
+        let (url, _recorded, server) = spawn_mock_server(replies).await;
+        let capture_times = Arc::new(Mutex::new(Vec::new()));
+        let execute_times = Arc::new(Mutex::new(Vec::new()));
+        let capture = TimedCapture {
+            capture_times: Arc::clone(&capture_times),
+            luma: vec![10; 64],
+        };
+        let actuator = TimedActuator {
+            execute_times: Arc::clone(&execute_times),
+        };
+        let window = MockWindow {
+            events: Arc::new(Mutex::new(Vec::new())),
+        };
+        let config = test_config();
+        let tracker = RoutingTracker::new(config.skycua.verify_before_finish).with_thresholds(
+            config.skycua.frame_diff_threshold,
+            config.skycua.repeat_coord_epsilon,
+            config.skycua.max_escalations,
+        );
+        let safety = SafetyGate::from_config(&config.safety).unwrap();
+        let client = SkyCuaClient::new(url, None).unwrap();
+        let (bus, mut commands) = EventBus::new();
+        let takeover_flag = Arc::new(AtomicBool::new(false));
+        let mut runner = EpisodeRunner::new(
+            config,
+            client,
+            tracker,
+            safety,
+            FlightRecorder::noop(),
+            bus,
+            Box::new(capture),
+            Box::new(actuator),
+            Box::new(window),
+            takeover_flag,
+        )
+        .with_post_action_settle(Duration::from_millis(60));
+
+        let outcome = runner
+            .run_single_episode("settle test".to_string(), None, &mut commands)
+            .await
+            .unwrap();
+        server.abort();
+        assert_eq!(outcome, EpisodeOutcome::Completed);
+        let executes = execute_times.lock().unwrap();
+        let captures = capture_times.lock().unwrap();
+        assert_eq!(executes.len(), 1);
+        assert_eq!(captures.len(), 2);
+        let gap = captures[1].duration_since(executes[0]);
+        assert!(
+            gap >= Duration::from_millis(50),
+            "expected >= 50 ms paint settle between step 0 actuation and step 1 capture, got {gap:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn takeover_preempts_post_action_settle_within_one_hundred_ms() {
+        let replies = vec![
+            Reply::new(vec![click(0.5, 0.5)], None, RouteName::Fast),
+            Reply::terminal(RouteName::Fast),
+        ];
+        let (url, recorded, server) = spawn_mock_server(replies).await;
+        let capture = MockCapture::new(vec![10; 64]);
+        let window = MockWindow {
+            events: Arc::new(Mutex::new(Vec::new())),
+        };
+        let actuator = MockActuator::default();
+        let calls = Arc::clone(&actuator.calls);
+        let (runner, mut commands, takeover_flag, bus) =
+            make_runner(url, test_config(), capture, actuator, window);
+        let mut runner = runner.with_post_action_settle(Duration::from_millis(2_000));
+        let status = runner.status_handle();
+        let task = tokio::spawn(async move {
+            let result = runner
+                .run_single_episode("settle takeover".to_string(), None, &mut commands)
+                .await;
+            (runner, result)
+        });
+        // Wait until step 0's action has been actuated: the runner is now
+        // inside the 2000 ms settle window.
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while calls.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_ne!(
+            status.read().unwrap().state,
+            EpisodeState::PausedTakeover,
+            "the 2 s settle window must still be running before the takeover"
+        );
+        let started = StdInstant::now();
+        takeover_flag.store(true, Ordering::SeqCst);
+        tokio::time::timeout(Duration::from_millis(100), async {
+            loop {
+                if status.read().unwrap().state == EpisodeState::PausedTakeover {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_millis(100));
+        // The settle was preempted, so step 1 never captured or actuated.
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert_eq!(recorded.lock().unwrap().len(), 1);
+        bus.cmds_tx.send(AppCommand::Stop).await.unwrap();
+        let (_, result) = tokio::time::timeout(Duration::from_millis(200), task)
+            .await
+            .unwrap()
+            .unwrap();
+        server.abort();
+        assert_eq!(result.unwrap(), EpisodeOutcome::Stopped);
     }
 }
