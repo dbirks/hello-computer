@@ -1,0 +1,58 @@
+# Maintainer: hello-computer contributors <https://github.com/dbirks/hello-computer>
+# Arch Linux package for hello-computer v3 (Rust + Tauri v2 desktop assistant).
+# Builds the Tauri v2 desktop shell (src-tauri) and the pure-Rust core
+# (crates/hello-core, including the hello_cli headless runner when present).
+
+pkgname=hello-computer-git
+pkgver=r0.0
+pkgrel=1
+pkgdesc='SkyCUA-native desktop assistant (Rust + Tauri v2) with MiniCPM-o 5.5 voice/vision foreground'
+arch=('x86_64')
+url='https://github.com/dbirks/hello-computer'
+license=('Apache-2.0')
+depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'xdotool')
+makedepends=('git' 'cargo' 'nodejs' 'pnpm')
+source=("git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/hello-computer"
+    printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$srcdir/hello-computer"
+
+    # Frontend: TypeScript + Vite multi-page build (pill, overlay, debug).
+    # src-tauri embeds ../ui/dist via tauri.conf.json frontendDist, so this
+    # must run before the desktop crate is built.
+    cd ui
+    pnpm install --frozen-lockfile
+    pnpm run build
+    cd ..
+
+    # Pure-Rust core engine (no WebKit2GTK dependency). Produces the
+    # hello_cli headless binary when crates/hello-core/src/bin/hello_cli.rs
+    # is present; otherwise this is a library-only build.
+    cargo build --release --locked --manifest-path crates/hello-core/Cargo.toml
+
+    # Tauri v2 desktop shell. src-tauri is excluded from the workspace, so
+    # it gets its own target directory (src-tauri/target).
+    cargo build --release --manifest-path src-tauri/Cargo.toml
+}
+
+package() {
+    cd "$srcdir/hello-computer"
+
+    install -Dm755 target/release/hello-computer-desktop \
+        "$pkgdir/usr/bin/hello-computer-desktop"
+
+    # hello_cli is installed only when the core crate ships a binary.
+    if [[ -f target/release/hello_cli ]]; then
+        install -Dm755 target/release/hello_cli "$pkgdir/usr/bin/hello_cli"
+    fi
+
+    install -Dm644 config.example.toml \
+        "$pkgdir/usr/share/doc/$pkgname/config.example.toml"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

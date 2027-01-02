@@ -45,6 +45,8 @@ jobs:
         run: |
           {
             echo "has_ui=$(test -f ui/package.json && echo true || echo false)"
+            echo "has_ui_smoke=$(test -f ui/tests/smoke.test.mjs && echo true || echo false)"
+            echo "has_ui_visual=$(test -f harness/ui_visual_check.py && echo true || echo false)"
             echo "has_tauri=$(test -f src-tauri/Cargo.toml && echo true || echo false)"
             echo "has_e2e=$(test -f harness/run_e2e.py && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
@@ -53,19 +55,25 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libasound2-dev \
-            xvfb openbox xdotool scrot x11-utils
+            xvfb openbox xdotool scrot x11-utils dbus-x11
       - name: Setup Node & pnpm
         if: steps.detect.outputs.has_ui == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Build & typecheck frontend (ui/)
+      - name: Build, typecheck & smoke-test frontend (ui/)
         if: steps.detect.outputs.has_ui == 'true'
-        working-directory: ui
         run: |
           corepack enable
-          pnpm install --frozen-lockfile
-          pnpm run build
+          (cd ui && pnpm install --frozen-lockfile && pnpm run build)
+          if [ "${{ steps.detect.outputs.has_ui_smoke }}" = "true" ]; then
+            node --test ui/tests/smoke.test.mjs
+          fi
+      - name: Capture UI state screenshots (headless Chrome)
+        if: steps.detect.outputs.has_ui == 'true' && steps.detect.outputs.has_ui_visual == 'true'
+        run: |
+          mkdir -p test-artifacts/ui-states
+          python3 harness/ui_visual_check.py --artifacts test-artifacts/ui-states
       - name: Install Rust
         if: steps.detect.outputs.has_tauri == 'true'
         run: rustup toolchain install
@@ -76,22 +84,48 @@ jobs:
           path: |
             ~/.cargo/registry
             src-tauri/target
-          key: tauri-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock', 'Cargo.lock') }}
+          key: tauri-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'Cargo.lock') }}
           restore-keys: tauri-${{ runner.os }}-
       - name: Build & lint Tauri v2 desktop shell
         if: steps.detect.outputs.has_tauri == 'true'
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo build --manifest-path src-tauri/Cargo.toml
+      - name: Run Phase 0 3-window Tauri v2 Xvfb spike
+        if: steps.detect.outputs.has_tauri == 'true' && steps.detect.outputs.has_e2e != 'true'
+        env:
+          HELLO_SANDBOX: '1'
+          HELLO_COMPUTER_TEST_SENTINEL: '1'
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          mkdir -p test-artifacts
+          cat > /tmp/run_spike.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          openbox >/tmp/openbox.log 2>&1 &
+          sleep 1
+          src-tauri/target/debug/hello-computer-desktop --spike-exit-secs 4 >test-artifacts/spike_stdout.log 2>test-artifacts/spike_stderr.log &
+          app_pid=$!
+          sleep 2
+          scrot test-artifacts/phase0_spike.png || true
+          wait "$app_pid"
+          cat test-artifacts/spike_stdout.log
+          grep -q "SPIKE_OK" test-artifacts/spike_stdout.log
+          EOF
+          chmod +x /tmp/run_spike.sh
+          xvfb-run -a -s "-screen 0 1280x720x24" dbus-run-session -- /tmp/run_spike.sh
       - name: Run headless Xvfb E2E harness
         if: steps.detect.outputs.has_e2e == 'true'
         env:
           HELLO_SANDBOX: '1'
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           mkdir -p test-artifacts
-          xvfb-run -a -s "-screen 0 1280x720x24" python3 harness/run_e2e.py --artifacts test-artifacts
+          xvfb-run -a -s "-screen 0 1280x720x24" dbus-run-session -- python3 harness/run_e2e.py --artifacts test-artifacts
       - name: Upload E2E screenshots & flight recorder artifacts
-        if: always() && steps.detect.outputs.has_e2e == 'true'
+        if: always() && (steps.detect.outputs.has_ui_visual == 'true' || steps.detect.outputs.has_tauri == 'true' || steps.detect.outputs.has_e2e == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-artifacts-${{ github.run_id }}
