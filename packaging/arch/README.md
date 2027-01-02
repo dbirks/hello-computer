@@ -1,8 +1,20 @@
 # hello-computer v3 — Arch Linux packaging
 
-AUR-style `hello-computer-git` package for the Rust + Tauri v2 desktop
-assistant (SkyCUA-27B motor cortex + optional MiniCPM-o 5.5 voice/vision
-foreground).
+Two Arch packages for the Rust + Tauri v2 desktop assistant (SkyCUA-27B
+motor cortex + optional MiniCPM-o 5.5 voice/vision foreground):
+
+| Package | Source | Build needs |
+| --- | --- | --- |
+| `hello-computer-git` | `git+https://github.com/dbirks/hello-computer.git` | Rust, Node.js, pnpm (`makedepends`) |
+| `hello-computer-bin` | Prebuilt GitHub Release tarball (`hello-computer-<ver>-x86_64-linux-gnu.tar.gz`) | None — runtime deps only |
+
+Both install the same files and conflict with each other (install only one):
+
+- `/usr/bin/hello-computer` — the Tauri v2 shell (`pill`, `overlay`, `debug`)
+- `/usr/bin/hello-computer-cli` — the headless core runner (`hello_cli`)
+- `/usr/share/hello-computer/config.example.toml`
+- `/usr/share/applications/hello-computer.desktop`
+- `/usr/share/licenses/<pkgname>/LICENSE`
 
 ## Runtime dependencies
 
@@ -10,21 +22,31 @@ foreground).
 sudo pacman -S webkit2gtk-4.1 gtk3 librsvg alsa-lib xdotool
 ```
 
-## Build & install
+## Build & install: `hello-computer-git` (from source)
 
 ```sh
-cd packaging/arch
+cd packaging/arch/hello-computer-git
 makepkg -si
 ```
 
-This builds `ui/` with `pnpm`, then `crates/hello-core` and `src-tauri`
-with `cargo`, and installs:
+This builds `ui/` with `pnpm`, then `crates/hello-core` (`hello_cli`) and
+`src-tauri` (`hello-computer-desktop`) with `cargo`, and installs the files
+above. `makedepends` (`git`, `cargo`, `nodejs`, `pnpm`, plus the WebKit2GTK
+headers) are pulled in by `makepkg`. `pkgver` is derived from the git history
+(`r<commit-count>.<short-sha>`).
 
-- `hello-computer-desktop` — the Tauri v2 shell (`pill`, `overlay`, `debug`)
-- `hello_cli` — the headless core runner, when the crate ships a binary
-- `/usr/share/doc/hello-computer-git/config.example.toml` and the `LICENSE`
+## Install: `hello-computer-bin` (prebuilt, fast)
 
-`makedepends` (`git`, `cargo`, `nodejs`, `pnpm`) are pulled in by `makepkg`.
+```sh
+cd packaging/arch/hello-computer-bin
+makepkg -si
+```
+
+Downloads the prebuilt tarball for `pkgver` from the matching GitHub Release
+(`v<pkgver>`) and unpacks it — no Rust, Node.js, or pnpm needed. When a new
+tag is published, bump `pkgver` in the `PKGBUILD` and replace
+`sha256sums=('SKIP')` with the `.sha256` shipped alongside the tarball in
+that Release.
 
 ## X11 vs Wayland
 
@@ -46,7 +68,7 @@ Copy the example and edit it (never commit secrets or private URLs):
 
 ```sh
 mkdir -p ~/.config/hello-computer
-cp /usr/share/doc/hello-computer-git/config.example.toml \
+cp /usr/share/hello-computer/config.example.toml \
    ~/.config/hello-computer/config.toml
 ```
 
@@ -73,5 +95,5 @@ Example:
 export SKYCUA_URL=http://127.0.0.1:18000
 export MINICPM_WS_URL='ws://127.0.0.1:18001/v1/realtime?model=minicpm-o-5-5&mode=omni'
 export LLMC_API_KEY='...'
-hello-computer-desktop
+hello-computer
 ```

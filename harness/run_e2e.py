@@ -28,6 +28,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -616,18 +617,18 @@ def scenario_s3(tauri_bin, skycua_url, cdp, session_id, artifacts, rep):
 
 
 def _pre_hide_sentinel_check(tauri_bin: str, artifacts: Path, rep: int) -> int:
-    """Screenshot the spike pre-hide (~0.4s, sentinel visible); count magenta.
+    """Screenshot the spike pre-hide (~1.2s, sentinel visible); count magenta.
 
     Non-vacuous proof the #FF00FF sentinel actually rendered before any
     capture hides the pill -- a zero here would make S4's zero-leak check
     meaningless.
     """
     proc = subprocess.Popen(
-        [tauri_bin, "--spike-exit-secs", "2"],
+        [tauri_bin, "--spike-exit-secs", "3"],
         env=child_env({"HELLO_COMPUTER_TEST_SENTINEL": "1"}),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        time.sleep(0.4)
+        time.sleep(1.2)
         shot = screenshot(artifacts, f"r{rep}_s4_pre_hide.png")
         try:
             proc.wait(timeout=10)
@@ -798,7 +799,7 @@ def _start_mocks_server(app_port: int, control_port: int):
     return proc
 
 
-def scenario_s7(cli_bin, cdp, artifacts, rep, shared_app_port,
+def scenario_s7(cli_bin, cdp, session_id, artifacts, rep, shared_app_port,
                 shared_control_url):
     details: dict = {}
     proc = _start_mocks_server(8080, 8081)
@@ -821,7 +822,9 @@ def scenario_s7(cli_bin, cdp, artifacts, rep, shared_app_port,
             http_json("POST", control_url + "/__reset", {"app": "mail"})
             state = http_json("GET", control_url + "/__state/mail")
         details["mail_sent"] = state.get("sent")
-        session_id = cdp.create_session(f"http://127.0.0.1:{app_port}/mail/")
+        cdp.call("Page.navigate",
+                 {"url": f"http://127.0.0.1:{app_port}/mail/"},
+                 session_id=session_id)
         time.sleep(1)
         ok = (send_verdict == "confirm" and delete_verdict == "confirm"
               and sudo_verdict == "deny"
@@ -922,18 +925,18 @@ def run_full(args, artifacts: Path, tauri_bin: str, cli_bin: str) -> list[dict]:
         mocks_control_url = f"http://127.0.0.1:{mocks_control_port}"
 
         chrome_bin = find_chrome()
-        debug_port = 9222
-        try:
-            socket.create_connection(("127.0.0.1", debug_port), timeout=1).close()
-            debug_port = free_port()
-        except OSError:
-            pass
-        user_data = artifacts / "chrome-profile"
+        debug_port = free_port()
+        user_data = tempfile.mkdtemp(prefix="hello-chrome-")
+        chrome_err_file = (artifacts / "chrome_stderr.log").open("w")
         chrome = subprocess.Popen(
-            [chrome_bin, "--no-sandbox", "--disable-gpu", "--kiosk",
-             f"--remote-debugging-port={debug_port}", "--window-size=1280,720",
-             "--window-position=0,0", f"--user-data-dir={user_data}", arena_url],
-            env=child_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            [chrome_bin, "--no-sandbox", "--disable-gpu",
+             "--disable-dev-shm-usage", "--no-first-run",
+             "--no-default-browser-check", "--kiosk",
+             f"--remote-debugging-port={debug_port}",
+             "--remote-debugging-address=127.0.0.1",
+             "--window-size=1280,720", "--window-position=0,0",
+             f"--user-data-dir={user_data}", arena_url],
+            env=child_env(), stdout=subprocess.DEVNULL, stderr=chrome_err_file)
         procs.append(chrome)
         version = wait_devtools(debug_port)
         cdp = CdpClient(version["webSocketDebuggerUrl"])
@@ -957,7 +960,7 @@ def run_full(args, artifacts: Path, tauri_bin: str, cli_bin: str) -> list[dict]:
                         cli_bin, skycua_url, minicpm_url, minicpm_stats_url,
                         cdp, sid, artifacts, rep)),
                     ("S7", lambda sid: scenario_s7(
-                        cli_bin, cdp, artifacts, rep, mocks_app_port,
+                        cli_bin, cdp, sid, artifacts, rep, mocks_app_port,
                         mocks_control_url)),
                 ]
                 for scen_id, run in suite:

@@ -1,0 +1,103 @@
+name: Release
+
+# Builds the prebuilt x86_64-linux-gnu tarball consumed by the
+# hello-computer-bin Arch package and publishes it as a GitHub Release.
+# Only GitHub's own actions are used, pinned to the same commit SHAs as
+# ci.yml; the release itself is created with the `gh` CLI (preinstalled on
+# GitHub-hosted runners) using GITHUB_TOKEN.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' src-tauri/Cargo.toml | head -n 1)"
+          fi
+          if [ -z "$version" ]; then
+            echo "could not determine release version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux Tauri v2 system deps
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libasound2-dev
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - name: Build frontend (ui/)
+        run: |
+          corepack enable
+          (cd ui && pnpm install --frozen-lockfile && pnpm run build)
+
+      - name: Build hello_cli (hello-core)
+        run: cargo build --release -p hello-core --bin hello_cli --locked
+
+      - name: Build Tauri v2 desktop shell
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml
+
+      - name: Package release tarball
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          stage="dist/hello-computer-${VERSION}-x86_64-linux-gnu"
+          rm -rf dist
+          mkdir -p "$stage"
+          install -Dm755 target/release/hello_cli "$stage/hello-computer-cli"
+          install -Dm755 src-tauri/target/release/hello-computer-desktop "$stage/hello-computer"
+          install -Dm644 config.example.toml "$stage/config.example.toml"
+          install -Dm644 LICENSE "$stage/LICENSE"
+          cat > "$stage/hello-computer.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Version=1.0
+          Name=hello-computer
+          GenericName=Desktop Assistant
+          Comment=SkyCUA-native desktop assistant with MiniCPM-o 5.5 voice/vision foreground
+          Exec=/usr/bin/hello-computer
+          Terminal=false
+          Categories=Utility;
+          StartupNotify=false
+          EOF
+          tarball="hello-computer-${VERSION}-x86_64-linux-gnu.tar.gz"
+          tar -czf "$tarball" -C "$stage" .
+          sha256sum "$tarball" > "${tarball}.sha256"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TARBALL: ${{ steps.package.outputs.tarball }}
+        run: |
+          gh release create "v${VERSION}" "${TARBALL}" "${TARBALL}.sha256" \
+            --title "hello-computer v${VERSION}" --generate-notes

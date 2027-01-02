@@ -1,0 +1,41 @@
+# Maintainer: hello-computer contributors <https://github.com/dbirks/hello-computer>
+# Arch Linux prebuilt-binary package for hello-computer v3 (Rust + Tauri v2
+# desktop assistant). Installs the release tarball published by
+# .github/workflows/release.yml -- no Rust, Node.js, or pnpm required.
+
+pkgname=hello-computer-bin
+# Bump pkgver to the released tag (without the leading "v") on each release,
+# e.g. pkgver=0.3.0 for the v0.3.0 GitHub Release.
+pkgver=0.3.0
+pkgrel=1
+pkgdesc='SkyCUA-native desktop assistant (Rust + Tauri v2) with MiniCPM-o 5.5 voice/vision foreground'
+arch=('x86_64')
+url='https://github.com/dbirks/hello-computer'
+license=('Apache-2.0')
+provides=('hello-computer')
+conflicts=('hello-computer' 'hello-computer-git')
+depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'xdotool')
+# Prebuilt binaries only: no build toolchain is needed.
+makedepends=()
+source=("https://github.com/dbirks/hello-computer/releases/download/v${pkgver}/hello-computer-${pkgver}-x86_64-linux-gnu.tar.gz")
+# TODO: replace 'SKIP' with the sha256 from the ${pkgver} GitHub Release
+# (hello-computer-${pkgver}-x86_64-linux-gnu.tar.gz.sha256) on each tag bump,
+# e.g. sha256sums=('...'). Until then makepkg verifies nothing -- use
+# `makepkg --printsrcinfo` / AUR submission only after pinning the sum.
+sha256sums=('SKIP')
+
+package() {
+    cd "$srcdir"
+
+    # Tauri v2 desktop shell.
+    install -Dm755 hello-computer "$pkgdir/usr/bin/hello-computer"
+
+    # Headless core runner.
+    install -Dm755 hello-computer-cli "$pkgdir/usr/bin/hello-computer-cli"
+
+    install -Dm644 config.example.toml \
+        "$pkgdir/usr/share/hello-computer/config.example.toml"
+    install -Dm644 hello-computer.desktop \
+        "$pkgdir/usr/share/applications/hello-computer.desktop"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

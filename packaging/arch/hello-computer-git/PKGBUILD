@@ -1,0 +1,73 @@
+# Maintainer: hello-computer contributors <https://github.com/dbirks/hello-computer>
+# Arch Linux source package for hello-computer v3 (Rust + Tauri v2 desktop
+# assistant). Builds the Tauri v2 desktop shell (src-tauri), the pure-Rust
+# core (crates/hello-core), and the hello_cli headless runner from git.
+
+pkgname=hello-computer-git
+pkgver=r0.0
+pkgrel=1
+pkgdesc='SkyCUA-native desktop assistant (Rust + Tauri v2) with MiniCPM-o 5.5 voice/vision foreground'
+arch=('x86_64')
+url='https://github.com/dbirks/hello-computer'
+license=('Apache-2.0')
+provides=('hello-computer')
+conflicts=('hello-computer' 'hello-computer-bin')
+depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib' 'xdotool')
+# Build-time headers for the Tauri/WebKit2GTK desktop shell; on Arch these
+# ship in the main packages, so they are listed as makedepends as well.
+makedepends=('git' 'cargo' 'nodejs' 'pnpm' 'webkit2gtk-4.1' 'gtk3' 'librsvg' 'alsa-lib')
+source=("git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/hello-computer"
+    printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$srcdir/hello-computer"
+
+    # Frontend: TypeScript + Vite multi-page build (pill, overlay, debug).
+    # src-tauri embeds ../ui/dist via tauri.conf.json frontendDist, so this
+    # must run before the desktop crate is built.
+    (cd ui && pnpm install --frozen-lockfile && pnpm run build)
+
+    # Pure-Rust core engine (no WebKit2GTK dependency); produces the
+    # hello_cli headless binary (crates/hello-core/src/bin/hello_cli.rs).
+    cargo build --release --locked -p hello-core --bin hello_cli
+
+    # Tauri v2 desktop shell. src-tauri is excluded from the workspace, so
+    # it gets its own target directory (src-tauri/target).
+    cargo build --release --manifest-path src-tauri/Cargo.toml
+}
+
+package() {
+    cd "$srcdir/hello-computer"
+
+    # Tauri v2 desktop shell (hello-computer-desktop) as the primary command.
+    install -Dm755 src-tauri/target/release/hello-computer-desktop \
+        "$pkgdir/usr/bin/hello-computer"
+
+    # Headless core runner (hello_cli) under a namespaced command name.
+    install -Dm755 target/release/hello_cli \
+        "$pkgdir/usr/bin/hello-computer-cli"
+
+    install -Dm644 config.example.toml \
+        "$pkgdir/usr/share/hello-computer/config.example.toml"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    install -d "$pkgdir/usr/share/applications"
+    cat > "$pkgdir/usr/share/applications/hello-computer.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=hello-computer
+GenericName=Desktop Assistant
+Comment=SkyCUA-native desktop assistant with MiniCPM-o 5.5 voice/vision foreground
+Exec=/usr/bin/hello-computer
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+EOF
+    chmod 644 "$pkgdir/usr/share/applications/hello-computer.desktop"
+}
