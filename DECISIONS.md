@@ -59,3 +59,19 @@ Living log of architectural choices, Phase-gate step-back reviews, Gemini Neon s
 | Publish drag waypoints to a short ring buffer before `XTest` motion + wrap drags in an RAII drop guard releasing button 1 on takeover/cancel | Taken | Eliminates false takeover trips mid-drag and prevents stuck mouse-down state on S5 abort. |
 | Lock Xvfb to 1:1 DPR (`1280x720`), send lossless native PNGs matching `observation.width/height`, and verify live `qwen38_tool_v1` coordinate range (`normalized_0_1`) on first Layer 4 step | Taken | Prevents silent DPI/scaling drift from masquerading as grounding error. |
 | Add brief 150–200 ms post-action paint settle before next capture and enforce `SafetyGate` on every individual action in `plan.actions` | Taken | Prevents stale-frame double-clicks in Chromium (`mocks/mail`) and closes multi-action safety bypasses. |
+
+---
+
+## 3. Phases 1–4 Completion & Gemini Neon Step-Back Review (2027-01-02)
+
+**Summary:** Completed Phases 1–4 core, Linux platform, dual-dialect voice, and glassmorphic UI on `main` (`e35a73c`):
+- `just check` 100% green: **74/74 Rust tests** (58 lib + 11 `hello_cli` + 5 `skycua_contract` real HTTP multipart), 0 clippy/manifest warnings, `cargo deny` clean, **138/138 `mocks/` JS tests**, **13/13 UI smoke tests**.
+- Visual inspection of polished GHA run `5326546` (1m 29s cached!) confirmed crisp dark `#0f131a` `debug_telemetry.png`, inline SVG mic icon in `pill_fast.png` / `pill_slow.png`, full `"Thinking..."` + `1450ms` layout, emerald fast pulse, amber slow plan subtitle, and `#FF00FF` sentinel border.
+
+**Second opinion (`agy --model gemini-4-neon-high --mode plan`, fresh conversation):**
+| Advice | Decision | Why |
+|---|---|---|
+| Set `WEBKIT_DISABLE_DMABUF_RENDERER=1` in Xvfb and never steal X11 focus on `pill.show()` (so Chrome `#text-input` keeps focus in S2) | Taken | Prevents blank/hung transparent WebViews under Xvfb and keeps `xdotool type` focused on the target app. |
+| Wait >= 50 ms after `hide_for_capture()` for `xcompmgr` unmap-to-composite repaint, verify pre-hide sentinel is actually rendered (no vacuous S4 pass), and use ±2 RGB tolerance (`r>=253, g<=2, b>=253`) on `#FF00FF` detection | Taken | Eliminates intermittent sentinel pixel bleed across 3/3 runs and prevents alpha premultiplication from hiding a real leak. |
+| Preempt post-action settle sleep with `takeover_flag` via `tokio::select!` alongside in-flight HTTP cancellation | Taken | Preserves `< 100 ms` takeover abort SLA during every phase of an episode. |
+| Keep `EpisodeRunner` strictly single-flight behind `cmds_rx`, never await an episode inside `MiniCpmVoiceClient`'s WS loop, and forbid voice from ever emitting `SafetyGate` approval | Taken | Already true by design in `EventBus` + `MiniCpmVoiceClient`; enforced in Wave 2 wiring. |

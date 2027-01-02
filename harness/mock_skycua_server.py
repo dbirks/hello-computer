@@ -55,13 +55,13 @@ def norm(x: float, y: float) -> list[float]:
 
 
 def count_magenta_sentinel_pixels(png_bytes: bytes) -> int:
-    """Count exact #FF00FF (255, 0, 255) pixels in an 8-bit RGB/RGBA PNG without external deps."""
+    """Count #FF00FF (+/-2 channel tolerance for compositor premultiplication) pixels in an 8-bit RGB/RGBA PNG."""
     try:
         from PIL import Image  # type: ignore
 
         with Image.open(io.BytesIO(png_bytes)) as img:
             rgb = img.convert("RGB")
-            return sum(1 for px in rgb.getdata() if px == (255, 0, 255))
+            return sum(1 for (r, g, b) in rgb.getdata() if r >= 253 and g <= 2 and b >= 253)
     except ImportError:
         pass
 
@@ -116,7 +116,7 @@ def count_magenta_sentinel_pixels(png_bytes: bytes) -> int:
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 row[i] = (row[i] + pr) & 0xFF
         for off in range(0, stride, bpp):
-            if row[off] == 255 and row[off + 1] == 0 and row[off + 2] == 255:
+            if row[off] >= 253 and row[off + 1] <= 2 and row[off + 2] >= 253:
                 hits += 1
         prev = row
     return hits
