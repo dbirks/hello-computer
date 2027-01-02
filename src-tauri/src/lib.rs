@@ -117,14 +117,6 @@ impl WindowControl for TauriWindowControl {
         pill.show()
             .map_err(|error| anyhow!("failed to restore pill: {error}"))?;
         let _ = pill.set_position(self.pill_position);
-        #[cfg(target_os = "linux")]
-        if let Err(error) = set_window_tree_input_rect(
-            PILL_WINDOW_TITLES,
-            PILL_WIDTH as u16,
-            PILL_COLLAPSED_HEIGHT as u16,
-        ) {
-            tracing::debug!(%error, "XShape pill input-rect refresh skipped");
-        }
         // The overlay must be mapped before Linux click-through is changed.
         overlay
             .show()
@@ -133,11 +125,30 @@ impl WindowControl for TauriWindowControl {
             .set_ignore_cursor_events(true)
             .map_err(|error| anyhow!("failed to restore overlay click-through: {error}"))?;
         #[cfg(target_os = "linux")]
+        refresh_linux_window_shapes(PILL_COLLAPSED_HEIGHT as u16);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn refresh_linux_window_shapes(pill_height: u16) {
+    let apply = move || {
+        if let Err(error) =
+            set_window_tree_input_rect(PILL_WINDOW_TITLES, PILL_WIDTH as u16, pill_height)
+        {
+            tracing::debug!(%error, "XShape pill input-rect refresh skipped");
+        }
         if let Err(error) = set_overlay_tree_click_through(OVERLAY_WINDOW_TITLES) {
             tracing::debug!(%error, "XShape overlay click-through refresh skipped");
         }
-        Ok(())
-    }
+    };
+    apply();
+    // Re-apply shortly after show/map so reparenting WMs (e.g. Openbox) that
+    // create or remap their frame asynchronously also get the clipped INPUT shape.
+    let _refresh_task = tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        apply();
+    });
 }
 
 fn setup(app: &mut App, options: CliOptions) -> std::result::Result<(), Box<dyn Error>> {

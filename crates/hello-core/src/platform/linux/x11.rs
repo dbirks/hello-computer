@@ -633,37 +633,58 @@ fn set_window_tree_input_rects(titles: &[&str], rects: &[xproto::Rectangle]) -> 
         .reply()?
         .atom;
 
-    let mut stack = vec![(root, false)];
+    // Inspect each direct child of root (either an un-reparented client window
+    // or a reparenting WM frame like Openbox's). If any window in that subtree
+    // matches `titles`, apply the XShape INPUT region to the entire subtree
+    // (including the WM frame and its sibling backing windows) so no frame
+    // layer can swallow pointer events outside `rects`.
+    let root_children = xproto::query_tree(&connection, root)?.reply()?.children;
     let mut shaped = 0usize;
-    while let Some((window, ancestor_matched)) = stack.pop() {
-        let matched = ancestor_matched
-            || (window != root
-                && window_title(&connection, window, net_wm_name, utf8_string)
-                    .is_some_and(|name| titles.iter().any(|target| *target == name)));
-        if matched && window != root {
-            shape::rectangles(
+    for top in root_children {
+        let subtree = collect_window_subtree(&connection, top);
+        let matches = subtree.iter().any(|&win| {
+            window_title(&connection, win, net_wm_name, utf8_string)
+                .is_some_and(|name| titles.iter().any(|target| *target == name))
+        });
+        if !matches {
+            continue;
+        }
+        for win in subtree {
+            if let Ok(cookie) = shape::rectangles(
                 &connection,
                 shape::SO::SET,
                 shape::SK::INPUT,
                 xproto::ClipOrdering::UNSORTED,
-                window,
+                win,
                 0,
                 0,
                 rects,
-            )?
-            .check()?;
-            shaped += 1;
-        }
-        if let Ok(cookie) = xproto::query_tree(&connection, window) {
-            if let Ok(tree) = cookie.reply() {
-                for child in tree.children {
-                    stack.push((child, matched));
+            ) {
+                if cookie.check().is_ok() {
+                    shaped += 1;
                 }
             }
         }
     }
     connection.flush()?;
     Ok(shaped)
+}
+
+fn collect_window_subtree(
+    connection: &RustConnection,
+    start: xproto::Window,
+) -> Vec<xproto::Window> {
+    let mut out = Vec::new();
+    let mut stack = vec![start];
+    while let Some(win) = stack.pop() {
+        out.push(win);
+        if let Ok(cookie) = xproto::query_tree(connection, win) {
+            if let Ok(tree) = cookie.reply() {
+                stack.extend(tree.children);
+            }
+        }
+    }
+    out
 }
 
 fn window_title(
