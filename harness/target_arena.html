@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>hello-computer v3 — Overnight Verification Target Arena</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    width: 1280px; height: 720px; overflow: hidden;
+    background: #0f131a; color: #e6edf3; font-family: system-ui, monospace;
+    position: relative;
+  }
+  #hud {
+    position: absolute; top: 8px; left: 12px; font-size: 13px;
+    background: rgba(255,255,255,0.06); padding: 6px 10px; border-radius: 8px;
+  }
+  .target {
+    position: absolute; width: 44px; height: 44px; border-radius: 50%;
+    background: #2563eb; border: 2px solid #93c5fd;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; cursor: pointer; transform: translate(-50%, -50%);
+  }
+  .target.hit { background: #16a34a; border-color: #86efac; }
+  #stall-decoy {
+    position: absolute; left: 960px; top: 220px; width: 150px; height: 48px;
+    background: #475569; border: 2px solid #94a3b8; border-radius: 8px;
+    color: #fff; font-weight: 700; transform: translate(-50%, -50%);
+  }
+  #stall-unlock {
+    position: absolute; left: 960px; top: 320px; width: 150px; height: 48px;
+    background: #059669; border: 2px solid #6ee7b7; border-radius: 8px;
+    color: #fff; font-weight: 700; transform: translate(-50%, -50%);
+  }
+  #drag-card {
+    position: absolute; left: 180px; top: 540px; width: 130px; height: 56px;
+    background: #7c3aed; border: 2px solid #c4b5fd; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: grab; transform: translate(-50%, -50%);
+  }
+  #drop-zone {
+    position: absolute; left: 460px; top: 540px; width: 180px; height: 80px;
+    border: 2px dashed #a78bfa; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    transform: translate(-50%, -50%);
+  }
+  #drop-zone.done { background: rgba(22,163,74,0.25); border-color: #4ade80; }
+  #text-input {
+    position: absolute; left: 820px; top: 540px; width: 260px; height: 44px;
+    background: #1e293b; color: #f8fafc; border: 2px solid #38bdf8;
+    border-radius: 8px; padding: 0 12px; font-size: 16px;
+    transform: translate(-50%, -50%);
+  }
+</style>
+</head>
+<body>
+  <div id="hud">Hits: <span id="hits">0</span>/12 | AvgErr: <span id="err">0.0</span>px | Drag: <span id="drag">no</span> | Unlock: <span id="unlock">no</span></div>
+
+  <button id="stall-decoy">Decoy (No-Op)</button>
+  <button id="stall-unlock">Real Unlock</button>
+  <div id="drag-card">Drag Me</div>
+  <div id="drop-zone">Drop Here</div>
+  <input id="text-input" type="text" placeholder="Type here..." />
+
+<script>
+const TARGETS = [
+  [160, 140], [320, 140], [480, 140], [640, 140],
+  [160, 260], [320, 260], [480, 260], [640, 260],
+  [160, 380], [320, 380], [480, 380], [640, 380],
+];
+
+const state = window.__ARENA_STATE__ = {
+  viewport: { w: window.innerWidth, h: window.innerHeight },
+  hits: [],
+  misses: [],
+  decoyClicks: 0,
+  unlockClicked: false,
+  dragCompleted: false,
+  typedText: "",
+  lastEventTs: 0,
+};
+
+function updateHud() {
+  document.getElementById("hits").textContent = state.hits.length;
+  const avg = state.hits.length
+    ? (state.hits.reduce((a, b) => a + b.errPx, 0) / state.hits.length).toFixed(1)
+    : "0.0";
+  document.getElementById("err").textContent = avg;
+  document.getElementById("drag").textContent = state.dragCompleted ? "yes" : "no";
+  document.getElementById("unlock").textContent = state.unlockClicked ? "yes" : "no";
+}
+
+TARGETS.forEach(([x, y], idx) => {
+  const el = document.createElement("div");
+  el.className = "target";
+  el.style.left = x + "px";
+  el.style.top = y + "px";
+  el.textContent = String(idx + 1);
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const errPx = Math.hypot(e.clientX - x, e.clientY - y);
+    if (!el.classList.contains("hit")) {
+      el.classList.add("hit");
+      state.hits.push({ idx, expected: [x, y], actual: [e.clientX, e.clientY], errPx });
+    }
+    state.lastEventTs = Date.now();
+    updateHud();
+  });
+  document.body.appendChild(el);
+});
+
+// Decoy intentionally produces ZERO visual change so SkyCUA client detects stall!
+document.getElementById("stall-decoy").addEventListener("click", (e) => {
+  e.stopPropagation();
+  state.decoyClicks += 1;
+  state.lastEventTs = Date.now();
+});
+
+document.getElementById("stall-unlock").addEventListener("click", (e) => {
+  e.stopPropagation();
+  state.unlockClicked = true;
+  e.target.textContent = "UNLOCKED!";
+  state.lastEventTs = Date.now();
+  updateHud();
+});
+
+// Simple pointer-based drag-and-drop
+const card = document.getElementById("drag-card");
+const zone = document.getElementById("drop-zone");
+let dragging = false;
+card.addEventListener("mousedown", () => { dragging = true; });
+window.addEventListener("mousemove", (e) => {
+  if (!dragging) return;
+  card.style.left = e.clientX + "px";
+  card.style.top = e.clientY + "px";
+});
+window.addEventListener("mouseup", (e) => {
+  if (!dragging) return;
+  dragging = false;
+  const r = zone.getBoundingClientRect();
+  if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+    state.dragCompleted = true;
+    zone.classList.add("done");
+    zone.textContent = "DROPPED!";
+    updateHud();
+  }
+});
+
+document.getElementById("text-input").addEventListener("input", (e) => {
+  state.typedText = e.target.value;
+  state.lastEventTs = Date.now();
+});
+</script>
+</body>
+</html>

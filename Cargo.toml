@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/hello-core"]
+exclude = ["src-tauri"]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

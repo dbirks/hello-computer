@@ -1,0 +1,66 @@
+# hello-computer v3 configuration example
+# Copy to ~/.config/hello-computer/config.toml (or set HELLO_COMPUTER_CONFIG).
+# Never commit API keys or private URLs to git.
+
+[skycua]
+# Base URL of your SkyCUA server (e.g. skycua-serve exposing GET /readyz and POST /v1/cua/act).
+# Overridable via SKYCUA_URL environment variable.
+base_url = "http://127.0.0.1:18000"
+# Optional bearer token env var name (value read from env, never logged).
+api_key_env = "SKYCUA_API_KEY"
+# Default mode: "skycua_dual" | "skycua_fast" | "native_think" | "native_no_think"
+default_mode = "skycua_dual"
+# Domain: "desktop" | "browser" | "mobile"
+default_domain = "desktop"
+# Verify task completion with slow policy before finishing in dual mode.
+verify_before_finish = true
+max_steps = 40
+max_escalations = 12
+frame_diff_threshold = 0.002
+repeat_coord_epsilon = 0.025
+# Enable slow-to-fast short plan handoff in dual mode.
+slow_plan_handoff = true
+
+[voice]
+# Backend: "disabled" | "ptt_stt" | "minicpm_realtime"
+backend = "disabled"
+# v3.0 PTT/STT OpenAI-compatible transcription endpoint (/v1/audio/transcriptions).
+stt_url = ""
+stt_model = "qwen3-asr-1-7b"
+stt_api_key_env = "LLMC_API_KEY"
+# v3.1 MiniCPM-o 5.5 WebSocket realtime URL.
+# Overridable via MINICPM_WS_URL environment variable.
+minicpm_ws_url = "ws://127.0.0.1:18001/v1/realtime?model=minicpm-o-5-5&mode=omni"
+minicpm_api_key_env = "LLMC_API_KEY"
+# Wire dialect: "openbmb_fc_duplex" (verified live default) | "openai_compat"
+minicpm_dialect = "openbmb_fc_duplex"
+# Default text-only replies (zero TTS latency); toggleable at runtime.
+tts_enabled = false
+# Stream 1 fps 1280x720 screen frames to MiniCPM-o 5.5.
+send_screen_video = true
+
+[safety]
+# Dry-run mode: draws overlay reticles and logs actions without injecting OS input.
+watch_only = false
+# Physical mouse delta (px) that immediately triggers human takeover abort (< 100 ms).
+takeover_mouse_px = 40
+# Enable double-tap Escape abort.
+double_esc_abort = true
+# Fallback hide duration (ms) when compositor lacks native capture exclusion.
+capture_hide_ui_ms = 16
+# Enable deterministic confirmation gate (docs/safety-rules.md).
+confirm_gate_enabled = true
+confirm_timeout_secs = 60
+extra_confirm_patterns = []
+deny_patterns = []
+
+[ui]
+show_reticles = true
+debug_enabled = false
+persistent_markers = false
+
+[recorder]
+# Optional JSONL flight recorder output path (empty disables file writing).
+output_path = ""
+# Save frame thumbnails in flight recorder traces for debug playback.
+save_thumbnails = false

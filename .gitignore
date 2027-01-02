@@ -1,0 +1,16 @@
+/target/
+/runs/
+/test-artifacts/
+/node_modules/
+/ui/node_modules/
+/ui/dist/
+/src-tauri/target/
+/src-tauri/gen/
+/.env
+/config.toml
+__pycache__/
+*.pyc
+*.log
+
+# Crash dumps from container runs
+/core.[0-9]*
