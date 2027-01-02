@@ -7,7 +7,7 @@
     <style>
       body { display: flex; justify-content: center; align-items: flex-start; padding-top: 8px; }
       .pill-shell {
-        width: 420px; height: 48px; border-radius: var(--radius-pill);
+        width: 452px; min-width: 452px; height: 48px; border-radius: var(--radius-pill);
         display: flex; align-items: center; gap: 8px; padding: 0 10px;
         overflow: hidden; transition: height 180ms ease, border-radius 180ms ease;
         position: relative;
@@ -24,7 +24,7 @@
       .icon-btn.speaking { border-color: var(--live); color: var(--live); }
       .icon-btn.stop-active { color: var(--takeover); border-color: var(--takeover); }
       .segmented { display: flex; border: 1px solid var(--border); border-radius: 9999px; overflow: hidden; flex: none; }
-      .segmented button { padding: 5px 10px; font-size: 12px; color: var(--text-dim); }
+      .segmented button { padding: 5px 8px; font-size: 12px; color: var(--text-dim); }
       .segmented button.active { background: rgba(255,255,255,0.12); color: var(--text); }
       .brain { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
       .brain-label { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -61,7 +61,7 @@
   <body>
     <div id="pill" class="pill-shell glass" data-testid="pill">
       <div class="row">
-        <button class="icon-btn" id="btn-voice" data-testid="btn-voice" aria-label="Voice live" title="Voice live">🎙</button>
+        <button class="icon-btn" id="btn-voice" data-testid="btn-voice" aria-label="Voice live" title="Voice live"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
         <div class="segmented" role="tablist" aria-label="Mode">
           <button id="mode-dual" data-testid="mode-dual" data-mode="skycua_dual" class="active">Dual</button>
           <button id="mode-fast" data-testid="mode-fast" data-mode="skycua_fast">Fast</button>

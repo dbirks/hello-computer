@@ -15,7 +15,7 @@ use tauri::{
 };
 use tokio::sync::{broadcast, mpsc};
 
-const PILL_WIDTH: u32 = 440;
+const PILL_WIDTH: u32 = 468;
 const PILL_COLLAPSED_HEIGHT: u32 = 56;
 const PILL_EXPANDED_HEIGHT: u32 = 96;
 

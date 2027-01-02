@@ -82,7 +82,10 @@ voiceBtn.addEventListener("click", () => {
 function syncVoice(): void {
   voiceBtn.classList.toggle("listening", voiceListening && !voiceSpeaking);
   voiceBtn.classList.toggle("speaking", voiceSpeaking);
-  voiceBtn.textContent = voiceSpeaking ? "🔊" : voiceListening ? "●" : "🎙";
+  voiceBtn.setAttribute(
+    "aria-label",
+    voiceSpeaking ? "Assistant speaking" : voiceListening ? "Voice listening" : "Toggle voice",
+  );
 }
 
 stopBtn.addEventListener("click", () => {
