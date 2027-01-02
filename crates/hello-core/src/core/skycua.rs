@@ -397,6 +397,9 @@ impl SkyCuaClient {
         base_url: impl Into<String>,
         bearer_token: Option<String>,
     ) -> Result<Self, SkyCuaError> {
+        // Install rustls ring CryptoProvider once per process for HTTPS endpoints (e.g. Tailscale MagicDNS).
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
             .build()

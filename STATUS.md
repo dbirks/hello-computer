@@ -13,11 +13,11 @@ Blunt, evidence-backed summary of what works, what is scaffolded, what is missin
 
 | Dependency | Status | Notes |
 | --- | --- | --- |
-| Local `pi-orch` worker models (`llm-collective`) | **Ready** | `mistral-5-nano-95b-a7b`, `qwen4-35b-a3b`, `muse-glimmer-1-5-30b` live via `LLMC_API_KEY` |
-| Live **MiniCPM-o 5.5** (`minicpm-o-5-5`) | **Ready** | Listed live on `llm-collective.e-gineering.com`; wire trace verified in `docs/wire_sample.jsonl` |
+| Local `pi-orch` worker models (`llm-collective`) | **Ready** | Unprefixed `mistral-5-nano-95b-a7b`, `qwen4-35b-a3b`, `muse-glimmer-1-5-30b` live via `LLMC_API_KEY` |
+| Live **SkyCUA-27B** (`skycua` on Tailscale) | **Ready** | Verified `GET /readyz` HTTP 200 (`vllm_unified`, `protocol_version: 1`, `format_version: qwen38_tool_v1`, all 4 modes) from host & Docker `--network host` (resolve via Tailscale MagicDNS or `SKYCUA_URL`; never commit private tailnet URL) |
+| Live **MiniCPM-o 5.5** (`minicpm-o` on Tailscale & `minicpm-o-5-5` on `llm-collective`) | **Ready** | HTTP 200 on Tailscale MagicDNS and live on `llm-collective`; wire trace verified in `docs/wire_sample.jsonl` |
 | Live **ASR / TTS** (`qwen3-asr-1-7b`, `kitten-asr-medium`, `kokoro-82m`) | **Ready** | Listed live on `llm-collective.e-gineering.com` for v3.0 PTT/STT testing |
-| Live **SkyCUA-27B** (`SKYCUA_URL`) | **Not configured yet** | Not listed on `llm-collective` and `SKYCUA_URL` env var is unset; Layers 1–3 run against upstream-faithful `harness/mock_skycua_server.py` until `SKYCUA_URL` is supplied |
-| Host Arch Linux Tauri v2 libs (`webkit2gtk-4.1`, `cargo-tauri`) | **Not installed on host** | `crates/hello-core` builds & tests natively; full Tauri v2 desktop build & Xvfb E2E run inside Ubuntu 24.04 Docker (`harness/Dockerfile`) unless `webkit2gtk-4.1` is installed on host |
+| Host Arch Linux Tauri v2 libs (`webkit2gtk-4.1`, `gtk+-3.0`, `libsoup-3.0`, `librsvg-2.0`) | **Ready** | `webkit2gtk-4.1 2.54.3` and `gtk+-3.0 3.24.52` installed natively on host; Docker Ubuntu 24.04 sandbox used for isolated Xvfb E2E |
 
 ## 3. Not Yet Implemented / Not Yet Verified
 

@@ -21,13 +21,13 @@ Read [docs/SPEC.md](docs/SPEC.md), [docs/PROTOCOL_NOTES.md](docs/PROTOCOL_NOTES.
 
 When acting as the orchestrator:
 - **Delegate implementation to `pi` workers** via `~/.agents/skills/pi-orch/scripts/pi-orch` (read the `pi-orch` skill before starting). The orchestrator owns architecture, shared contracts, task briefs, code review, running E2E/live tests, git commits, and pushes. Write code directly only for tiny glue/fixes where a brief costs more than the edit.
-- **Recommended active local worker models** (check `/v1/models` on collective if a slug changes; never use `-amd` variants):
-  - `collective/david-birks/mistral-5-nano-95b-a7b` (strong Rust/systems worker)
-  - `collective/david-birks/qwen4-35b-a3b` (fast Rust/Python/Docker/frontend worker)
-  - `collective/david-birks/muse-glimmer-1-5-30b` (UI/TS/CSS/harness worker)
+- **Recommended active local worker models** (never use `-amd` variants or `david-birks/` prefixes):
+  - `collective/mistral-5-nano-95b-a7b` (3–4 parallel slots — Rust/systems, core engine, platform backends, protocol clients)
+  - `collective/qwen4-35b-a3b` (3–4 parallel slots — Rust tests, Python harness, Docker, frontend/TS, web research tasks)
+  - `collective/muse-glimmer-1-5-30b` (1–2 parallel slots — UI/CSS/SVG, docs, harness/research; ensure unprefixed entry is in `~/.pi/agent/models.json`)
 - **Contract first:** Before fanning out parallel workers, commit the module layout, traits, and wire types (`crates/hello-core` + `src-tauri` IPC contract) so workers build against a fixed contract.
 - **Disjoint file ownership:** Never assign two concurrent workers to edit the same file. Workers never run git commands.
-- **Keep worker load sane:** At most 2–3 concurrent workers (`PIORCH_MAX=3`). Respect system RAM/CPU and never run workers against a model endpoint while benchmarking that same endpoint.
+- **Keep local models busy without thrashing local RAM:** Aim for **6–10 concurrent `pi` workers** (`PIORCH_MAX=8` to `10`) across disjoint modules, frontend, harness, tests, and web-research briefs so local collective capacity stays well-utilized. Because Rust `cargo` builds share a lock and local RAM is 15 GiB, stagger/scope heavy Rust compilation (pair Rust workers with UI/TS, Python harness, Dockerfile, and research workers in the same wave, and instruct Rust workers to run targeted `cargo test -p hello-core <mod>` rather than simultaneous full builds). Never run workers against a model endpoint while benchmarking that same endpoint.
 - **Commit small and often:** Review every worker diff, run `just check` (and Docker Tauri/E2E checks at phase gates), stage explicit paths (never blind `git add -A` while workers run), commit with a clear message crediting the worker model in plain form (no username prefix), and push to `main`.
 - **Step back regularly:** After each milestone/phase gate, stop and ask whether the design is still right. Get a fresh second opinion from Gemini Neon:
   ```sh
