@@ -307,10 +307,7 @@ async fn watch_episode_exit(mut events: broadcast::Receiver<AppEvent>, app: AppH
                     return;
                 }
                 "error" => {
-                    let detail = detail.map_or_else(
-                        || "unknown episode error".to_string(),
-                        std::convert::identity,
-                    );
+                    let detail = detail.unwrap_or_else(|| "unknown episode error".to_string());
                     exit_with_marker(&app, &format!("EPISODE_ERROR:{detail}"), 1);
                     return;
                 }
