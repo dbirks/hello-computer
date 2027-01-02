@@ -12,7 +12,8 @@ use hello_core::{
         safety::SafetyGate, skycua::SkyCuaClient,
     },
     platform::linux::{
-        set_overlay_tree_click_through, X11InputActuator, X11ScreenCapture, X11TakeoverWatcher,
+        set_overlay_tree_click_through, set_window_tree_input_rect, X11InputActuator,
+        X11ScreenCapture, X11TakeoverWatcher,
     },
 };
 use hello_core::{
@@ -74,6 +75,7 @@ impl CommandReceiverState {
 }
 
 const OVERLAY_WINDOW_TITLES: &[&str] = &["hello-computer-overlay", "hello-computer overlay"];
+const PILL_WINDOW_TITLES: &[&str] = &["hello-computer-pill", "hello-computer pill"];
 
 /// Tauri-backed capture exclusion for the core episode runner.
 #[derive(Clone)]
@@ -110,10 +112,19 @@ impl WindowControl for TauriWindowControl {
         let pill = self.window("pill")?;
         let overlay = self.window("overlay")?;
         // Showing the pill must not take focus away from the target app, and
-        // re-asserting its position prevents Openbox from re-placing it.
+        // re-asserting its position + input shape prevents Openbox / WebKit2GTK
+        // from shifting it or leaving an invisible 200px click-swallowing zone.
         pill.show()
             .map_err(|error| anyhow!("failed to restore pill: {error}"))?;
         let _ = pill.set_position(self.pill_position);
+        #[cfg(target_os = "linux")]
+        if let Err(error) = set_window_tree_input_rect(
+            PILL_WINDOW_TITLES,
+            PILL_WIDTH as u16,
+            PILL_COLLAPSED_HEIGHT as u16,
+        ) {
+            tracing::debug!(%error, "XShape pill input-rect refresh skipped");
+        }
         // The overlay must be mapped before Linux click-through is changed.
         overlay
             .show()
@@ -157,7 +168,20 @@ fn setup(app: &mut App, options: CliOptions) -> std::result::Result<(), Box<dyn 
     let pill_position = LogicalPosition::new(f64::from(pill_x), f64::from(origin_y) + 14.0);
 
     // Do not call set_focus here: the pill must never take keyboard focus.
+    let _ = pill.set_min_size(Some(LogicalSize::new(1.0, 1.0)));
+    let _ = pill.set_size(LogicalSize::new(
+        f64::from(PILL_WIDTH),
+        f64::from(PILL_COLLAPSED_HEIGHT),
+    ));
     pill.set_position(pill_position)?;
+    #[cfg(target_os = "linux")]
+    if let Err(error) = set_window_tree_input_rect(
+        PILL_WINDOW_TITLES,
+        PILL_WIDTH as u16,
+        PILL_COLLAPSED_HEIGHT as u16,
+    ) {
+        tracing::debug!(%error, "initial XShape pill input-rect skipped");
+    }
 
     overlay.set_size(PhysicalSize::new(monitor_size.width, monitor_size.height))?;
     overlay.set_position(PhysicalPosition::new(
@@ -659,7 +683,10 @@ fn resize_pill(app: AppHandle, expanded: bool) -> std::result::Result<(), String
         PILL_COLLAPSED_HEIGHT
     };
     pill.set_size(LogicalSize::new(f64::from(PILL_WIDTH), f64::from(height)))
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    let _ = set_window_tree_input_rect(PILL_WINDOW_TITLES, PILL_WIDTH as u16, height as u16);
+    Ok(())
 }
 
 #[tauri::command]

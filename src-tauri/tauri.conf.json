@@ -10,9 +10,12 @@
     "windows": [
       {
         "label": "pill",
+        "title": "hello-computer-pill",
         "url": "pill.html",
         "width": 468,
         "height": 56,
+        "minWidth": 1,
+        "minHeight": 1,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,

@@ -604,6 +604,24 @@ fn connect_x11() -> Result<(RustConnection, xproto::Window)> {
 /// windows. This guarantees WebKit2GTK child X11 subwindows cannot intercept
 /// synthetic or physical pointer events over a transparent click-through overlay.
 pub fn set_overlay_tree_click_through(titles: &[&str]) -> Result<usize> {
+    set_window_tree_input_rects(titles, &[])
+}
+
+/// Restrict the XShape `INPUT` region of every X11 window matching `titles`
+/// (and its descendants) to `(0, 0, width, height)`. Prevents WebKit2GTK's
+/// 200px minimum window height from leaving an invisible click-swallowing
+/// region below a shorter floating pill.
+pub fn set_window_tree_input_rect(titles: &[&str], width: u16, height: u16) -> Result<usize> {
+    let rect = xproto::Rectangle {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    set_window_tree_input_rects(titles, &[rect])
+}
+
+fn set_window_tree_input_rects(titles: &[&str], rects: &[xproto::Rectangle]) -> Result<usize> {
     if titles.is_empty() {
         return Ok(0);
     }
@@ -631,7 +649,7 @@ pub fn set_overlay_tree_click_through(titles: &[&str]) -> Result<usize> {
                 window,
                 0,
                 0,
-                &[],
+                rects,
             )?
             .check()?;
             shaped += 1;
