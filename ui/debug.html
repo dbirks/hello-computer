@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>hello-computer debug</title>
+    <style>
+      body { background: #0b0d12; overflow: auto; }
+      .wrap { max-width: 860px; margin: 0 auto; padding: 16px; }
+      header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+      .badge { font-family: var(--font-mono); font-size: 11px; padding: 4px 9px; border-radius: 9999px; border: 1px solid var(--border); color: var(--text-dim); }
+      .badge.ok { color: var(--fast); border-color: var(--fast); }
+      .badge.bad { color: var(--takeover); border-color: var(--takeover); }
+      .badge.slow { color: var(--slow); border-color: var(--slow); }
+      .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+      .tabs button { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); color: var(--text-dim); }
+      .tabs button.active { background: rgba(255,255,255,0.1); color: var(--text); }
+      .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+      .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+      .counters { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+      .counter { border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+      .counter b { display: block; font-family: var(--font-mono); font-size: 16px; }
+      .counter.alert b { color: var(--slow); }
+      .counter span { font-size: 11px; color: var(--text-dim); }
+      .filmstrip { display: flex; gap: 6px; overflow-x: auto; }
+      .frame-card { min-width: 74px; height: 54px; border: 1px solid var(--border); border-radius: 8px; background: rgba(255,255,255,0.04); padding: 5px; font-size: 10px; font-family: var(--font-mono); }
+      .frame-card b { display: block; }
+      #plan-box { white-space: pre-wrap; font-size: 13px; min-height: 36px; }
+      #voice-feed { list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: 12px; max-height: 160px; overflow-y: auto; }
+      #voice-feed li { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+      .toggle-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+      label.field { display: grid; gap: 4px; font-size: 12px; color: var(--text-dim); margin-bottom: 10px; }
+      label.field input, label.field select { background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; color: var(--text); }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <strong>hello-computer · Debug</strong>
+        <span class="badge" id="health-skycua" data-testid="health-skycua">SkyCUA: unknown</span>
+        <span class="badge" id="health-minicpm" data-testid="health-minicpm">MiniCPM-o: unknown</span>
+        <span class="badge" id="route-badge" data-testid="route-badge">IDLE</span>
+        <span class="badge mono" id="episode-badge" data-testid="episode-badge">episode: — · step: —</span>
+      </header>
+      <nav class="tabs">
+        <button id="tab-telemetry" data-testid="tab-telemetry" class="active">Live Telemetry</button>
+        <button id="tab-settings" data-testid="tab-settings">Settings</button>
+      </nav>
+
+      <section id="panel-telemetry" data-testid="panel-telemetry">
+        <div class="card">
+          <h3>Route &amp; Latency</h3>
+          <svg id="sparkline" data-testid="sparkline" width="100%" height="56" viewBox="0 0 320 56" preserveAspectRatio="none"></svg>
+          <div class="mono" style="font-size:12px;color:var(--text-dim)" id="rtt-summary">no steps yet</div>
+        </div>
+        <div class="card">
+          <h3>RoutingState</h3>
+          <div class="counters">
+            <div class="counter"><b id="c-same-frame">0</b><span>same_frame_count</span></div>
+            <div class="counter"><b id="c-repeat">0</b><span>repeat_action_count</span></div>
+            <div class="counter" id="c-stall-wrap"><b id="c-stall">false</b><span>stall_detected</span></div>
+            <div class="counter"><b id="c-stall-count">0</b><span>stall_count</span></div>
+            <div class="counter"><b id="c-escalations">0</b><span>escalations_used</span></div>
+            <div class="counter"><b id="c-verify">false</b><span>verify_before_finish</span></div>
+          </div>
+        </div>
+        <div class="card"><h3>Active Slow-Path Plan</h3><div id="plan-box" data-testid="plan-box">—</div></div>
+        <div class="card"><h3>History Frames (9)</h3><div class="filmstrip" id="filmstrip" data-testid="filmstrip"></div></div>
+        <div class="card">
+          <h3>MiniCPM-o Voice Events</h3>
+          <ul id="voice-feed" data-testid="voice-feed"></ul>
+        </div>
+        <div class="card">
+          <h3>Debug Visual Toggles</h3>
+          <label class="toggle-row"><input type="checkbox" id="toggle-watch-only" data-testid="toggle-watch-only" /> Watch-Only Dry-Run Mode</label>
+          <label class="toggle-row"><input type="checkbox" id="toggle-markers" data-testid="toggle-markers" /> Persistent Coordinate Markers</label>
+        </div>
+      </section>
+
+      <section id="panel-settings" data-testid="panel-settings" hidden>
+        <div class="card">
+          <h3>SkyCUA</h3>
+          <label class="field">Endpoint URL<input id="set-skycua-url" data-testid="set-skycua-url" type="text" /></label>
+          <label class="field">Default mode
+            <select id="set-mode" data-testid="set-mode">
+              <option value="skycua_dual">skycua_dual</option>
+              <option value="skycua_fast">skycua_fast</option>
+              <option value="native_think">native_think</option>
+              <option value="native_no_think">native_no_think</option>
+            </select>
+          </label>
+          <div class="grid2">
+            <label class="field">Frame diff threshold<input id="set-diff-threshold" data-testid="set-diff-threshold" type="number" step="0.001" value="0.002" /></label>
+            <label class="field">Coord epsilon<input id="set-coord-eps" data-testid="set-coord-eps" type="number" step="0.005" value="0.025" /></label>
+          </div>
+          <label class="toggle-row"><input type="checkbox" id="set-verify" data-testid="set-verify" checked /> verify_before_finish</label>
+        </div>
+        <div class="card">
+          <h3>Voice</h3>
+          <label class="field">Backend
+            <select id="set-voice-backend" data-testid="set-voice-backend">
+              <option value="disabled">Disabled</option>
+              <option value="ptt_stt">Push-to-Talk STT</option>
+              <option value="minicpm_realtime">MiniCPM-o 5.5 Full-Duplex</option>
+            </select>
+          </label>
+          <label class="field">Dialect
+            <select id="set-dialect" data-testid="set-dialect">
+              <option value="openbmb_fc_duplex">openbmb_fc_duplex</option>
+              <option value="openai_compat">openai_compat</option>
+            </select>
+          </label>
+          <label class="toggle-row"><input type="checkbox" id="set-tts" data-testid="set-tts" /> TTS enabled</label>
+        </div>
+        <div class="card">
+          <h3>Safety</h3>
+          <label class="field">Takeover mouse threshold (px)<input id="set-takeover-px" data-testid="set-takeover-px" type="number" value="40" /></label>
+          <label class="toggle-row"><input type="checkbox" id="set-double-esc" data-testid="set-double-esc" checked /> Double-`Esc` abort</label>
+          <label class="toggle-row"><input type="checkbox" id="set-confirm-gate" data-testid="set-confirm-gate" checked /> Deterministic safety confirmation gate</label>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/src/debug.ts"></script>
+  </body>
+</html>

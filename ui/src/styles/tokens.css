@@ -1,0 +1,79 @@
+:root {
+  --surface: rgba(18, 20, 26, 0.78);
+  --surface-solid: #12141a;
+  --border: rgba(255, 255, 255, 0.12);
+  --fast: #22c55e;
+  --slow: #f59e0b;
+  --takeover: #f43f5e;
+  --live: #06b6d4;
+  --muted: #64748b;
+  --text: #f1f5f9;
+  --text-dim: #94a3b8;
+  --sentinel: #ff00ff;
+  --radius-pill: 9999px;
+  --radius-card: 20px;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: transparent;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+input, select { font: inherit; color: var(--text); }
+
+.glass {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Capture-exclusion verification: 4px magenta sentinel border. */
+.sentinel-mode, .sentinel-mode.glass, .sentinel-mode .pill-shell {
+  border: 4px solid var(--sentinel) !important;
+  outline: none;
+}
+
+.mono { font-family: var(--font-mono); }
+
+@keyframes fastPulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+  70% { box-shadow: 0 0 0 10px rgba(34, 197, 94, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+}
+@keyframes amberShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+@keyframes reticleExpand {
+  0% { transform: scale(0.35); opacity: 1; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+@keyframes voiceBreathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.55); }
+  50% { box-shadow: 0 0 0 8px rgba(6, 182, 212, 0); }
+}
+@keyframes fadeOut {
+  to { opacity: 0; }
+}
+@keyframes dots {
+  0%, 20% { content: ""; }
+  40% { content: "."; }
+  60% { content: ".."; }
+  80%, 100% { content: "..."; }
+}
+
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.fast { background: var(--fast); animation: fastPulse 0.9s ease-out infinite; }
+.dot.slow { background: var(--slow); }
+.dot.takeover { background: var(--takeover); }
+.dot.live { background: var(--live); }
+.dot.muted { background: var(--muted); }
